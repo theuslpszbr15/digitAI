@@ -1,0 +1,71 @@
+package com.harnessmobile.app.llm
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal val LlmJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
+
+internal val defaultHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+}
+
+private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+/** POSTs JSON and returns the parsed object; cancelling the coroutine cancels the HTTP call. */
+internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
+    val builder = Request.Builder().url(url).post(body.toString().toRequestBody(JSON_MEDIA))
+    headers.forEach { (k, v) -> builder.header(k, v) }
+    val call = newCall(builder.build())
+    val text = call.await()
+    return try {
+        LlmJson.parseToJsonElement(text).jsonObject
+    } catch (e: Exception) {
+        throw LlmException("Resposta inválida do provedor: ${text.take(300)}")
+    }
+}
+
+private suspend fun Call.await(): String = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (!cont.isCancelled) cont.resumeWithException(LlmException("Falha de rede: ${e.message}"))
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            response.use {
+                val body = it.body?.string().orEmpty()
+                if (!it.isSuccessful) {
+                    cont.resumeWithException(LlmException("HTTP ${it.code}: ${body.take(500)}", it.code))
+                } else {
+                    cont.resume(body)
+                }
+            }
+        }
+    })
+}
+
+internal fun parseArguments(raw: String?): JsonObject {
+    if (raw.isNullOrBlank()) return JsonObject(emptyMap())
+    return try {
+        LlmJson.parseToJsonElement(raw).jsonObject
+    } catch (e: Exception) {
+        JsonObject(mapOf("_raw" to kotlinx.serialization.json.JsonPrimitive(raw)))
+    }
+}

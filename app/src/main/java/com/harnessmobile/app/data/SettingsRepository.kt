@@ -1,0 +1,112 @@
+package com.harnessmobile.app.data
+
+import android.content.Context
+import com.harnessmobile.app.llm.ProviderConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class SyncedSettings(
+    val providers: List<ProviderConfig> = emptyList(),
+    val activeProviderId: String? = null,
+    val maxSteps: Int = 30,
+    val confirmSensitive: Boolean = true,
+    val extraInstructions: String = "",
+    val theme: String = "escuro",
+)
+
+@Serializable
+data class AppSettings(
+    val providers: List<ProviderConfig> = emptyList(),
+    val activeProviderId: String? = null,
+    val integrations: List<String> = emptyList(),
+    val maxSteps: Int = 30,
+    val confirmSensitive: Boolean = true,
+    val extraInstructions: String = "",
+    val theme: String = "escuro",
+    val cloudUrl: String = "",
+    val cloudEmail: String? = null,
+    val lastSyncAt: Long = 0,
+    val settingsUpdatedAt: Long = 0,
+) {
+    val activeProvider: ProviderConfig? get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()
+
+    /** The part shared across devices. API keys and integration tokens are never included. */
+    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme)
+
+    fun withSynced(s: SyncedSettings) = copy(
+        providers = s.providers, activeProviderId = s.activeProviderId, maxSteps = s.maxSteps,
+        confirmSensitive = s.confirmSensitive, extraInstructions = s.extraInstructions, theme = s.theme,
+    )
+}
+
+/** Non-secret settings live in SharedPreferences as JSON; keys/tokens go to [SecureStore]. */
+class SettingsRepository(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    val secure = SecureStore(context)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private fun load(): AppSettings = prefs.getString(KEY, null)?.let {
+        runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull()
+    } ?: AppSettings()
+
+    fun update(transform: (AppSettings) -> AppSettings) {
+        val current = _settings.value
+        var next = transform(current)
+        if (next.synced != current.synced && next.settingsUpdatedAt == current.settingsUpdatedAt) {
+            next = next.copy(settingsUpdatedAt = System.currentTimeMillis())
+        }
+        prefs.edit().putString(KEY, json.encodeToString(next)).apply()
+        _settings.value = next
+    }
+
+    var cloudToken: String?
+        get() = secure.get("cloud:token")
+        set(value) = secure.put("cloud:token", value)
+
+    fun saveProvider(config: ProviderConfig, apiKey: String?) {
+        if (apiKey != null) secure.put(providerKey(config.id), apiKey)
+        update { s ->
+            val others = s.providers.filterNot { it.id == config.id }
+            s.copy(providers = others + config, activeProviderId = s.activeProviderId ?: config.id)
+        }
+    }
+
+    fun deleteProvider(id: String) {
+        secure.put(providerKey(id), null)
+        update { s ->
+            val rest = s.providers.filterNot { it.id == id }
+            s.copy(providers = rest, activeProviderId = if (s.activeProviderId == id) rest.firstOrNull()?.id else s.activeProviderId)
+        }
+    }
+
+    fun apiKey(providerId: String): String = secure.get(providerKey(providerId)).orEmpty()
+    fun hasApiKey(providerId: String) = secure.has(providerKey(providerId))
+
+    fun saveIntegration(name: String, token: String) {
+        secure.put(integrationKey(name), token)
+        update { s -> s.copy(integrations = (s.integrations - name + name).sorted()) }
+    }
+
+    fun deleteIntegration(name: String) {
+        secure.put(integrationKey(name), null)
+        update { s -> s.copy(integrations = s.integrations - name) }
+    }
+
+    fun integrationToken(name: String): String? =
+        settings.value.integrations.firstOrNull { it.equals(name, ignoreCase = true) }?.let { secure.get(integrationKey(it)) }
+
+    private fun providerKey(id: String) = "provider:$id"
+    private fun integrationKey(name: String) = "integration:$name"
+
+    private companion object {
+        const val KEY = "app_settings"
+    }
+}

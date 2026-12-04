@@ -1,0 +1,362 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { ReactNode, useEffect, useState } from 'react';
+import { call, onNative, type Preset, type Provider, type Settings } from '../bridge';
+import { themeModes } from '../theme';
+import { Icon } from './Icons';
+import { ease } from './Message';
+
+export type Tab = 'models' | 'integrations' | 'agent' | 'account' | 'perms';
+
+const tabs: { key: Tab; label: string }[] = [
+  { key: 'models', label: 'Modelos' },
+  { key: 'integrations', label: 'APIs' },
+  { key: 'agent', label: 'Agente' },
+  { key: 'account', label: 'Conta' },
+  { key: 'perms', label: 'Permissões' },
+];
+
+export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  return (
+    <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }} onClick={onClose}>
+      <motion.section
+        className="sheet"
+        role="dialog"
+        aria-label="Configurações"
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ duration: 0.32, ease }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="sheet-head">
+          <h2>Configurações</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon.close width={18} height={18} /></button>
+        </header>
+        <nav className="seg tabs" aria-label="Seções">
+          {tabs.map((t) => (
+            <button key={t.key} className={tab === t.key ? 'on' : ''} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <div className="sheet-body">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12, ease }}>
+              {tab === 'models' && <Models settings={settings} />}
+              {tab === 'integrations' && <Integrations settings={settings} />}
+              {tab === 'agent' && <Agent settings={settings} />}
+              {tab === 'account' && <Account settings={settings} />}
+              {tab === 'perms' && <Perms settings={settings} />}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </motion.section>
+    </motion.div>
+  );
+}
+
+/* ---------- Modelos ---------- */
+
+type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string };
+type TestResult = { ok: boolean; message: string } | 'pending';
+
+function Models({ settings }: { settings: Settings }) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [tests, setTests] = useState<Record<string, TestResult>>({});
+
+  useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [p.id]: p }))), []);
+
+  const fromPreset = (p: Preset) =>
+    setDraft({ id: '', name: p.name, kind: p.kind, baseUrl: p.baseUrl, model: p.model, vision: p.vision, apiKey: '', keyHint: p.keyHint });
+
+  const save = () => {
+    if (!draft) return;
+    const { apiKey, keyHint: _hint, ...provider } = draft;
+    const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
+    setDraft(null);
+    setTests((t) => ({ ...t, [id]: 'pending' }));
+    call('testProvider', { id });
+  };
+
+  if (draft) {
+    const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+    return (
+      <div className="form">
+        <button className="back" onClick={() => setDraft(null)}><Icon.chevron width={16} height={16} /> Modelos</button>
+        <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <Field label="Protocolo" group>
+          <div className="seg">
+            {(['OPENAI_COMPATIBLE', 'ANTHROPIC'] as const).map((k) => (
+              <button key={k} className={draft.kind === k ? 'on' : ''} onClick={() => set({ kind: k })}>
+                {k === 'ANTHROPIC' ? 'Anthropic' : 'Compatível com OpenAI'}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
+        <Field label="Modelo"><input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => set({ model: e.target.value })} /></Field>
+        <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
+          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'sk-…'} onChange={(e) => set({ apiKey: e.target.value })} />
+        </Field>
+        <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela" value={draft.vision} onChange={(v) => set({ vision: v })} />
+        <button className="btn primary" disabled={!draft.baseUrl || !draft.model} onClick={save}>Salvar e testar</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack">
+      {settings.providers.length > 0 && (
+        <Group title="Seus modelos">
+          {settings.providers.map((p) => {
+            const active = p.id === settings.activeProviderId;
+            const test = tests[p.id];
+            return (
+              <div key={p.id} className="row" onClick={() => call('setActiveProvider', { id: p.id })}>
+                <span className={`ring ${active ? 'done' : ''}`} aria-label={active ? 'Em uso' : 'Usar este'} />
+                <div className="row-main">
+                  <span>{p.name}</span>
+                  <small className="mono">{p.model}{p.hasKey ? '' : ' · sem chave'}</small>
+                  {test && (
+                    <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>
+                      {test === 'pending' ? 'Testando conexão…' : test.message}
+                    </small>
+                  )}
+                </div>
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '' }); }} aria-label="Editar"><Icon.edit width={18} height={18} /></button>
+                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); call('deleteProvider', { id: p.id }); }} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
+              </div>
+            );
+          })}
+        </Group>
+      )}
+      <Group title="Adicionar">
+        {settings.presets.map((p) => (
+          <button key={p.name} className="row" onClick={() => fromPreset(p)}>
+            <div className="row-main">
+              <span>{p.name}</span>
+              {p.model && <small className="mono">{p.model}</small>}
+            </div>
+            <Icon.plus className="row-end" width={18} height={18} />
+          </button>
+        ))}
+      </Group>
+    </div>
+  );
+}
+
+/* ---------- APIs ---------- */
+
+const integrationIdeas = [
+  { name: 'github', hint: 'Token de github.com/settings/tokens' },
+  { name: 'groq', hint: 'Chave de console.groq.com' },
+  { name: 'openweather', hint: 'Chave de openweathermap.org' },
+  { name: 'notion', hint: 'Integration token do Notion' },
+];
+
+function Integrations({ settings }: { settings: Settings }) {
+  const [name, setName] = useState('');
+  const [token, setToken] = useState('');
+  return (
+    <div className="stack">
+      <p className="muted">
+        O token fica criptografado no aparelho. O agente só conhece o nome e o app coloca o token na chamada de <code>http_request</code>.
+      </p>
+      {settings.integrations.length > 0 && (
+        <Group title="Cadastradas">
+          {settings.integrations.map((n) => (
+            <div key={n} className="row">
+              <span className="ring done" />
+              <div className="row-main"><span className="mono">{n}</span></div>
+              <button className="icon-btn" onClick={() => call('deleteIntegration', { name: n })} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
+            </div>
+          ))}
+        </Group>
+      )}
+      <Group title="Nova">
+        <div className="pad">
+          <div className="chips">
+            {integrationIdeas.filter((i) => !settings.integrations.includes(i.name)).map((i) => (
+              <button key={i.name} className={`chip ${name === i.name ? 'on' : ''}`} onClick={() => setName(i.name)}>{i.name}</button>
+            ))}
+          </div>
+          <Field label="Nome" hint={integrationIdeas.find((i) => i.name === name)?.hint}>
+            <input className="mono" value={name} autoCapitalize="off" spellCheck={false} placeholder="github" onChange={(e) => setName(e.target.value.replace(/\s/g, '').toLowerCase())} />
+          </Field>
+          <Field label="Token"><input className="mono" type="password" value={token} autoComplete="off" onChange={(e) => setToken(e.target.value)} /></Field>
+          <button className="btn primary" disabled={!name || !token} onClick={() => { call('saveIntegration', { name, token }); setName(''); setToken(''); }}>Salvar</button>
+        </div>
+      </Group>
+    </div>
+  );
+}
+
+/* ---------- Agente ---------- */
+
+function Agent({ settings }: { settings: Settings }) {
+  const [extra, setExtra] = useState(settings.extraInstructions);
+  return (
+    <div className="stack">
+      <Group title="Aparência">
+        <div className="pad">
+          <div className="seg">
+            {themeModes.map((m) => (
+              <button key={m.key} className={settings.theme === m.key ? 'on' : ''} onClick={() => call('updateAgent', { theme: m.key })}>{m.label}</button>
+            ))}
+          </div>
+        </div>
+      </Group>
+      <Group title="Comportamento">
+        <div className="pad">
+          <Toggle
+            label="Pedir confirmação"
+            hint="Antes de terminal, APIs que alteram dados, ligações e bloquear a tela"
+            value={settings.confirmSensitive}
+            onChange={(v) => call('updateAgent', { confirmSensitive: v })}
+          />
+          <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar`}>
+            <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
+          </Field>
+        </div>
+      </Group>
+      <Group title="Instruções permanentes">
+        <div className="pad">
+          <textarea rows={4} value={extra} placeholder="Meu nome é Ana. Prefira o Chrome." onChange={(e) => setExtra(e.target.value)} onBlur={() => call('updateAgent', { extraInstructions: extra })} />
+        </div>
+      </Group>
+      <p className="muted small mono">{settings.workspace}</p>
+    </div>
+  );
+}
+
+/* ---------- Conta (Cloudflare) ---------- */
+
+function Account({ settings }: { settings: Settings }) {
+  const cloud = settings.cloud;
+  const [url, setUrl] = useState(cloud.url);
+  const [email, setEmail] = useState(cloud.email ?? '');
+  const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'login' | 'create'>('login');
+  const [result, setResult] = useState<{ ok: boolean; message?: string } | 'pending' | null>(null);
+
+  useEffect(() => onNative((type, p) => type === 'cloudAuth' && setResult(p)), []);
+
+  if (cloud.signedIn) {
+    return (
+      <div className="stack">
+        <Group title="Conectado">
+          <div className="row">
+            <span className="ring done" />
+            <div className="row-main">
+              <span>{cloud.email}</span>
+              <small className="mono">{cloud.url}</small>
+            </div>
+          </div>
+        </Group>
+        <p className="muted">
+          Conversas e configurações sincronizam ao abrir o app e ao fim de cada pedido. Chaves de API e tokens nunca saem do celular.
+        </p>
+        <div className="actions">
+          <button className="btn" onClick={() => call('cloudLogout')}>Sair</button>
+          <button className="btn primary" onClick={() => call('cloudSync')}>Sincronizar agora</button>
+        </div>
+      </div>
+    );
+  }
+
+  const submit = () => {
+    setResult('pending');
+    call('cloudAuth', { url: url.trim(), email: email.trim(), password, create: mode === 'create' });
+  };
+
+  return (
+    <div className="form">
+      <p className="muted">
+        Use o servidor de sincronização do Digit na sua conta Cloudflare (pasta <code>cloud/</code> do projeto). Assim suas conversas aparecem em outros aparelhos.
+      </p>
+      <div className="seg">
+        <button className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>Entrar</button>
+        <button className={mode === 'create' ? 'on' : ''} onClick={() => setMode('create')}>Criar conta</button>
+      </div>
+      <Field label="Servidor" hint="Ex.: https://digit-sync.seu-usuario.workers.dev">
+        <input className="mono" value={url} inputMode="url" autoCapitalize="off" spellCheck={false} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
+      </Field>
+      <Field label="E-mail"><input type="email" value={email} autoCapitalize="off" onChange={(e) => setEmail(e.target.value)} /></Field>
+      <Field label="Senha" hint={mode === 'create' ? 'Mínimo de 8 caracteres' : undefined}>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+      {result && result !== 'pending' && !result.ok && <p className="test bad small">{result.message}</p>}
+      <button className="btn primary" disabled={!url || !email || !password || result === 'pending'} onClick={submit}>
+        {result === 'pending' ? 'Conectando…' : mode === 'create' ? 'Criar conta' : 'Entrar'}
+      </button>
+    </div>
+  );
+}
+
+/* ---------- Permissões ---------- */
+
+function Perms({ settings }: { settings: Settings }) {
+  const p = settings.permissions;
+  const a11y = p.accessibility && p.accessibilityConnected;
+  return (
+    <div className="stack">
+      <Group>
+        <PermRow ok={a11y} title="Controle da tela" text="Acessibilidade › Apps instalados › Digit — agente" action="Abrir" onAction={() => call('openAccessibility')} />
+        <PermRow ok={p.notifications} title="Notificações" text="Progresso e Permitir/Negar fora do app" action="Permitir" onAction={() => call('requestNotifications')} />
+      </Group>
+      <p className="muted small">
+        Se o Android disser que a configuração é restrita, abra a info do app, toque em ⋮ e escolha Permitir configurações restritas.
+      </p>
+      <button className="btn" onClick={() => call('openAppInfo')}>Info do app</button>
+      <p className="muted small mono">Digit {settings.version}</p>
+    </div>
+  );
+}
+
+function PermRow({ ok, title, text, action, onAction }: { ok: boolean; title: string; text: string; action: string; onAction: () => void }) {
+  return (
+    <div className="row">
+      <span className={`ring ${ok ? 'done' : ''}`} />
+      <div className="row-main">
+        <span>{title}</span>
+        <small>{ok ? 'Ativo' : text}</small>
+      </div>
+      {!ok && <button className="btn sm" onClick={onAction}>{action}</button>}
+    </div>
+  );
+}
+
+/* ---------- shared ---------- */
+
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="group">
+      {title && <h3>{title}</h3>}
+      <div className="group-body">{children}</div>
+    </section>
+  );
+}
+
+function Field({ label, hint, children, group }: { label: string; hint?: string; children: ReactNode; group?: boolean }) {
+  const Tag = group ? 'div' : 'label';
+  return (
+    <Tag className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </Tag>
+  );
+}
+
+function Toggle({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button className="toggle" role="switch" aria-checked={value} onClick={() => onChange(!value)}>
+      <span className="toggle-text">
+        <span className="field-label">{label}</span>
+        {hint && <span className="field-hint">{hint}</span>}
+      </span>
+      <span className={`switch ${value ? 'on' : ''}`}><span className="knob" /></span>
+    </button>
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "name": "digit-sync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply digit-sync --local",
+    "migrate:remote": "wrangler d1 migrations apply digit-sync --remote",
+    "deploy": "wrangler deploy",
+    "test": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^3.95.0"
+  }
+}

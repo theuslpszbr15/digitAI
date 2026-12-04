@@ -1,0 +1,174 @@
+export type Item =
+  | { id: number; kind: 'user' | 'assistant'; text: string }
+  | { id: number; kind: 'info'; text: string; error: boolean }
+  | { id: number; kind: 'tool'; name: string; args: string; output: string | null; image: boolean; error: boolean; done: boolean };
+
+export interface AgentState {
+  running: boolean;
+  status: string;
+  approval: { id: number; tool: string; summary: string } | null;
+  items: Item[];
+  currentId: string | null;
+  conversations: ConversationMeta[];
+  sync: { busy: boolean; error: string | null };
+}
+
+export interface ConversationMeta { id: string; title: string; updatedAt: number }
+
+export interface Cloud { url: string; email: string | null; signedIn: boolean; lastSyncAt: number }
+
+export interface Provider {
+  id: string;
+  name: string;
+  kind: 'OPENAI_COMPATIBLE' | 'ANTHROPIC';
+  baseUrl: string;
+  model: string;
+  vision: boolean;
+  hasKey?: boolean;
+}
+
+export interface Preset extends Omit<Provider, 'id' | 'hasKey'> {
+  keyHint: string;
+}
+
+export interface Settings {
+  providers: Provider[];
+  activeProviderId: string | null;
+  integrations: string[];
+  maxSteps: number;
+  confirmSensitive: boolean;
+  extraInstructions: string;
+  theme: string;
+  systemDark?: boolean;
+  presets: Preset[];
+  permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
+  version: string;
+  workspace: string;
+  cloud: Cloud;
+}
+
+export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
+
+type Listener = (type: string, payload: any) => void;
+
+declare global {
+  interface Window {
+    DigitNative?: { call(method: string, args: string): string };
+    digit: { receive: Listener; back: () => void };
+  }
+}
+
+const listeners = new Set<Listener>();
+// Latest payload per type, replayed to late subscribers (React mounts after the page "load" push).
+const lastByType = new Map<string, unknown>();
+let backHandler: () => boolean = () => false;
+
+window.digit = {
+  receive: (type, payload) => {
+    lastByType.set(type, payload);
+    listeners.forEach((l) => l(type, payload));
+  },
+  back: () => {
+    if (!backHandler()) call('exit');
+  },
+};
+
+export const isNative = !!window.DigitNative;
+
+export function onNative(l: Listener) {
+  listeners.add(l);
+  lastByType.forEach((payload, type) => l(type, payload));
+  return () => { listeners.delete(l); };
+}
+
+export function setBackHandler(h: () => boolean) {
+  backHandler = h;
+}
+
+export function call<T = unknown>(method: string, args: Record<string, unknown> = {}): T {
+  if (!window.DigitNative) return mock(method, args) as T;
+  const res = JSON.parse(window.DigitNative.call(method, JSON.stringify(args)));
+  if (!res.ok) throw new Error(res.error);
+  return res.data as T;
+}
+
+/* ---------- Browser mock so the UI can be developed with `npm run dev` ---------- */
+const presets: Preset[] = [
+  { name: 'DeepSeek', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', vision: false, keyHint: 'platform.deepseek.com' },
+  { name: 'Groq', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', vision: false, keyHint: 'console.groq.com' },
+  { name: 'Anthropic (Claude)', kind: 'ANTHROPIC', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', vision: true, keyHint: 'console.anthropic.com' },
+];
+const mockSettings: Settings = {
+  providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
+  theme: 'escuro', presets, permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
+  version: 'dev', workspace: '/data/.../workspace',
+  cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
+};
+const day = 86_400_000;
+const mockChats: Record<string, Item[]> = {
+  a: [{ id: 1, kind: 'user', text: 'Qual a bateria agora?' }, { id: 2, kind: 'assistant', text: 'Está em 82%, carregando.' }],
+  b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`.' }],
+};
+const mockState: AgentState = {
+  running: false, status: '', approval: null, items: [], currentId: null, sync: { busy: false, error: null },
+  conversations: [
+    { id: 'a', title: 'Qual a bateria agora?', updatedAt: Date.now() - 3_600_000 },
+    { id: 'b', title: 'Liste meus repositórios do GitHub', updatedAt: Date.now() - 3 * day },
+  ],
+};
+let seq = 1;
+const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t, JSON.parse(JSON.stringify(p))), 0);
+
+function mock(method: string, a: any): unknown {
+  switch (method) {
+    case 'snapshot': return { state: mockState, settings: mockSettings };
+    case 'saveProvider': {
+      const id = a.provider.id || String(seq++);
+      mockSettings.providers = [...mockSettings.providers.filter((p) => p.id !== id), { ...a.provider, id, hasKey: !!a.apiKey }];
+      mockSettings.activeProviderId ??= id;
+      emit('settings', mockSettings);
+      return id;
+    }
+    case 'setActiveProvider': mockSettings.activeProviderId = a.id; emit('settings', mockSettings); return null;
+    case 'deleteProvider': mockSettings.providers = mockSettings.providers.filter((p) => p.id !== a.id); emit('settings', mockSettings); return null;
+    case 'saveIntegration': mockSettings.integrations = [...new Set([...mockSettings.integrations, a.name])]; emit('settings', mockSettings); return null;
+    case 'deleteIntegration': mockSettings.integrations = mockSettings.integrations.filter((n) => n !== a.name); emit('settings', mockSettings); return null;
+    case 'updateAgent': Object.assign(mockSettings, Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined))); emit('settings', mockSettings); return null;
+    case 'openAccessibility': mockSettings.permissions.accessibility = true; mockSettings.permissions.accessibilityConnected = true; emit('settings', mockSettings); return null;
+    case 'testProvider': setTimeout(() => emit('providerTest', { id: a.id, ok: true, message: 'Conectado! (simulado)' }), 900); return null;
+    case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;
+    case 'openConversation': mockState.currentId = a.id; mockState.items = mockChats[a.id] ?? []; emit('state', mockState); return null;
+    case 'renameConversation': mockState.conversations = mockState.conversations.map((c) => (c.id === a.id ? { ...c, title: a.title } : c)); emit('state', mockState); return null;
+    case 'deleteConversation':
+      mockState.conversations = mockState.conversations.filter((c) => c.id !== a.id);
+      if (mockState.currentId === a.id) { mockState.currentId = null; mockState.items = []; }
+      emit('state', mockState); return null;
+    case 'cloudAuth':
+      setTimeout(() => {
+        if (a.password.length < 8) { emit('cloudAuth', { ok: false, message: 'E-mail ou senha incorretos' }); return; }
+        mockSettings.cloud = { url: a.url, email: a.email, signedIn: true, lastSyncAt: Date.now() };
+        emit('settings', mockSettings); emit('cloudAuth', { ok: true });
+      }, 700);
+      return null;
+    case 'cloudLogout': mockSettings.cloud = { ...mockSettings.cloud, email: null, signedIn: false, lastSyncAt: 0 }; emit('settings', mockSettings); return null;
+    case 'cloudSync':
+      mockState.sync = { busy: true, error: null }; emit('state', mockState);
+      setTimeout(() => { mockState.sync = { busy: false, error: null }; mockSettings.cloud.lastSyncAt = Date.now(); emit('state', mockState); emit('settings', mockSettings); }, 800);
+      return null;
+    case 'stop': mockState.running = false; emit('state', mockState); return null;
+    case 'send': {
+      if (!mockState.currentId) { mockState.currentId = 'm' + seq++; mockState.conversations = [{ id: mockState.currentId, title: a.text.slice(0, 48), updatedAt: Date.now() }, ...mockState.conversations]; }
+      mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.text }];
+      mockState.running = true; mockState.status = 'Pensando (passo 1)…'; emit('state', mockState);
+      const steps: Array<() => void> = [
+        () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'open_app', args: '{"app":"YouTube"}', output: null, image: false, error: false, done: false }]; mockState.status = 'Executando open_app…'; },
+        () => { const t = mockState.items.at(-1) as any; t.output = 'YouTube aberto.'; t.done = true; mockState.status = 'Pensando (passo 2)…'; },
+        () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'read_screen', args: '{}', output: '[0] EditText "Pesquisar" @(540,120) clicável,editável\n[1] Button "Shorts"', image: false, error: false, done: true }]; },
+        () => { mockState.items = [...mockState.items, { id: seq++, kind: 'assistant', text: 'Abri o **YouTube**. A tela inicial já carregou e a busca está no topo.' }]; mockState.running = false; mockState.status = ''; },
+      ];
+      steps.forEach((s, i) => setTimeout(() => { s(); emit('state', mockState); }, 900 * (i + 1)));
+      return null;
+    }
+    default: return null;
+  }
+}

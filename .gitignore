@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+*.apk
+web/node_modules/
+app/src/main/assets/web/
+cloud/node_modules/
+cloud/.wrangler/

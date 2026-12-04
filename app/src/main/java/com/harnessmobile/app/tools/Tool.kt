@@ -1,0 +1,82 @@
+package com.harnessmobile.app.tools
+
+import com.harnessmobile.app.llm.ImageData
+import com.harnessmobile.app.llm.ToolSpec
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.add
+
+data class ToolOutput(val text: String, val image: ImageData? = null)
+
+/** Thrown for expected failures; the message is sent back to the model so it can recover. */
+class ToolException(message: String) : Exception(message)
+
+interface Tool {
+    val name: String
+    val description: String
+    val parameters: JsonObject
+
+    /** Whether this specific call must be approved by the user when confirmations are enabled. */
+    fun needsApproval(args: JsonObject): Boolean = false
+
+    suspend fun execute(args: JsonObject): ToolOutput
+}
+
+class ToolRegistry(tools: List<Tool>) {
+    private val byName = tools.associateBy { it.name }
+    val all: Collection<Tool> get() = byName.values
+    operator fun get(name: String): Tool? = byName[name]
+    fun specs(): List<ToolSpec> = byName.values.map { ToolSpec(it.name, it.description, it.parameters) }
+}
+
+/** Small DSL for JSON-schema parameter objects. */
+class SchemaBuilder {
+    private val props = mutableMapOf<String, JsonObject>()
+    private val required = mutableListOf<String>()
+
+    private fun prop(name: String, type: String, description: String, required: Boolean, enum: List<String>? = null) {
+        props[name] = buildJsonObject {
+            put("type", type)
+            put("description", description)
+            if (enum != null) putJsonArray("enum") { enum.forEach { add(it) } }
+        }
+        if (required) this.required += name
+    }
+
+    fun string(name: String, description: String, required: Boolean = false, enum: List<String>? = null) =
+        prop(name, "string", description, required, enum)
+
+    fun integer(name: String, description: String, required: Boolean = false) = prop(name, "integer", description, required)
+    fun boolean(name: String, description: String, required: Boolean = false) = prop(name, "boolean", description, required)
+
+    fun build(): JsonObject = buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") { props.forEach { (k, v) -> put(k, v) } }
+        putJsonArray("required") { required.forEach { add(it) } }
+    }
+}
+
+fun schema(block: SchemaBuilder.() -> Unit): JsonObject = SchemaBuilder().apply(block).build()
+
+private fun JsonObject.prim(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
+
+fun JsonObject.str(key: String): String? = prim(key)?.contentOrNull
+
+fun JsonObject.reqStr(key: String): String =
+    str(key)?.takeIf { it.isNotEmpty() } ?: throw ToolException("Parâmetro obrigatório ausente: $key")
+
+/** Accepts numbers sent as strings or floats, which some models do. */
+fun JsonObject.int(key: String): Int? = prim(key)?.let { it.doubleOrNull?.toInt() ?: it.contentOrNull?.trim()?.toDoubleOrNull()?.toInt() }
+
+fun JsonObject.reqInt(key: String): Int = int(key) ?: throw ToolException("Parâmetro numérico obrigatório ausente: $key")
+
+fun JsonObject.bool(key: String): Boolean? = prim(key)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
+
+fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject

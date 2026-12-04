@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Digit</string>
+    <string name="accessibility_label">Digit — agente</string>
+    <string name="accessibility_description">Permite que o agente Digit leia a tela, toque, digite e deslize para executar as tarefas que você pedir no chat. Nada é feito sem um pedido seu.</string>
+</resources>

@@ -1,0 +1,290 @@
+package com.harnessmobile.app.agent
+
+import android.content.Intent
+import android.os.Build
+import com.harnessmobile.app.HarnessApp
+import com.harnessmobile.app.data.CloudClient
+import com.harnessmobile.app.data.ConversationSync
+import com.harnessmobile.app.data.SyncedSettings
+import com.harnessmobile.app.llm.ChatMessage
+import com.harnessmobile.app.llm.ToolCall
+import com.harnessmobile.app.llm.createClient
+import com.harnessmobile.app.tools.ToolRegistry
+import com.harnessmobile.app.tools.phoneTools
+import com.harnessmobile.app.tools.systemTools
+import com.harnessmobile.app.tools.workspaceTools
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+data class ApprovalRequest(val id: Long, val toolName: String, val summary: String)
+
+data class SyncState(val busy: Boolean = false, val error: String? = null)
+
+/** Process-wide agent state shared by the UI, the foreground service and notification actions. */
+class AgentSession(private val app: HarnessApp) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ids = AtomicLong()
+    private val history = mutableListOf<ChatMessage>()
+    private val store = ConversationStore(File(app.filesDir, "conversations"))
+    private val syncMutex = Mutex()
+    private var job: Job? = null
+    private var approval: Pair<Long, CompletableDeferred<Boolean>>? = null
+    private var currentCreatedAt = 0L
+
+    private val _items = MutableStateFlow<List<UiItem>>(emptyList())
+    val items: StateFlow<List<UiItem>> = _items.asStateFlow()
+
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running.asStateFlow()
+
+    private val _status = MutableStateFlow("")
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    private val _pendingApproval = MutableStateFlow<ApprovalRequest?>(null)
+    val pendingApproval: StateFlow<ApprovalRequest?> = _pendingApproval.asStateFlow()
+
+    private val _conversations = MutableStateFlow(store.list())
+    val conversations: StateFlow<List<ConversationMeta>> = _conversations.asStateFlow()
+
+    private val _currentId = MutableStateFlow<String?>(null)
+    val currentId: StateFlow<String?> = _currentId.asStateFlow()
+
+    private val _sync = MutableStateFlow(SyncState())
+    val sync: StateFlow<SyncState> = _sync.asStateFlow()
+
+    val workspace: File by lazy { File(app.filesDir, "workspace").apply { mkdirs() } }
+
+    private fun add(item: UiItem) = _items.update { it + item }
+    private fun nextId() = ids.incrementAndGet()
+
+    fun send(text: String) {
+        if (_running.value || text.isBlank()) return
+        val settings = app.settings.settings.value
+        val provider = settings.activeProvider
+        if (_currentId.value == null) {
+            _currentId.value = UUID.randomUUID().toString()
+            currentCreatedAt = System.currentTimeMillis()
+        }
+        val isFirst = _items.value.none { it is UiItem.User }
+        add(UiItem.User(nextId(), text))
+        if (provider == null) {
+            add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
+            return
+        }
+        history += ChatMessage.User(text)
+        persist(title = if (isFirst) Conversation.titleFrom(text) else null)
+        _running.value = true
+        _status.value = "Iniciando…"
+        app.startForegroundService(Intent(app, AgentService::class.java))
+
+        job = scope.launch {
+            try {
+                val tools = ToolRegistry(
+                    phoneTools() + systemTools(app) + workspaceTools(workspace) { app.settings.integrationToken(it) },
+                )
+                val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
+                val loop = AgentLoop(
+                    client = provider.createClient(app.settings.apiKey(provider.id)),
+                    tools = tools,
+                    systemPrompt = SystemPrompt.build(settings.extraInstructions, now, "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"),
+                    maxSteps = settings.maxSteps,
+                    requireApproval = settings.confirmSensitive,
+                    approver = ::requestApproval,
+                    onEvent = ::onEvent,
+                )
+                loop.run(history)
+            } catch (e: CancellationException) {
+                add(UiItem.Info(nextId(), "Interrompido."))
+            } catch (e: Exception) {
+                add(UiItem.Info(nextId(), e.message ?: e.toString(), isError = true))
+            } finally {
+                val repaired = AgentLoop.repairHistory(history)
+                history.clear()
+                history.addAll(repaired)
+                _pendingApproval.value = null
+                approval = null
+                _status.value = ""
+                persist()
+                _running.value = false
+                syncInBackground()
+            }
+        }
+    }
+
+    /** Writes the open conversation to disk; [title] is only given on the first message. */
+    private fun persist(title: String? = null) {
+        val id = _currentId.value ?: return
+        val existing = _conversations.value.firstOrNull { it.id == id }
+        store.save(
+            Conversation(
+                id = id,
+                title = title ?: existing?.title ?: "Nova conversa",
+                createdAt = currentCreatedAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+                history = history.toList(),
+                items = _items.value,
+            ),
+        )
+        refreshList()
+    }
+
+    private fun refreshList() {
+        _conversations.value = store.list()
+    }
+
+    fun open(id: String) {
+        if (_running.value || id == _currentId.value) return
+        val conversation = store.load(id) ?: return
+        history.clear()
+        history.addAll(conversation.history)
+        _items.value = conversation.items
+        ids.set(conversation.items.maxOfOrNull { it.id } ?: 0)
+        currentCreatedAt = conversation.createdAt
+        _currentId.value = id
+    }
+
+    fun newConversation() {
+        if (_running.value) return
+        history.clear()
+        _items.value = emptyList()
+        _currentId.value = null
+        currentCreatedAt = 0
+    }
+
+    fun rename(id: String, title: String) {
+        val clean = title.trim().take(80)
+        if (clean.isEmpty()) return
+        val conversation = store.load(id) ?: return
+        store.save(conversation.copy(title = clean, updatedAt = System.currentTimeMillis()))
+        refreshList()
+        syncInBackground()
+    }
+
+    fun delete(id: String) {
+        if (_running.value && id == _currentId.value) return
+        store.delete(id)
+        if (id == _currentId.value) newConversation()
+        refreshList()
+        cloud()?.let { client -> scope.launch { runCatching { client.delete(id) } } }
+    }
+
+    private fun onEvent(event: AgentEvent) {
+        when (event) {
+            is AgentEvent.Thinking -> _status.value = "Pensando (passo ${event.step})…"
+            is AgentEvent.AssistantText -> add(UiItem.Assistant(nextId(), event.text))
+            is AgentEvent.ToolStarted -> {
+                _status.value = "Executando ${event.call.name}…"
+                add(UiItem.Tool(nextId(), event.call.id, event.call.name, event.call.arguments.toString()))
+            }
+            is AgentEvent.ToolFinished -> _items.update { list ->
+                list.map {
+                    if (it is UiItem.Tool && it.callId == event.call.id && it.output == null) {
+                        it.copy(output = event.output, hasImage = event.hasImage, isError = event.isError)
+                    } else it
+                }
+            }
+            is AgentEvent.Finished -> event.reason?.let { add(UiItem.Info(nextId(), it)) }
+        }
+    }
+
+    private suspend fun requestApproval(call: ToolCall): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        val id = nextId()
+        approval = id to deferred
+        _status.value = "Aguardando sua aprovação: ${call.name}"
+        _pendingApproval.value = ApprovalRequest(id, call.name, describe(call))
+        return try {
+            deferred.await()
+        } finally {
+            _pendingApproval.value = null
+            approval = null
+        }
+    }
+
+    private fun describe(call: ToolCall): String =
+        call.arguments.entries.joinToString("\n") { (k, v) -> "$k: ${v.toString().trim('"').take(300)}" }
+
+    fun resolveApproval(id: Long, allowed: Boolean) {
+        val current = approval ?: return
+        if (current.first == id) current.second.complete(allowed)
+    }
+
+    fun stop() {
+        approval?.second?.complete(false)
+        job?.cancel()
+    }
+
+    /* ---------------- Cloudflare sync ---------------- */
+
+    private fun cloud(): CloudClient? {
+        val s = app.settings.settings.value
+        val token = app.settings.cloudToken ?: return null
+        if (s.cloudUrl.isBlank()) return null
+        return CloudClient(s.cloudUrl, token)
+    }
+
+    fun syncInBackground() {
+        if (cloud() == null) return
+        scope.launch { syncNow() }
+    }
+
+    /** One round: conversations (last write wins, tombstones for deletions) and shared settings. */
+    suspend fun syncNow() = syncMutex.withLock {
+        val client = cloud() ?: return@withLock
+        _sync.value = SyncState(busy = true)
+        try {
+            val openId = _currentId.value
+            // Never touch the conversation the agent is writing to right now.
+            val plan = ConversationSync(store, client).run(skip = if (_running.value) openId else null)
+            if (openId != null && !_running.value) {
+                if (openId in plan.deleteLocal) newConversation()
+                else if (openId in plan.pull) { _currentId.value = null; open(openId) }
+            }
+            syncSettings(client)
+            refreshList()
+            app.settings.update { it.copy(lastSyncAt = System.currentTimeMillis()) }
+            _sync.value = SyncState()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _sync.value = SyncState(error = e.message ?: e.toString())
+        }
+    }
+
+    private suspend fun syncSettings(client: CloudClient) {
+        val local = app.settings.settings.value
+        val remote = client.getSettings()
+        val remoteUpdated = (remote?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L
+        val remoteData = remote?.get("settings")
+        if (remoteData != null && remoteUpdated > local.settingsUpdatedAt) {
+            val synced = ConversationJson.decodeFromJsonElement(SyncedSettings.serializer(), remoteData)
+            app.settings.update { it.withSynced(synced).copy(settingsUpdatedAt = remoteUpdated) }
+        } else if (local.settingsUpdatedAt > remoteUpdated) {
+            val data = buildJsonObject {
+                put("settings", ConversationJson.encodeToJsonElement(SyncedSettings.serializer(), local.synced))
+                put("updatedAt", JsonPrimitive(local.settingsUpdatedAt))
+            }
+            client.putSettings(data, local.settingsUpdatedAt)
+        }
+    }
+}

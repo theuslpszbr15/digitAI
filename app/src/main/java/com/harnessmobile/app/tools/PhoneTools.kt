@@ -1,0 +1,138 @@
+package com.harnessmobile.app.tools
+
+import com.harnessmobile.app.device.HarnessAccessibilityService
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+
+/** Tools backed by the accessibility service: they work on top of any app. */
+fun phoneTools(): List<Tool> = listOf(ReadScreen, Screenshot, TapElement, Tap, TypeText, Swipe, Scroll, PressKey)
+
+private const val SETTLE_MS = 600L
+
+private object ReadScreen : Tool {
+    override val name = "read_screen"
+    override val description =
+        "Lê a tela atual como lista numerada de elementos ([índice] tipo \"texto\" @(x,y) flags). " +
+            "Use antes de agir e depois para verificar. Os índices valem até a próxima leitura."
+    override val parameters = schema {}
+    override suspend fun execute(args: JsonObject) = ToolOutput(HarnessAccessibilityService.require().readScreen())
+}
+
+private object Screenshot : Tool {
+    override val name = "screenshot"
+    override val description =
+        "Captura a tela como imagem. Use quando read_screen não mostrar o que você precisa (jogos, imagens, mapas, WebViews)."
+    override val parameters = schema {}
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val (image, info) = HarnessAccessibilityService.require().screenshot()
+        return ToolOutput(info, image)
+    }
+}
+
+private object TapElement : Tool {
+    override val name = "tap_element"
+    override val description = "Toca (ou toque longo) no elemento pelo índice retornado por read_screen. Preferível a tap(x,y)."
+    override val parameters = schema {
+        integer("index", "Índice do elemento em read_screen", required = true)
+        boolean("long_press", "Toque longo (padrão false)")
+    }
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val result = HarnessAccessibilityService.require().tapElement(args.reqInt("index"), args.bool("long_press") == true)
+        delay(SETTLE_MS)
+        return ToolOutput(result)
+    }
+}
+
+private object Tap : Tool {
+    override val name = "tap"
+    override val description = "Toca nas coordenadas absolutas da tela (pixels)."
+    override val parameters = schema {
+        integer("x", "Coordenada X", required = true)
+        integer("y", "Coordenada Y", required = true)
+        boolean("long_press", "Toque longo")
+    }
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val x = args.reqInt("x")
+        val y = args.reqInt("y")
+        HarnessAccessibilityService.require().tap(x, y, if (args.bool("long_press") == true) 700 else 60)
+        delay(SETTLE_MS)
+        return ToolOutput("Toque em ($x,$y).")
+    }
+}
+
+private object TypeText : Tool {
+    override val name = "type_text"
+    override val description =
+        "Escreve texto num campo editável (o focado, ou o 'index' de read_screen). Substitui o conteúdo, a menos que append=true. " +
+            "Para enviar/pesquisar depois, use press_key com key=enter ou toque no botão."
+    override val parameters = schema {
+        string("text", "Texto a digitar", required = true)
+        integer("index", "Índice do campo (opcional)")
+        boolean("append", "Acrescentar ao texto existente")
+    }
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val text = args.str("text") ?: throw ToolException("Parâmetro obrigatório ausente: text")
+        return ToolOutput(HarnessAccessibilityService.require().typeText(text, args.int("index"), args.bool("append") == true))
+    }
+}
+
+private object Swipe : Tool {
+    override val name = "swipe"
+    override val description = "Desliza o dedo de (x1,y1) até (x2,y2)."
+    override val parameters = schema {
+        integer("x1", "X inicial", required = true)
+        integer("y1", "Y inicial", required = true)
+        integer("x2", "X final", required = true)
+        integer("y2", "Y final", required = true)
+        integer("duration_ms", "Duração (padrão 350)")
+    }
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        HarnessAccessibilityService.require().swipe(
+            args.reqInt("x1"), args.reqInt("y1"), args.reqInt("x2"), args.reqInt("y2"), (args.int("duration_ms") ?: 350).toLong(),
+        )
+        delay(SETTLE_MS)
+        return ToolOutput("Deslize executado.")
+    }
+}
+
+private object Scroll : Tool {
+    override val name = "scroll"
+    override val description = "Rola o conteúdo da tela. direction=down mostra o que está abaixo."
+    override val parameters = schema {
+        string("direction", "Direção", required = true, enum = listOf("up", "down", "left", "right"))
+    }
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val service = HarnessAccessibilityService.require()
+        val (w, h) = service.screenSize()
+        val cx = w / 2
+        val cy = h / 2
+        val dy = (h * 0.30).toInt()
+        val dx = (w * 0.35).toInt()
+        when (args.reqStr("direction")) {
+            "down" -> service.swipe(cx, cy + dy, cx, cy - dy, 400)
+            "up" -> service.swipe(cx, cy - dy, cx, cy + dy, 400)
+            "right" -> service.swipe(cx + dx, cy, cx - dx, cy, 400)
+            "left" -> service.swipe(cx - dx, cy, cx + dx, cy, 400)
+            else -> throw ToolException("Direção inválida.")
+        }
+        delay(SETTLE_MS)
+        return ToolOutput("Rolagem feita.")
+    }
+}
+
+private object PressKey : Tool {
+    override val name = "press_key"
+    override val description = "Botões/ações do sistema."
+    override val parameters = schema {
+        string(
+            "key", "Ação", required = true,
+            enum = listOf("back", "home", "recents", "notifications", "quick_settings", "enter", "lock_screen", "power_dialog", "screenshot_to_gallery"),
+        )
+    }
+    override fun needsApproval(args: JsonObject) = args.str("key") in setOf("lock_screen", "power_dialog")
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val result = HarnessAccessibilityService.require().globalKey(args.reqStr("key"))
+        delay(SETTLE_MS)
+        return ToolOutput(result)
+    }
+}

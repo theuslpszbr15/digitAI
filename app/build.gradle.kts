@@ -1,0 +1,68 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+android {
+    namespace = "com.harnessmobile.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "ai.digit.agent"
+        // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Debug signing so the release APK installs without a keystore; replace for distribution.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+}
+
+// The React UI (../web) is built by Vite straight into src/main/assets/web.
+val buildWeb by tasks.registering(Exec::class) {
+    val webDir = rootProject.file("web")
+    workingDir = webDir
+    val npm = if (System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm"
+    commandLine(npm, "run", "build")
+    inputs.dir(webDir.resolve("src"))
+    inputs.file(webDir.resolve("index.html"))
+    inputs.file(webDir.resolve("package.json"))
+    outputs.dir(file("src/main/assets/web"))
+    onlyIf { !project.hasProperty("skipWeb") }
+}
+tasks.named("preBuild") { dependsOn(buildWeb) }
+
+dependencies {
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+}

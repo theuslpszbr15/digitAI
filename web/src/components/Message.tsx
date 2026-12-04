@@ -1,0 +1,139 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { ThinkingOrb } from 'thinking-orbs';
+import { useState } from 'react';
+import { call, type Item } from '../bridge';
+import { Icon, toolMeta } from './Icons';
+import { Markdown } from './Markdown';
+
+export const ease = [0.2, 0, 0, 1] as const;
+const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.24, ease } };
+
+type ToolItem = Extract<Item, { kind: 'tool' }>;
+
+export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
+  if (item.kind === 'user') {
+    return (
+      <motion.div className="msg-user" {...enter}>
+        <div className="bubble">{item.text}</div>
+      </motion.div>
+    );
+  }
+  if (item.kind !== 'info') {
+    return (
+      <motion.div className="msg-ai" {...enter}>
+        <Markdown text={item.text} />
+        <CopyButton text={item.text} />
+      </motion.div>
+    );
+  }
+  return (
+    <motion.div className={`note ${item.error ? 'note-error' : ''}`} {...enter}>
+      {item.error && <Icon.alert width={16} height={16} />}
+      <span>{item.text}</span>
+    </motion.div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="copy"
+      aria-label={done ? 'Copiado' : 'Copiar'}
+      onClick={() => {
+        call('copy', { text });
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      {done ? <Icon.check width={16} height={16} /> : <Icon.copy width={16} height={16} />}
+    </button>
+  );
+}
+
+/** Consecutive tool calls render as one trail of touch points. */
+export function Trail({ tools }: { tools: ToolItem[] }) {
+  const live = tools.some((t) => !t.done);
+  const errors = tools.filter((t) => t.error).length;
+  const [open, setOpen] = useState(true);
+  return (
+    <motion.div className="trail" {...enter}>
+      <button className="trail-head" onClick={() => setOpen((o) => !o)}>
+        <span className={`ring ${live ? 'live' : 'done'}`} />
+        <span>{live ? 'Agindo no celular' : `${tools.length} ${tools.length === 1 ? 'ação' : 'ações'}`}</span>
+        {errors > 0 && <span className="trail-err">{errors} com erro</span>}
+        <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.ol
+            className="trail-list"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease }}
+          >
+            {tools.map((t) => <Step key={t.id} tool={t} />)}
+          </motion.ol>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+function Step({ tool }: { tool: ToolItem }) {
+  const [open, setOpen] = useState(false);
+  const meta = toolMeta[tool.name] ?? { label: tool.name, icon: 'plug' as const };
+  const Glyph = Icon[meta.icon];
+  const detail = summarize(tool.name, tool.args);
+  return (
+    <motion.li layout="position" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease }}>
+      <button className={`step ${tool.error ? 'bad' : ''}`} onClick={() => setOpen((o) => !o)}>
+        <span className="step-icon">
+          {tool.done ? <Glyph width={16} height={16} /> : <ThinkingOrb state="working" size={20} />}
+        </span>
+        <span className="step-label">{meta.label}</span>
+        <span className="step-detail">{detail}</span>
+        {tool.error && <Icon.alert className="step-bad" width={14} height={14} />}
+      </button>
+      {open && (
+        <div className="step-body">
+          <pre>{pretty(tool.args)}</pre>
+          {tool.output != null && <pre>{tool.output}{tool.image ? '\n+ captura de tela enviada ao modelo' : ''}</pre>}
+        </div>
+      )}
+    </motion.li>
+  );
+}
+
+function summarize(name: string, args: string): string {
+  try {
+    const a = JSON.parse(args);
+    switch (name) {
+      case 'open_app': return a.app;
+      case 'open_url': return a.url;
+      case 'type_text': return `“${a.text}”`;
+      case 'tap_element': return `#${a.index}${a.long_press ? ' longo' : ''}`;
+      case 'tap': return `${a.x}, ${a.y}`;
+      case 'swipe': return `${a.x1},${a.y1} → ${a.x2},${a.y2}`;
+      case 'scroll': return { up: 'para cima', down: 'para baixo', left: 'à esquerda', right: 'à direita' }[a.direction as string] ?? a.direction;
+      case 'press_key': return a.key;
+      case 'shell': return a.command;
+      case 'http_request': return `${a.method ?? 'GET'} ${a.url}`;
+      case 'write_file': case 'read_file': return a.path;
+      case 'wait': return `${a.seconds}s`;
+      case 'list_apps': return a.filter ?? '';
+      default: return '';
+    }
+  } catch {
+    return '';
+  }
+}
+
+function pretty(s: string) {
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2);
+  } catch {
+    return s;
+  }
+}
