@@ -83,7 +83,9 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
 
 function Step({ tool }: { tool: ToolItem }) {
   const [open, setOpen] = useState(false);
-  const meta = toolMeta[tool.name] ?? { label: tool.name, icon: 'plug' as const };
+  const meta = toolMeta[tool.name] ?? (tool.name.startsWith('mcp_')
+    ? { label: tool.name.slice(4).replace('__', ' · ').replace(/_/g, ' '), icon: 'plug' as const }
+    : { label: tool.name, icon: 'plug' as const });
   const Glyph = Icon[meta.icon];
   const detail = summarize(tool.name, tool.args);
   return (
@@ -123,6 +125,25 @@ function summarize(name: string, args: string): string {
       case 'write_file': case 'read_file': return a.path;
       case 'wait': return `${a.seconds}s`;
       case 'list_apps': return a.filter ?? '';
+      case 'web_search': return a.query;
+      case 'fetch_url': case 'browser_open': return a.url;
+      case 'browser_click': return `#${a.index}`;
+      case 'browser_type': return `#${a.index} “${a.text}”`;
+      case 'browser_scroll': return a.direction === 'up' ? 'para cima' : 'para baixo';
+      case 'find_and_tap': case 'wait_for_text': return `“${a.text}”`;
+      case 'open_settings': return a.page;
+      case 'set_alarm': return `${String(a.hour).padStart(2, '0')}:${String(a.minute).padStart(2, '0')}`;
+      case 'set_timer': return `${Math.round(a.seconds / 60)} min`;
+      case 'flashlight': return a.on ? 'ligar' : 'desligar';
+      case 'volume': return a.percent != null ? `${a.stream ?? 'music'} ${a.percent}%` : (a.stream ?? 'music');
+      case 'media_control': return a.action;
+      case 'ask_user': return a.question;
+      case 'notify': return a.title;
+      case 'memory_save': return a.text;
+      case 'todo': return a.text ?? a.action;
+      case 'edit_file': return a.path;
+      case 'find_files': case 'grep': return a.pattern;
+      case 'clipboard': return a.action === 'set' ? 'copiar' : 'ler';
       default: return '';
     }
   } catch {

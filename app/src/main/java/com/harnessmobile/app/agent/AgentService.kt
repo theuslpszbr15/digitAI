@@ -36,19 +36,42 @@ class AgentService : Service() {
         val session = (application as HarnessApp).session
         val nm = getSystemService(NotificationManager::class.java)
         scope.launch {
-            combine(session.running, session.status, session.pendingApproval) { running, status, approval ->
-                Triple(running, status, approval)
-            }.collect { (running, status, approval) ->
+            combine(session.running, session.status, session.pendingApproval, session.question) { running, status, approval, question ->
+                Quad(running, status, approval, question)
+            }.collect { (running, status, approval, question) ->
                 if (!running) {
                     nm.cancel(NOTIF_APPROVAL)
+                    nm.cancel(NOTIF_QUESTION)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return@collect
                 }
                 nm.notify(NOTIF_PROGRESS, progressNotification(status))
                 if (approval != null) nm.notify(NOTIF_APPROVAL, approvalNotification(approval)) else nm.cancel(NOTIF_APPROVAL)
+                if (question != null) nm.notify(NOTIF_QUESTION, questionNotification(question)) else nm.cancel(NOTIF_QUESTION)
             }
         }
+    }
+
+    private data class Quad(val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?)
+
+    private fun questionNotification(q: QuestionRequest): Notification {
+        val builder = Notification.Builder(this, CHANNEL_APPROVAL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("O Digit perguntou")
+            .setContentText(q.question)
+            .setStyle(Notification.BigTextStyle().bigText(q.question))
+            .setOngoing(true)
+            .setContentIntent(openAppIntent())
+        q.options.take(3).forEachIndexed { i, option ->
+            val intent = PendingIntent.getBroadcast(
+                this, 10 + i,
+                Intent(this, AgentActionReceiver::class.java).setAction(ACTION_ANSWER).putExtra(EXTRA_ID, q.id).putExtra(EXTRA_TEXT, option),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(Notification.Action.Builder(null, option.take(24), intent).build())
+        }
+        return builder.build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
@@ -96,17 +119,40 @@ class AgentService : Service() {
     companion object {
         const val CHANNEL_PROGRESS = "agent_progress"
         const val CHANNEL_APPROVAL = "agent_approval"
+        const val CHANNEL_MESSAGES = "agent_messages"
         const val NOTIF_PROGRESS = 1
         const val NOTIF_APPROVAL = 2
+        const val NOTIF_QUESTION = 3
         const val ACTION_STOP = "com.harnessmobile.app.STOP"
         const val ACTION_ALLOW = "com.harnessmobile.app.ALLOW"
         const val ACTION_DENY = "com.harnessmobile.app.DENY"
+        const val ACTION_ANSWER = "com.harnessmobile.app.ANSWER"
         const val EXTRA_ID = "id"
+        const val EXTRA_TEXT = "text"
+        private val messageIds = java.util.concurrent.atomic.AtomicInteger(100)
 
         fun createChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL_PROGRESS, "Progresso do agente", NotificationManager.IMPORTANCE_LOW))
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_APPROVAL, "Aprovações", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_APPROVAL, "Aprovações e perguntas", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_MESSAGES, "Avisos do agente", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+
+        /** Used by the notify tool. */
+        fun postMessage(context: Context, title: String, text: String) {
+            createChannels(context)
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val notification = Notification.Builder(context, CHANNEL_MESSAGES)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+            context.getSystemService(NotificationManager::class.java).notify(messageIds.incrementAndGet(), notification)
         }
     }
 }
@@ -119,6 +165,7 @@ class AgentActionReceiver : BroadcastReceiver() {
             AgentService.ACTION_STOP -> session.stop()
             AgentService.ACTION_ALLOW -> session.resolveApproval(id, true)
             AgentService.ACTION_DENY -> session.resolveApproval(id, false)
+            AgentService.ACTION_ANSWER -> session.answerQuestion(id, intent.getStringExtra(AgentService.EXTRA_TEXT).orEmpty())
         }
     }
 }

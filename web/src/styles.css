@@ -226,6 +226,22 @@ code { font: 0.875em var(--mono); background: var(--raise); padding: 2px 6px; bo
 .btn:disabled { opacity: 0.35; }
 .btn.sm { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
 
+/* ---------- question from the agent ---------- */
+.question { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); }
+.question p { font-size: 15px; line-height: 1.5; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.option { height: 36px; padding: 0 16px; border-radius: 18px; font-size: 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color 0.15s var(--ease); }
+.option:active { background: var(--raise-2); }
+
+/* ---------- task steps ---------- */
+.steps { border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.steps-head { width: 100%; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px 0 16px; text-align: left; font-size: 14px; }
+.steps-count { color: var(--sub); flex-shrink: 0; }
+.steps-now { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps-list { list-style: none; padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+.steps-list li { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.steps-list li.done span:last-child { color: var(--muted); text-decoration: line-through; }
+
 /* ---------- copy ---------- */
 .msg-ai .copy { margin: 4px 0 0 -8px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); transition: background-color 0.15s var(--ease), color 0.15s var(--ease); }
 .msg-ai .copy:active { background: var(--hover); color: var(--txt); }

@@ -1,6 +1,7 @@
 package com.harnessmobile.app.agent
 
 import com.harnessmobile.app.llm.ChatMessage
+import com.harnessmobile.app.tools.Todo
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -42,6 +43,7 @@ data class Conversation(
     val updatedAt: Long,
     val history: List<ChatMessage> = emptyList(),
     val items: List<UiItem> = emptyList(),
+    val todos: List<Todo> = emptyList(),
 ) {
     val meta get() = ConversationMeta(id, title, createdAt, updatedAt)
 

@@ -11,7 +11,11 @@ export interface AgentState {
   currentId: string | null;
   conversations: ConversationMeta[];
   sync: { busy: boolean; error: string | null };
+  question: { id: number; text: string; options: string[] } | null;
+  todos: { id: number; text: string; done: boolean }[];
 }
+
+export interface McpServer { name: string; url: string; secret: string | null }
 
 export interface ConversationMeta { id: string; title: string; updatedAt: number }
 
@@ -45,6 +49,9 @@ export interface Settings {
   version: string;
   workspace: string;
   cloud: Cloud;
+  memory: { id: string; text: string }[];
+  mcpServers: McpServer[];
+  disabledToolGroups: string[];
 }
 
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
@@ -103,6 +110,7 @@ const mockSettings: Settings = {
   theme: 'escuro', presets, permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
   version: 'dev', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
+  memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
 };
 const day = 86_400_000;
 const mockChats: Record<string, Item[]> = {
@@ -110,7 +118,7 @@ const mockChats: Record<string, Item[]> = {
   b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`.' }],
 };
 const mockState: AgentState = {
-  running: false, status: '', approval: null, items: [], currentId: null, sync: { busy: false, error: null },
+  running: false, status: '', approval: null, items: [], currentId: null, sync: { busy: false, error: null }, question: null, todos: [],
   conversations: [
     { id: 'a', title: 'Qual a bateria agora?', updatedAt: Date.now() - 3_600_000 },
     { id: 'b', title: 'Liste meus repositórios do GitHub', updatedAt: Date.now() - 3 * day },
@@ -150,6 +158,28 @@ function mock(method: string, a: any): unknown {
         emit('settings', mockSettings); emit('cloudAuth', { ok: true });
       }, 700);
       return null;
+    case 'answerQuestion':
+      if (mockState.question) {
+        mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.answer }];
+        mockState.question = null;
+        mockState.items = mockState.items.map((i) => (i.kind === 'tool' && !i.done ? { ...i, done: true, output: `Resposta do usuário: ${a.answer}` } : i));
+        mockState.items = [...mockState.items, { id: seq++, kind: 'assistant', text: `Mensagem enviada para **${a.answer}**.` }];
+        mockState.todos = mockState.todos.map((t) => ({ ...t, done: true }));
+        mockState.running = false; mockState.status = '';
+        emit('state', mockState);
+      }
+      return null;
+    case 'deleteMemory': mockSettings.memory = mockSettings.memory.filter((m) => m.id !== a.id); emit('settings', mockSettings); return null;
+    case 'setToolGroup':
+      mockSettings.disabledToolGroups = a.enabled ? mockSettings.disabledToolGroups.filter((g) => g !== a.group) : [...mockSettings.disabledToolGroups, a.group];
+      emit('settings', mockSettings); return null;
+    case 'saveMcp':
+      mockSettings.mcpServers = [...mockSettings.mcpServers.filter((m) => m.name !== a.name), { name: a.name, url: a.url, secret: a.secret || null }];
+      emit('settings', mockSettings);
+      setTimeout(() => emit('mcpTest', { name: a.name, ok: true, message: '3 ferramenta(s): search_issues, create_issue, get_file' }), 800);
+      return null;
+    case 'deleteMcp': mockSettings.mcpServers = mockSettings.mcpServers.filter((m) => m.name !== a.name); emit('settings', mockSettings); return null;
+    case 'testMcp': setTimeout(() => emit('mcpTest', { name: a.name, ok: false, message: 'MCP HTTP 401: token inválido' }), 800); return null;
     case 'cloudLogout': mockSettings.cloud = { ...mockSettings.cloud, email: null, signedIn: false, lastSyncAt: 0 }; emit('settings', mockSettings); return null;
     case 'cloudSync':
       mockState.sync = { busy: true, error: null }; emit('state', mockState);
@@ -160,6 +190,15 @@ function mock(method: string, a: any): unknown {
       if (!mockState.currentId) { mockState.currentId = 'm' + seq++; mockState.conversations = [{ id: mockState.currentId, title: a.text.slice(0, 48), updatedAt: Date.now() }, ...mockState.conversations]; }
       mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.text }];
       mockState.running = true; mockState.status = 'Pensando (passo 1)…'; emit('state', mockState);
+      if (/whatsapp/i.test(a.text)) {
+        const flow: Array<() => void> = [
+          () => { mockState.todos = [{ id: 1, text: 'Abrir o WhatsApp', done: false }, { id: 2, text: 'Escolher o contato', done: false }, { id: 3, text: 'Enviar a mensagem', done: false }]; mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'todo', args: '{"action":"add"}', output: '[ ] 1. Abrir o WhatsApp', image: false, error: false, done: true }]; },
+          () => { mockState.todos[0].done = true; mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'open_app', args: '{"app":"WhatsApp"}', output: 'WhatsApp aberto.', image: false, error: false, done: true }]; },
+          () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'ask_user', args: '{"question":"Qual conversa?"}', output: null, image: false, error: false, done: false }]; mockState.question = { id: seq++, text: 'Tem duas conversas recentes. Para qual mando?', options: ['Maria', 'João', 'Grupo Família'] }; mockState.status = 'Aguardando sua resposta'; },
+        ];
+        flow.forEach((s, i) => setTimeout(() => { s(); emit('state', mockState); }, 800 * (i + 1)));
+        return null;
+      }
       const steps: Array<() => void> = [
         () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'open_app', args: '{"app":"YouTube"}', output: null, image: false, error: false, done: false }]; mockState.status = 'Executando open_app…'; },
         () => { const t = mockState.items.at(-1) as any; t.output = 'YouTube aberto.'; t.done = true; mockState.status = 'Pensando (passo 2)…'; },

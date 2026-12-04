@@ -23,10 +23,23 @@ interface Tool {
     val description: String
     val parameters: JsonObject
 
+    /** Settings toggle this tool belongs to; see [ToolGroups]. */
+    val group: String get() = ToolGroups.PHONE
+
     /** Whether this specific call must be approved by the user when confirmations are enabled. */
     fun needsApproval(args: JsonObject): Boolean = false
 
     suspend fun execute(args: JsonObject): ToolOutput
+}
+
+object ToolGroups {
+    const val PHONE = "phone"
+    const val BROWSER = "browser"
+    const val WEB = "web"
+    const val FILES = "files"
+    const val AGENT = "agent"
+    const val MCP = "mcp"
+    val all = listOf(PHONE, BROWSER, WEB, FILES, AGENT, MCP)
 }
 
 class ToolRegistry(tools: List<Tool>) {
@@ -56,6 +69,24 @@ class SchemaBuilder {
     fun integer(name: String, description: String, required: Boolean = false) = prop(name, "integer", description, required)
     fun boolean(name: String, description: String, required: Boolean = false) = prop(name, "boolean", description, required)
 
+    fun stringArray(name: String, description: String, required: Boolean = false) {
+        props[name] = buildJsonObject {
+            put("type", "array")
+            put("description", description)
+            putJsonObject("items") { put("type", "string") }
+        }
+        if (required) this.required += name
+    }
+
+    fun objectArray(name: String, description: String, required: Boolean = false, item: SchemaBuilder.() -> Unit) {
+        props[name] = buildJsonObject {
+            put("type", "array")
+            put("description", description)
+            put("items", schema(item))
+        }
+        if (required) this.required += name
+    }
+
     fun build(): JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") { props.forEach { (k, v) -> put(k, v) } }
@@ -80,3 +111,8 @@ fun JsonObject.reqInt(key: String): Int = int(key) ?: throw ToolException("Parâ
 fun JsonObject.bool(key: String): Boolean? = prim(key)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
 
 fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+fun JsonObject.array(key: String): kotlinx.serialization.json.JsonArray? = this[key] as? kotlinx.serialization.json.JsonArray
+
+fun JsonObject.strings(key: String): List<String> =
+    array(key)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()

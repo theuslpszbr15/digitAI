@@ -118,6 +118,25 @@ class HarnessAccessibilityService : AccessibilityService() {
     private fun nodeAt(index: Int): IndexedNode =
         lastIndex.getOrNull(index) ?: throw ToolException("Índice $index inválido; chame read_screen novamente.")
 
+    /** Visible nodes whose text or description contains [text] (case-insensitive), top to bottom. */
+    fun findText(text: String): List<Rect> {
+        val needle = text.trim().lowercase()
+        if (needle.isEmpty()) return emptyList()
+        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val hits = mutableListOf<Rect>()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser) return
+            val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).lowercase()
+            if (label.contains(needle)) {
+                val r = Rect().also { node.getBoundsInScreen(it) }
+                if (!r.isEmpty) hits += r
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        roots.forEach { visit(it) }
+        return hits.sortedWith(compareBy({ it.top }, { it.left }))
+    }
+
     suspend fun tapElement(index: Int, longPress: Boolean = false): String {
         val target = nodeAt(index)
         val action = if (longPress) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK

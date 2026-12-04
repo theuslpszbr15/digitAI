@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** Tools operating inside the app's private workspace directory, plus a shell and an HTTP client. */
 fun workspaceTools(workspace: File, secrets: (String) -> String?): List<Tool> =
-    listOf(ListFiles(workspace), ReadFile(workspace), WriteFile(workspace), Shell(workspace), HttpRequest(secrets))
+    listOf(ListFiles(workspace), ReadFile(workspace), WriteFile(workspace), EditFile(workspace), FindFiles(workspace), Grep(workspace), Shell(workspace), HttpRequest(secrets))
 
 /** Resolves a user-supplied path inside [root], rejecting `..` escapes and symlinks pointing out. */
 internal fun resolveInside(root: File, path: String): File {
@@ -27,6 +27,7 @@ internal fun resolveInside(root: File, path: String): File {
 
 private class ListFiles(private val root: File) : Tool {
     override val name = "list_files"
+    override val group = ToolGroups.FILES
     override val description = "Lista arquivos do workspace do agente."
     override val parameters = schema { string("path", "Pasta relativa (padrão raiz)") }
     override suspend fun execute(args: JsonObject): ToolOutput {
@@ -40,6 +41,7 @@ private class ListFiles(private val root: File) : Tool {
 
 private class ReadFile(private val root: File) : Tool {
     override val name = "read_file"
+    override val group = ToolGroups.FILES
     override val description = "Lê um arquivo de texto do workspace."
     override val parameters = schema { string("path", "Caminho relativo", required = true) }
     override suspend fun execute(args: JsonObject): ToolOutput {
@@ -51,6 +53,7 @@ private class ReadFile(private val root: File) : Tool {
 
 private class WriteFile(private val root: File) : Tool {
     override val name = "write_file"
+    override val group = ToolGroups.FILES
     override val description = "Cria/sobrescreve um arquivo de texto no workspace (pastas são criadas)."
     override val parameters = schema {
         string("path", "Caminho relativo", required = true)
@@ -69,6 +72,7 @@ private class WriteFile(private val root: File) : Tool {
 
 private class Shell(private val root: File) : Tool {
     override val name = "shell"
+    override val group = ToolGroups.FILES
     override val description =
         "Executa um comando no shell do Android (toybox: ls, cat, grep, sed, date, ping...) com o usuário do app, " +
             "dentro do workspace. Não tem root, apt, python nem node."
@@ -104,6 +108,7 @@ private class HttpRequest(private val secrets: (String) -> String?) : Tool {
     private val client = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()
 
     override val name = "http_request"
+    override val group = ToolGroups.WEB
     override val description =
         "Faz uma requisição HTTP (APIs REST como GitHub, clima, webhooks...). " +
             "Para autenticar com um token salvo em Integrações, informe 'secret' com o nome dele: é enviado como 'Authorization: Bearer <token>' " +

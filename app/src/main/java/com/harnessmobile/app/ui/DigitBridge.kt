@@ -13,6 +13,9 @@ import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.agent.AgentSession
 import com.harnessmobile.app.agent.UiItem
 import com.harnessmobile.app.data.CloudClient
+import com.harnessmobile.app.mcp.McpClient
+import com.harnessmobile.app.mcp.McpServer
+import kotlinx.coroutines.withTimeout
 import com.harnessmobile.app.device.HarnessAccessibilityService
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.ProviderConfig
@@ -76,6 +79,25 @@ class DigitBridge(
             "cloudAuth" -> cloudAuth(a.s("url").orEmpty(), a.s("email").orEmpty(), a.s("password").orEmpty(), a.b("create") == true)
             "cloudLogout" -> cloudLogout()
             "cloudSync" -> scope.launch { session.syncNow() }
+            "answerQuestion" -> session.answerQuestion(a.l("id") ?: 0, a.s("answer").orEmpty())
+            "deleteMemory" -> app.memory.remove(a.s("id").orEmpty())
+            "setToolGroup" -> {
+                val group = a.s("group").orEmpty()
+                val enabled = a.b("enabled") != false
+                app.settings.update { s ->
+                    s.copy(disabledToolGroups = if (enabled) s.disabledToolGroups - group else (s.disabledToolGroups + group).distinct())
+                }
+            }
+            "saveMcp" -> {
+                val name = a.s("name").orEmpty().trim()
+                val url = a.s("url").orEmpty().trim()
+                require(name.isNotEmpty() && (url.startsWith("https://") || url.startsWith("http://"))) { "Nome e URL http(s) obrigatórios" }
+                val server = McpServer(name, url, a.s("secret")?.trim()?.takeIf { it.isNotEmpty() })
+                app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == name } + server) }
+                testMcp(server)
+            }
+            "deleteMcp" -> app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == a.s("name") }) }
+            "testMcp" -> app.settings.settings.value.mcpServers.firstOrNull { it.name == a.s("name") }?.let { testMcp(it) }
             "approve" -> session.resolveApproval(a.l("id") ?: 0, a.b("allow") == true)
             "saveProvider" -> {
                 val p = a["provider"]!!.jsonObject
@@ -118,6 +140,22 @@ class DigitBridge(
             else -> throw IllegalArgumentException("Método desconhecido: $method")
         }
         return JsonNull
+    }
+
+    private fun testMcp(server: McpServer) {
+        scope.launch {
+            val payload = try {
+                val headers = server.secret?.let { app.settings.integrationToken(it) }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+                val tools = withTimeout(20_000) { McpClient(server.url, headers).listTools() }
+                buildJsonObject {
+                    put("name", server.name); put("ok", true)
+                    put("message", "${tools.size} ferramenta(s): " + tools.take(8).joinToString { it.name } + if (tools.size > 8) "…" else "")
+                }
+            } catch (e: Exception) {
+                buildJsonObject { put("name", server.name); put("ok", false); put("message", e.message ?: e.toString()) }
+            }
+            push("mcpTest", payload)
+        }
     }
 
     /** Runs async; the result arrives as a `cloudAuth` push so the UI thread never blocks on the network. */
@@ -171,6 +209,14 @@ class DigitBridge(
         putJsonObject("sync") {
             put("busy", session.sync.value.busy)
             put("error", session.sync.value.error)
+        }
+        val question = session.question.value
+        if (question == null) put("question", JsonNull) else putJsonObject("question") {
+            put("id", question.id); put("text", question.question)
+            putJsonArray("options") { question.options.forEach { add(JsonPrimitive(it)) } }
+        }
+        putJsonArray("todos") {
+            session.todos.value.forEach { t -> addJsonObject { put("id", t.id); put("text", t.text); put("done", t.done) } }
         }
         val approval = session.pendingApproval.value
         if (approval == null) put("approval", JsonNull) else putJsonObject("approval") {
@@ -227,6 +273,13 @@ class DigitBridge(
                 put("notifications", activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
             }
             put("version", BuildConfig.VERSION_NAME)
+            putJsonArray("memory") {
+                app.memory.facts.value.forEach { f -> addJsonObject { put("id", f.id); put("text", f.text) } }
+            }
+            putJsonArray("mcpServers") {
+                s.mcpServers.forEach { m -> addJsonObject { put("name", m.name); put("url", m.url); put("secret", m.secret) } }
+            }
+            putJsonArray("disabledToolGroups") { s.disabledToolGroups.forEach { add(JsonPrimitive(it)) } }
             putJsonObject("cloud") {
                 put("url", s.cloudUrl)
                 put("email", s.cloudEmail)

@@ -35,6 +35,25 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF22 | Listar e abrir apps; abrir links e deep links | ✅ |
 | RF23 | Ler e gravar arquivos num workspace privado; shell do Android | ✅ |
 | RF24 | Chamar APIs HTTP com tokens guardados (GitHub, Groq, Notion…) sem expor o token ao modelo | ✅ |
+| RF25 | Tocar por texto (`find_and_tap`) e esperar um texto aparecer ou sumir (`wait_for_text`) | ✅ |
+| RF26 | Lanterna, volume, controle de mídia, área de transferência, alarme, timer, compartilhar, atalhos para páginas das Configurações | ✅ |
+
+### Navegador e web
+| ID | Requisito | Status |
+|---|---|---|
+| RF27 | Navegador interno do agente, invisível, estilo Playwright: abrir, ler elementos numerados, clicar, digitar/enviar, rolar, voltar, rodar JS, capturar imagem | ✅ |
+| RF28 | Pesquisar na web sem chave (DuckDuckGo) e ler páginas como texto | ✅ |
+
+### Ferramentas do agente (inspiradas no Pi)
+| ID | Requisito | Status |
+|---|---|---|
+| RF29 | Editar arquivos por trocas exatas (`edit_file`), procurar por nome (`find_files`) e por conteúdo (`grep`) | ✅ |
+| RF29a | Lista de passos da tarefa (`todo`), salva na conversa e mostrada acima do campo de texto | ✅ |
+| RF29b | Pergunta ao usuário com opções (`ask_user`), respondida no chat, no campo de texto ou pela notificação | ✅ |
+| RF29c | Notificações do agente (`notify`) | ✅ |
+| RF29d | Memória de longo prazo (`memory_save`/`memory_delete`), visível e apagável em Agente › Memória | ✅ |
+| RF29e | Servidores MCP por Streamable HTTP (JSON e SSE), com token opcional e teste de conexão | ✅ |
+| RF29f | Ligar e desligar grupos de ferramentas (celular, navegador, web, arquivos, organização, MCP) | ✅ |
 
 ### Modelos
 | ID | Requisito | Status |
@@ -86,4 +105,4 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RNF06 | Android 11+ (API 30), qualquer arquitetura | minSdk 30, sem código nativo |
 | RNF07 | Interface fluida em aparelhos médios | Só `transform`/`opacity` animados; respeita "reduzir movimento" |
 | RNF08 | Interface em português do Brasil | Todos os textos e o prompt |
-| RNF09 | Testes automatizados no núcleo | Loop do agente, clientes de LLM, armazenamento, plano de sincronização, integração com o Worker e teste de ponta a ponta do Worker |
+| RNF09 | Testes automatizados no núcleo | Loop do agente, clientes de LLM, armazenamento, sincronização, ferramentas novas, cliente MCP, integração com o Worker e testes no aparelho (navegador interno e web) |

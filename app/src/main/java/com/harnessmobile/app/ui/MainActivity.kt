@@ -91,10 +91,14 @@ class MainActivity : ComponentActivity() {
 
         val session = app.session
         lifecycleScope.launch {
-            merge(session.items, session.running, session.status, session.pendingApproval, session.conversations, session.currentId, session.sync)
+            merge(
+                session.items, session.running, session.status, session.pendingApproval, session.conversations,
+                session.currentId, session.sync, session.question, session.todos,
+            )
                 .debounce(40)
                 .collect { pushState() }
         }
+        lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.settings.settings.collect { pushSettings() } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

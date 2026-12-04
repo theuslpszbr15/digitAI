@@ -5,10 +5,11 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 
-export type Tab = 'models' | 'integrations' | 'agent' | 'account' | 'perms';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'account' | 'perms';
 
 const tabs: { key: Tab; label: string }[] = [
   { key: 'models', label: 'Modelos' },
+  { key: 'tools', label: 'Ferramentas' },
   { key: 'integrations', label: 'APIs' },
   { key: 'agent', label: 'Agente' },
   { key: 'account', label: 'Conta' },
@@ -44,6 +45,7 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12, ease }}>
               {tab === 'models' && <Models settings={settings} />}
+              {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}
               {tab === 'agent' && <Agent settings={settings} />}
               {tab === 'account' && <Account settings={settings} />}
@@ -146,6 +148,81 @@ function Models({ settings }: { settings: Settings }) {
   );
 }
 
+/* ---------- Ferramentas ---------- */
+
+const toolGroups = [
+  { key: 'phone', label: 'Controle do celular', hint: 'Ler tela, tocar, digitar, apps, lanterna, volume, alarmes, configurações' },
+  { key: 'browser', label: 'Navegador do agente', hint: 'Abre sites em segundo plano, clica, preenche e lê, sem mexer na sua tela' },
+  { key: 'web', label: 'Web e APIs', hint: 'Pesquisa, leitura de páginas e chamadas HTTP com seus tokens' },
+  { key: 'files', label: 'Arquivos e terminal', hint: 'Ler, criar e editar arquivos no workspace; shell do Android' },
+  { key: 'agent', label: 'Organização e memória', hint: 'Passos da tarefa, perguntas com opções, notificações e memória' },
+  { key: 'mcp', label: 'Servidores MCP', hint: 'Ferramentas dos servidores cadastrados abaixo' },
+];
+
+function Tools({ settings }: { settings: Settings }) {
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [secret, setSecret] = useState('');
+  const [tests, setTests] = useState<Record<string, TestResult>>({});
+
+  useEffect(() => onNative((type, p) => type === 'mcpTest' && setTests((t) => ({ ...t, [p.name]: p }))), []);
+
+  const add = () => {
+    setTests((t) => ({ ...t, [name.trim()]: 'pending' }));
+    call('saveMcp', { name: name.trim(), url: url.trim(), secret: secret.trim() });
+    setName(''); setUrl(''); setSecret('');
+  };
+
+  return (
+    <div className="stack">
+      <Group title="Grupos">
+        <div className="pad">
+          {toolGroups.map((g) => (
+            <Toggle
+              key={g.key}
+              label={g.label}
+              hint={g.hint}
+              value={!settings.disabledToolGroups.includes(g.key)}
+              onChange={(v) => call('setToolGroup', { group: g.key, enabled: v })}
+            />
+          ))}
+        </div>
+      </Group>
+      <p className="muted small">Desligar o que você não usa deixa o agente mais rápido e gasta menos tokens.</p>
+
+      <Group title="Servidores MCP">
+        {settings.mcpServers.map((m) => {
+          const test = tests[m.name];
+          return (
+            <div key={m.name} className="row">
+              <span className={`ring ${test && test !== 'pending' && test.ok ? 'done' : ''}`} />
+              <div className="row-main">
+                <span>{m.name}</span>
+                <small className="mono">{m.url}{m.secret ? ` · token ${m.secret}` : ''}</small>
+                {test && <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>{test === 'pending' ? 'Conectando…' : test.message}</small>}
+              </div>
+              <button className="icon-btn" aria-label="Testar" onClick={() => { setTests((t) => ({ ...t, [m.name]: 'pending' })); call('testMcp', { name: m.name }); }}>
+                <Icon.check width={18} height={18} />
+              </button>
+              <button className="icon-btn" aria-label="Remover" onClick={() => call('deleteMcp', { name: m.name })}><Icon.trash width={18} height={18} /></button>
+            </div>
+          );
+        })}
+        <div className="pad">
+          <Field label="Nome"><input value={name} placeholder="github" autoCapitalize="off" onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="URL (Streamable HTTP)" hint="Ex.: https://api.githubcopilot.com/mcp/ ou o seu servidor">
+            <input className="mono" value={url} inputMode="url" autoCapitalize="off" spellCheck={false} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
+          </Field>
+          <Field label="Token (opcional)" hint="Nome de uma integração da aba APIs; vai como Authorization: Bearer">
+            <input className="mono" value={secret} autoCapitalize="off" spellCheck={false} placeholder={settings.integrations[0] ?? 'github'} onChange={(e) => setSecret(e.target.value.replace(/\s/g, ''))} />
+          </Field>
+          <button className="btn primary" disabled={!name.trim() || !/^https?:\/\//.test(url.trim())} onClick={add}>Adicionar e testar</button>
+        </div>
+      </Group>
+    </div>
+  );
+}
+
 /* ---------- APIs ---------- */
 
 const integrationIdeas = [
@@ -224,6 +301,15 @@ function Agent({ settings }: { settings: Settings }) {
         <div className="pad">
           <textarea rows={4} value={extra} placeholder="Meu nome é Ana. Prefira o Chrome." onChange={(e) => setExtra(e.target.value)} onBlur={() => call('updateAgent', { extraInstructions: extra })} />
         </div>
+      </Group>
+      <Group title="Memória">
+        {settings.memory.length === 0 && <p className="muted small pad">O agente guarda aqui o que aprender sobre você, como preferências e nomes de contatos.</p>}
+        {settings.memory.map((m) => (
+          <div key={m.id} className="row">
+            <div className="row-main"><span>{m.text}</span></div>
+            <button className="icon-btn" aria-label="Esquecer" onClick={() => call('deleteMemory', { id: m.id })}><Icon.trash width={18} height={18} /></button>
+          </div>
+        ))}
       </Group>
       <p className="muted small mono">{settings.workspace}</p>
     </div>

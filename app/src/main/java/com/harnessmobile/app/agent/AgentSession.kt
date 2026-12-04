@@ -3,15 +3,25 @@ package com.harnessmobile.app.agent
 import android.content.Intent
 import android.os.Build
 import com.harnessmobile.app.HarnessApp
+import com.harnessmobile.app.data.AppSettings
 import com.harnessmobile.app.data.CloudClient
 import com.harnessmobile.app.data.ConversationSync
 import com.harnessmobile.app.data.SyncedSettings
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.llm.createClient
+import com.harnessmobile.app.mcp.McpClient
+import com.harnessmobile.app.mcp.mcpTools
+import com.harnessmobile.app.tools.AgentHooks
+import com.harnessmobile.app.tools.Todo
+import com.harnessmobile.app.tools.ToolGroups
 import com.harnessmobile.app.tools.ToolRegistry
+import com.harnessmobile.app.tools.agentTools
+import com.harnessmobile.app.tools.browserTools
+import com.harnessmobile.app.tools.phoneExtraTools
 import com.harnessmobile.app.tools.phoneTools
 import com.harnessmobile.app.tools.systemTools
+import com.harnessmobile.app.tools.webTools
 import com.harnessmobile.app.tools.workspaceTools
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -19,6 +29,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +49,8 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 data class ApprovalRequest(val id: Long, val toolName: String, val summary: String)
+
+data class QuestionRequest(val id: Long, val question: String, val options: List<String>)
 
 data class SyncState(val busy: Boolean = false, val error: String? = null)
 
@@ -72,6 +86,69 @@ class AgentSession(private val app: HarnessApp) {
     private val _sync = MutableStateFlow(SyncState())
     val sync: StateFlow<SyncState> = _sync.asStateFlow()
 
+    private val _question = MutableStateFlow<QuestionRequest?>(null)
+    val question: StateFlow<QuestionRequest?> = _question.asStateFlow()
+    private var questionAnswer: Pair<Long, CompletableDeferred<String>>? = null
+
+    private val _todos = MutableStateFlow<List<Todo>>(emptyList())
+    val todos: StateFlow<List<Todo>> = _todos.asStateFlow()
+
+    private val hooks = object : AgentHooks {
+        override suspend fun ask(question: String, options: List<String>): String {
+            val deferred = CompletableDeferred<String>()
+            val id = nextId()
+            questionAnswer = id to deferred
+            _status.value = "Aguardando sua resposta"
+            _question.value = QuestionRequest(id, question, options)
+            return try {
+                deferred.await()
+            } finally {
+                _question.value = null
+                questionAnswer = null
+            }
+        }
+
+        override fun notify(title: String, text: String) = AgentService.postMessage(app, title, text)
+
+        override var todos: List<Todo>
+            get() = _todos.value
+            set(value) { _todos.value = value }
+
+        override val memory get() = app.memory
+    }
+
+    fun answerQuestion(id: Long, answer: String) {
+        val current = questionAnswer ?: return
+        if (current.first == id && answer.isNotBlank()) {
+            add(UiItem.User(nextId(), answer.trim()))
+            current.second.complete(answer.trim())
+        }
+    }
+
+    /** Builds the tool set for one run; MCP servers are contacted here, failures only drop that server. */
+    private suspend fun buildTools(settings: AppSettings): ToolRegistry {
+        val off = settings.disabledToolGroups.toSet()
+        val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
+            workspaceTools(workspace) { app.settings.integrationToken(it) } +
+            webTools() + browserTools(app.browser) + agentTools(hooks)
+        val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.flatMap { server ->
+            try {
+                withTimeout(15_000) {
+                    val headers = server.secret?.let { app.settings.integrationToken(it) }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+                    mcpTools(server, McpClient(server.url, headers))
+                }
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    add(UiItem.Info(nextId(), "MCP ${server.name}: sem resposta em 15 s", isError = true)); emptyList()
+                } else throw e
+            } catch (e: Exception) {
+                add(UiItem.Info(nextId(), "MCP ${server.name}: ${e.message}", isError = true))
+                emptyList()
+            }
+        }
+        return ToolRegistry((local + remote).filter { it.group !in off })
+    }
+
     val workspace: File by lazy { File(app.filesDir, "workspace").apply { mkdirs() } }
 
     private fun add(item: UiItem) = _items.update { it + item }
@@ -99,14 +176,16 @@ class AgentSession(private val app: HarnessApp) {
 
         job = scope.launch {
             try {
-                val tools = ToolRegistry(
-                    phoneTools() + systemTools(app) + workspaceTools(workspace) { app.settings.integrationToken(it) },
-                )
+                val tools = buildTools(settings)
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val loop = AgentLoop(
                     client = provider.createClient(app.settings.apiKey(provider.id)),
                     tools = tools,
-                    systemPrompt = SystemPrompt.build(settings.extraInstructions, now, "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"),
+                    systemPrompt = SystemPrompt.build(
+                        settings.extraInstructions, now,
+                        "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+                        app.memory.facts.value, _todos.value,
+                    ),
                     maxSteps = settings.maxSteps,
                     requireApproval = settings.confirmSensitive,
                     approver = ::requestApproval,
@@ -143,6 +222,7 @@ class AgentSession(private val app: HarnessApp) {
                 updatedAt = System.currentTimeMillis(),
                 history = history.toList(),
                 items = _items.value,
+                todos = _todos.value,
             ),
         )
         refreshList()
@@ -158,6 +238,7 @@ class AgentSession(private val app: HarnessApp) {
         history.clear()
         history.addAll(conversation.history)
         _items.value = conversation.items
+        _todos.value = conversation.todos
         ids.set(conversation.items.maxOfOrNull { it.id } ?: 0)
         currentCreatedAt = conversation.createdAt
         _currentId.value = id
@@ -167,6 +248,7 @@ class AgentSession(private val app: HarnessApp) {
         if (_running.value) return
         history.clear()
         _items.value = emptyList()
+        _todos.value = emptyList()
         _currentId.value = null
         currentCreatedAt = 0
     }

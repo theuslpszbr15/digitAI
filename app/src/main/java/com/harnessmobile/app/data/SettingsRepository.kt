@@ -2,6 +2,7 @@ package com.harnessmobile.app.data
 
 import android.content.Context
 import com.harnessmobile.app.llm.ProviderConfig
+import com.harnessmobile.app.mcp.McpServer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,8 @@ data class SyncedSettings(
     val confirmSensitive: Boolean = true,
     val extraInstructions: String = "",
     val theme: String = "escuro",
+    val mcpServers: List<McpServer> = emptyList(),
+    val disabledToolGroups: List<String> = emptyList(),
 )
 
 @Serializable
@@ -28,6 +31,8 @@ data class AppSettings(
     val confirmSensitive: Boolean = true,
     val extraInstructions: String = "",
     val theme: String = "escuro",
+    val mcpServers: List<McpServer> = emptyList(),
+    val disabledToolGroups: List<String> = emptyList(),
     val cloudUrl: String = "",
     val cloudEmail: String? = null,
     val lastSyncAt: Long = 0,
@@ -36,11 +41,12 @@ data class AppSettings(
     val activeProvider: ProviderConfig? get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()
 
     /** The part shared across devices. API keys and integration tokens are never included. */
-    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme)
+    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups)
 
     fun withSynced(s: SyncedSettings) = copy(
         providers = s.providers, activeProviderId = s.activeProviderId, maxSteps = s.maxSteps,
         confirmSensitive = s.confirmSensitive, extraInstructions = s.extraInstructions, theme = s.theme,
+        mcpServers = s.mcpServers, disabledToolGroups = s.disabledToolGroups,
     )
 }
 

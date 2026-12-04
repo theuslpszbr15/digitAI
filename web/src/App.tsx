@@ -75,9 +75,14 @@ export default function App() {
 
   const send = (value = text) => {
     const v = value.trim();
-    if (!v || state.running) return;
-    if (needsProvider) { setSheet({ tab: 'models' }); return; }
-    call('send', { text: v });
+    if (!v) return;
+    if (state.question) {
+      call('answerQuestion', { id: state.question.id, answer: v });
+    } else {
+      if (state.running) return;
+      if (needsProvider) { setSheet({ tab: 'models' }); return; }
+      call('send', { text: v });
+    }
     setText('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
   };
@@ -112,12 +117,28 @@ export default function App() {
           <div className="col">
             {blocks.map((b) => (b.kind === 'trail' ? <Trail key={`t${b.id}`} tools={b.tools} /> : <Message key={b.item.id} item={b.item} />))}
 
-            {state.running && !waitingTool && !state.approval && (
+            {state.running && !waitingTool && !state.approval && !state.question && (
               <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
                 <ThinkingOrb state="solving" size={20} />
                 <span>{state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}</span>
               </motion.div>
             )}
+
+            <AnimatePresence>
+              {state.question && (
+                <motion.div key={`q${state.question.id}`} className="question" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
+                  <p>{state.question.text}</p>
+                  {state.question.options.length > 0 && (
+                    <div className="options">
+                      {state.question.options.map((o) => (
+                        <button key={o} className="option" onClick={() => call('answerQuestion', { id: state.question!.id, answer: o })}>{o}</button>
+                      ))}
+                    </div>
+                  )}
+                  <small className="muted small">Ou escreva a resposta abaixo</small>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <AnimatePresence>
               {state.approval && (
@@ -146,12 +167,13 @@ export default function App() {
             ))}
           </div>
         )}
+        {state.todos.length > 0 && !empty && <Steps todos={state.todos} />}
         <div className="composer">
           <textarea
             ref={inputRef}
             rows={1}
             value={text}
-            placeholder="Peça ao Digit"
+            placeholder={state.question ? 'Responder ao Digit' : 'Peça ao Digit'}
             onChange={(e) => {
               setText(e.target.value);
               e.target.style.height = 'auto';
@@ -161,7 +183,7 @@ export default function App() {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
             }}
           />
-          {state.running ? (
+          {state.running && !(state.question && text.trim()) ? (
             <button className="send" onClick={() => call('stop')} aria-label="Parar"><Icon.stop width={16} height={16} /></button>
           ) : (
             <button className="send" disabled={!text.trim()} onClick={() => send()} aria-label="Enviar"><Icon.up width={18} height={18} /></button>
@@ -184,6 +206,31 @@ export default function App() {
       <AnimatePresence>
         {sheet && <SettingsSheet key="sheet" settings={settings} initialTab={sheet.tab} onClose={() => setSheet(null)} />}
       </AnimatePresence>
+    </div>
+  );
+}
+
+function Steps({ todos }: { todos: AgentState['todos'] }) {
+  const [open, setOpen] = useState(false);
+  const done = todos.filter((t) => t.done).length;
+  const current = todos.find((t) => !t.done);
+  return (
+    <div className="steps">
+      <button className="steps-head" onClick={() => setOpen((o) => !o)}>
+        <span className="steps-count mono">{done}/{todos.length}</span>
+        <span className="steps-now">{current ? current.text : 'Todos os passos concluídos'}</span>
+        <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
+      </button>
+      {open && (
+        <ol className="steps-list">
+          {todos.map((t) => (
+            <li key={t.id} className={t.done ? 'done' : ''}>
+              <span className={`ring ${t.done ? 'done' : ''}`} />
+              <span>{t.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

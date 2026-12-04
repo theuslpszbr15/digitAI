@@ -15,6 +15,21 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 - **Conta Cloudflare (opcional):** sincroniza conversas e configurações entre aparelhos por um Worker seu ([cloud/](cloud/README.md)).
 - **Segurança:** aprovação antes de ações sensíveis; chaves criptografadas no Keystore e nunca sincronizadas.
 
+## Ferramentas
+
+46 ferramentas nativas, mais as dos servidores MCP, em grupos que você liga e desliga em **Configurações › Ferramentas**. Várias foram inspiradas no núcleo e nos pacotes do [Pi](https://pi.dev).
+
+| Grupo | Ferramentas |
+|---|---|
+| Controle do celular | `read_screen`, `screenshot`, `tap_element`, `tap`, `find_and_tap`, `type_text`, `swipe`, `scroll`, `press_key`, `wait_for_text`, `open_app`, `list_apps`, `open_url`, `open_settings`, `device_info`, `wait`, `clipboard`, `flashlight`, `volume`, `media_control`, `set_alarm`, `set_timer`, `share_text` |
+| Navegador do agente (estilo Playwright) | `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`, `browser_eval`, `browser_screenshot` |
+| Web e APIs | `web_search` (DuckDuckGo, sem chave), `fetch_url`, `http_request` |
+| Arquivos e terminal | `list_files`, `read_file`, `write_file`, `edit_file`, `find_files`, `grep`, `shell` |
+| Organização e memória | `todo`, `ask_user`, `notify`, `memory_save`, `memory_delete` |
+| MCP | Todas as ferramentas dos servidores MCP (Streamable HTTP) que você cadastrar, como `mcp_<servidor>__<ferramenta>` |
+
+O navegador do agente é uma WebView fora da tela: ele navega, preenche e lê sites sem mexer no que você está vendo.
+
 A lista completa de requisitos e o status de cada um estão em [REQUISITOS.md](REQUISITOS.md).
 
 ## Estrutura
@@ -24,8 +39,9 @@ A lista completa de requisitos e o status de cada um estão em [REQUISITOS.md](R
 | `web/` | Interface **React + Vite + motion**. O build vai para `app/src/main/assets/web` e roda numa WebView. |
 | `app/.../llm/` | Clientes compatível com OpenAI e Anthropic, mais os presets de provedores. |
 | `app/.../agent/` | `AgentLoop` (o harness), `AgentSession` (estado, conversas, sincronização), `ConversationStore`, serviço em primeiro plano, prompt. |
-| `app/.../tools/` | Ferramentas de tela, sistema, workspace e `http_request`. |
-| `app/.../device/` | `HarnessAccessibilityService`: os olhos e as mãos do agente. |
+| `app/.../tools/` | Ferramentas de tela, sistema, navegador, web, arquivos e organização. |
+| `app/.../mcp/` | Cliente MCP (Streamable HTTP). |
+| `app/.../device/` | `HarnessAccessibilityService` (os olhos e as mãos do agente) e `HeadlessBrowser` (navegador interno). |
 | `app/.../data/` | Configurações, `SecureStore` (Keystore) e `CloudClient` (sincronização). |
 | `app/.../ui/` | `MainActivity` (WebView) e `DigitBridge` (ponte JS ⇄ Kotlin). |
 | `cloud/` | Backend **Cloudflare Worker + D1**: contas e sincronização. |
@@ -43,6 +59,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
 - Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb`. Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ## Primeiro uso (no celular)
 
