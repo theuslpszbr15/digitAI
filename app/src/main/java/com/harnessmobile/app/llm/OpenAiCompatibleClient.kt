@@ -38,6 +38,17 @@ class OpenAiCompatibleClient(
         return parseResponse(response)
     }
 
+    override suspend fun listModels(): List<String> {
+        val headers = buildMap {
+            if (apiKey.isNotBlank()) put("Authorization", "Bearer $apiKey")
+            putAll(extraHeaders)
+        }
+        val base = baseUrl.trimEnd('/')
+        // GitHub Models lists its catalog at a separate path.
+        val url = if (base.contains("models.github.ai")) "https://models.github.ai/catalog/models" else "$base/models"
+        return parseModelIds(http.getJson(url, headers))
+    }
+
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {
         put("model", model)
         put("messages", buildMessages(system, messages))

@@ -33,7 +33,7 @@ object ProviderPresets {
         ProviderPreset("Groq", ProviderKind.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", false, "console.groq.com → API keys"),
         ProviderPreset("GitHub Models", ProviderKind.OPENAI_COMPATIBLE, "https://models.github.ai/inference", "openai/gpt-4.1-mini", true, "Token GitHub com escopo models:read"),
         ProviderPreset("OpenRouter", ProviderKind.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true, "openrouter.ai → Keys"),
-        ProviderPreset("Google Gemini", ProviderKind.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", true, "aistudio.google.com → API key"),
+        ProviderPreset("Google Gemini", ProviderKind.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", true, "aistudio.google.com → API key (AIza… ou AQ.…)"),
         ProviderPreset(
             "Cloudflare Workers AI", ProviderKind.OPENAI_COMPATIBLE,
             "https://api.cloudflare.com/client/v4/accounts/SEU_ACCOUNT_ID/ai/v1", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", false,

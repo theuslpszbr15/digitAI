@@ -158,6 +158,9 @@ function mock(method: string, a: any): unknown {
         emit('settings', mockSettings); emit('cloudAuth', { ok: true });
       }, 700);
       return null;
+    case 'listModels':
+      setTimeout(() => emit('models', { ok: true, models: ['gemini-3.8-flash', 'gemini-3.8-pro', 'gemini-3.5-flash-lite'] }), 600);
+      return null;
     case 'answerQuestion':
       if (mockState.question) {
         mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.answer }];

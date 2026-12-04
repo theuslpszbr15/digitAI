@@ -34,6 +34,9 @@ class AnthropicClient(
         return parseResponse(response)
     }
 
+    override suspend fun listModels(): List<String> =
+        parseModelIds(http.getJson("${baseUrl.trimEnd('/')}/v1/models?limit=100", mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")))
+
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {
         put("model", model)
         put("max_tokens", maxTokens)

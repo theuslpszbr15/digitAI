@@ -76,6 +76,26 @@ class ClientsTest {
     }
 
     @Test
+    fun `model lists are read from gemini, openai and github formats`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"object":"list","data":[{"id":"models/gemini-3.8-flash"},{"id":"models/text-embedding-004"},{"id":"models/gemini-3.8-pro"}]}""",
+                ),
+            )
+            val gemini = OpenAiCompatibleClient(server.url("/v1beta/openai").toString(), "AQ.Ab-test", "x", false)
+            assertEquals(listOf("gemini-3.8-flash", "gemini-3.8-pro"), gemini.listModels())
+            val request = server.takeRequest()
+            assertEquals("/v1beta/openai/models", request.path)
+            assertEquals("Bearer AQ.Ab-test", request.getHeader("Authorization"))
+        }
+        assertEquals(
+            listOf("openai/gpt-4.1", "xai/grok-3"),
+            parseModelIds(Json.parseToJsonElement("""{"data":[{"id":"xai/grok-3"},{"id":"openai/gpt-4.1"}]}""").jsonObject),
+        )
+    }
+
+    @Test
     fun `http errors surface status code and body`() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid key"}"""))

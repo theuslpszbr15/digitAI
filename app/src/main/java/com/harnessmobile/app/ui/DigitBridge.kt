@@ -116,6 +116,7 @@ class DigitBridge(
             "deleteProvider" -> app.settings.deleteProvider(a.s("id").orEmpty())
             "setActiveProvider" -> app.settings.update { it.copy(activeProviderId = a.s("id")) }
             "testProvider" -> testProvider(a.s("id").orEmpty())
+            "listModels" -> listModels(a)
             "saveIntegration" -> app.settings.saveIntegration(a.s("name").orEmpty().trim(), a.s("token").orEmpty().trim())
             "deleteIntegration" -> app.settings.deleteIntegration(a.s("name").orEmpty())
             "updateAgent" -> app.settings.update { s ->
@@ -181,6 +182,33 @@ class DigitBridge(
         if (token != null && s.cloudUrl.isNotBlank()) scope.launch { CloudClient(s.cloudUrl, token).logout() }
         app.settings.cloudToken = null
         app.settings.update { it.copy(cloudEmail = null, lastSyncAt = 0) }
+    }
+
+    /** Accepts the unsaved form (kind, baseUrl, apiKey); an empty key falls back to the one stored for `id`. */
+    private fun listModels(a: JsonObject) {
+        val id = a.s("id").orEmpty()
+        val key = a.s("apiKey")?.takeIf { it.isNotBlank() } ?: if (id.isNotBlank()) app.settings.apiKey(id) else ""
+        val config = ProviderConfig(
+            id = id.ifBlank { "draft" },
+            name = "draft",
+            kind = ProviderKind.valueOf(a.s("kind") ?: ProviderKind.OPENAI_COMPATIBLE.name),
+            baseUrl = a.s("baseUrl").orEmpty().trim(),
+            model = "",
+            vision = false,
+        )
+        scope.launch {
+            val payload = try {
+                val models = withTimeout(20_000) { config.createClient(key).listModels() }
+                buildJsonObject {
+                    put("ok", true)
+                    putJsonArray("models") { models.forEach { add(JsonPrimitive(it)) } }
+                    if (models.isEmpty()) put("message", "O provedor não devolveu a lista; digite o nome do modelo.")
+                }
+            } catch (e: Exception) {
+                buildJsonObject { put("ok", false); put("message", e.message ?: e.toString()) }
+            }
+            push("models", payload)
+        }
     }
 
     private fun testProvider(id: String) {

@@ -40,4 +40,7 @@ class LlmException(message: String, val statusCode: Int? = null) : Exception(mes
 
 interface LlmClient {
     suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply
+
+    /** Model ids the key can use, straight from the provider. */
+    suspend fun listModels(): List<String> = emptyList()
 }

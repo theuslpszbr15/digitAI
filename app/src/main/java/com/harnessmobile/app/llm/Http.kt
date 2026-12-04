@@ -41,6 +41,31 @@ internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, Str
     }
 }
 
+internal suspend fun OkHttpClient.getJson(url: String, headers: Map<String, String>): JsonObject {
+    val builder = Request.Builder().url(url).get()
+    headers.forEach { (k, v) -> builder.header(k, v) }
+    val text = newCall(builder.build()).await()
+    return try {
+        when (val el = LlmJson.parseToJsonElement(text)) {
+            is JsonObject -> el
+            else -> JsonObject(mapOf("data" to el))
+        }
+    } catch (e: Exception) {
+        throw LlmException("Resposta inválida do provedor: ${text.take(300)}")
+    }
+}
+
+private val nonChatModel = Regex("embed|tts|whisper|transcribe|moderation|dall-e|imagen|veo|aqa|-image|audio|rerank", RegexOption.IGNORE_CASE)
+
+/** Reads `data[].id` (OpenAI/Anthropic) or `models[].name` lists, without the `models/` prefix Gemini adds. */
+internal fun parseModelIds(response: JsonObject): List<String> {
+    val list = (response["data"] ?: response["models"]) as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+    return list.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull (el as? kotlinx.serialization.json.JsonPrimitive)?.content
+        ((o["id"] ?: o["name"]) as? kotlinx.serialization.json.JsonPrimitive)?.content
+    }.map { it.removePrefix("models/") }.filterNot { nonChatModel.containsMatchIn(it) }.distinct().sorted()
+}
+
 private suspend fun Call.await(): String = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { cancel() }
     enqueue(object : Callback {

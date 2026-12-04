@@ -60,8 +60,61 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
 
 /* ---------- Modelos ---------- */
 
-type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string };
+type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string; autoFetch?: boolean };
 type TestResult = { ok: boolean; message: string } | 'pending';
+
+/** Model field plus a list fetched live from the provider, so retired default models are easy to replace. */
+function ModelPicker({ draft, onPick, autoFetch }: { draft: Draft; onPick: (model: string) => void; autoFetch: boolean }) {
+  const [state, setState] = useState<{ models: string[]; message?: string } | 'loading' | null>(null);
+  const [filter, setFilter] = useState('');
+
+  useEffect(
+    () =>
+      onNative((type, p) => {
+        if (type === 'models') setState({ models: p.models ?? [], message: p.ok ? p.message : p.message ?? 'Falhou' });
+      }),
+    [],
+  );
+
+  const fetchModels = () => {
+    setState('loading');
+    call('listModels', { id: draft.id, kind: draft.kind, baseUrl: draft.baseUrl, apiKey: draft.apiKey });
+  };
+
+  useEffect(() => { if (autoFetch) fetchModels(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visible = state && state !== 'loading'
+    ? state.models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase()))
+    : [];
+
+  return (
+    <div className="field">
+      <span className="field-label">Modelo</span>
+      <div className="model-row">
+        <input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value)} />
+        <button className="btn sm" disabled={!draft.baseUrl || state === 'loading'} onClick={fetchModels}>
+          {state === 'loading' ? 'Buscando…' : 'Buscar modelos'}
+        </button>
+      </div>
+      {state && state !== 'loading' && (
+        <>
+          {state.message && <span className={`field-hint ${state.models.length ? '' : 'test bad'}`}>{state.message}</span>}
+          {state.models.length > 8 && (
+            <input className="mono" value={filter} placeholder="Filtrar modelos" autoCapitalize="off" onChange={(e) => setFilter(e.target.value)} />
+          )}
+          {state.models.length > 0 && (
+            <div className="model-list">
+              {visible.map((m) => (
+                <button key={m} className={`chip ${m === draft.model ? 'on' : ''}`} onClick={() => onPick(m)}>{m}</button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {!state && <span className="field-hint">Use Buscar modelos para ver os que a sua chave pode usar</span>}
+    </div>
+  );
+}
 
 function Models({ settings }: { settings: Settings }) {
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -74,7 +127,7 @@ function Models({ settings }: { settings: Settings }) {
 
   const save = () => {
     if (!draft) return;
-    const { apiKey, keyHint: _hint, ...provider } = draft;
+    const { apiKey, keyHint: _hint, autoFetch: _auto, ...provider } = draft;
     const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
     setDraft(null);
     setTests((t) => ({ ...t, [id]: 'pending' }));
@@ -97,10 +150,10 @@ function Models({ settings }: { settings: Settings }) {
           </div>
         </Field>
         <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
-        <Field label="Modelo"><input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => set({ model: e.target.value })} /></Field>
         <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
-          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'sk-…'} onChange={(e) => set({ apiKey: e.target.value })} />
+          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
         </Field>
+        <ModelPicker draft={draft} onPick={(model) => set({ model })} autoFetch={!!draft.autoFetch} />
         <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela" value={draft.vision} onChange={(v) => set({ vision: v })} />
         <button className="btn primary" disabled={!draft.baseUrl || !draft.model} onClick={save}>Salvar e testar</button>
       </div>
@@ -124,6 +177,11 @@ function Models({ settings }: { settings: Settings }) {
                     <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>
                       {test === 'pending' ? 'Testando conexão…' : test.message}
                     </small>
+                  )}
+                  {test && test !== 'pending' && !test.ok && (
+                    <button className="btn sm fix" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '', autoFetch: true }); }}>
+                      Trocar modelo
+                    </button>
                   )}
                 </div>
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '' }); }} aria-label="Editar"><Icon.edit width={18} height={18} /></button>
