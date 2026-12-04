@@ -2,6 +2,7 @@ package com.harnessmobile.app.agent
 
 import com.harnessmobile.app.data.RemoteMeta
 import com.harnessmobile.app.data.SyncPlan
+import com.harnessmobile.app.data.cleanSecret
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.ImageData
 import com.harnessmobile.app.llm.ToolCall
@@ -41,6 +42,15 @@ class ConversationsTest {
     @Test(expected = IllegalArgumentException::class)
     fun `ids cannot escape the conversations folder`() {
         ConversationStore(tmp.newFolder()).load("../settings")
+    }
+
+    @Test
+    fun `pasted keys are cleaned of whitespace, quotes, bearer prefix and invisible characters`() {
+        assertEquals("gsk_abc123", cleanSecret("gsk_abc123\n"))
+        assertEquals("gsk_abc123", cleanSecret("  \"gsk_abc123\"  "))
+        assertEquals("gsk_abc123", cleanSecret("Bearer gsk_abc123"))
+        assertEquals("AQ.Ab8RN6", cleanSecret("AQ.Ab8\u200BRN6\u00A0"))
+        assertEquals("gsk_abc123def", cleanSecret("gsk_abc123\ndef"))
     }
 
     @Test

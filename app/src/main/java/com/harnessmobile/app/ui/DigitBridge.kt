@@ -13,6 +13,7 @@ import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.agent.AgentSession
 import com.harnessmobile.app.agent.UiItem
 import com.harnessmobile.app.data.CloudClient
+import com.harnessmobile.app.data.cleanSecret
 import com.harnessmobile.app.mcp.McpClient
 import com.harnessmobile.app.mcp.McpServer
 import kotlinx.coroutines.withTimeout
@@ -187,7 +188,7 @@ class DigitBridge(
     /** Accepts the unsaved form (kind, baseUrl, apiKey); an empty key falls back to the one stored for `id`. */
     private fun listModels(a: JsonObject) {
         val id = a.s("id").orEmpty()
-        val key = a.s("apiKey")?.takeIf { it.isNotBlank() } ?: if (id.isNotBlank()) app.settings.apiKey(id) else ""
+        val key = cleanSecret(a.s("apiKey").orEmpty()).takeIf { it.isNotBlank() } ?: if (id.isNotBlank()) app.settings.apiKey(id) else ""
         val config = ProviderConfig(
             id = id.ifBlank { "draft" },
             name = "draft",
@@ -221,7 +222,10 @@ class DigitBridge(
                     .complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList())
                 buildJsonObject { put("id", id); put("ok", true); put("message", "Conectado em ${elapsed()} · resposta: ${reply.text?.take(80) ?: "(vazia)"}") }
             } catch (e: Exception) {
-                buildJsonObject { put("id", id); put("ok", false); put("message", "${e.message ?: e} (${elapsed()})") }
+                val hint = if ((e as? com.harnessmobile.app.llm.LlmException)?.statusCode in listOf(401, 403)) {
+                    "\nO provedor recusou a chave. Confira se ela é deste provedor e se foi copiada inteira."
+                } else ""
+                buildJsonObject { put("id", id); put("ok", false); put("message", "${e.message ?: e} (${elapsed()})$hint") }
             }
             push("providerTest", payload)
         }
@@ -279,6 +283,7 @@ class DigitBridge(
                     addJsonObject {
                         put("id", p.id); put("name", p.name); put("kind", p.kind.name); put("baseUrl", p.baseUrl)
                         put("model", p.model); put("vision", p.vision); put("hasKey", app.settings.hasApiKey(p.id))
+                        put("keyPreview", keyPreview(app.settings.apiKey(p.id)))
                     }
                 }
             }
@@ -326,6 +331,12 @@ class DigitBridge(
         val splitter = TextUtils.SimpleStringSplitter(':').apply { setString(enabled) }
         return splitter.any { ComponentName.unflattenFromString(it) == me }
     }
+}
+
+private fun keyPreview(key: String): String? = when {
+    key.isEmpty() -> null
+    key.length <= 10 -> "${key.length} caracteres"
+    else -> "${key.take(4)}…${key.takeLast(4)} · ${key.length} caracteres"
 }
 
 private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

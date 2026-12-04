@@ -173,6 +173,7 @@ function Models({ settings }: { settings: Settings }) {
                 <div className="row-main">
                   <span>{p.name}</span>
                   <small className="mono">{p.model}{p.hasKey ? '' : ' · sem chave'}</small>
+                  {p.keyPreview && <small className="mono">chave {p.keyPreview}</small>}
                   {test && (
                     <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>
                       {test === 'pending' ? 'Testando conexão…' : test.message}

@@ -29,6 +29,7 @@ export interface Provider {
   model: string;
   vision: boolean;
   hasKey?: boolean;
+  keyPreview?: string | null;
 }
 
 export interface Preset extends Omit<Provider, 'id' | 'hasKey'> {

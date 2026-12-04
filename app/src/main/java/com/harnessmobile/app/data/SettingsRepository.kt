@@ -10,6 +10,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+/**
+ * Pasted keys often carry a trailing newline/space, wrapping quotes, a `Bearer ` prefix or zero-width characters
+ * from chat apps and web pages; any of them makes the provider answer "invalid key".
+ */
+fun cleanSecret(raw: String): String =
+    raw.replace(Regex("[\\u200B-\\u200D\\uFEFF\\u00A0\\u2060]"), "")
+        .trim()
+        .removePrefix("Bearer ").removePrefix("bearer ")
+        .trim().trim('"', '\'', '`', '“', '”', '‘', '’')
+        .replace(Regex("\\s+"), "")
+
 @Serializable
 data class SyncedSettings(
     val providers: List<ProviderConfig> = emptyList(),
@@ -78,7 +89,7 @@ class SettingsRepository(context: Context) {
         set(value) = secure.put("cloud:token", value)
 
     fun saveProvider(config: ProviderConfig, apiKey: String?) {
-        if (apiKey != null) secure.put(providerKey(config.id), apiKey)
+        if (apiKey != null) secure.put(providerKey(config.id), cleanSecret(apiKey))
         update { s ->
             val others = s.providers.filterNot { it.id == config.id }
             s.copy(providers = others + config, activeProviderId = s.activeProviderId ?: config.id)
@@ -97,7 +108,7 @@ class SettingsRepository(context: Context) {
     fun hasApiKey(providerId: String) = secure.has(providerKey(providerId))
 
     fun saveIntegration(name: String, token: String) {
-        secure.put(integrationKey(name), token)
+        secure.put(integrationKey(name), cleanSecret(token))
         update { s -> s.copy(integrations = (s.integrations - name + name).sorted()) }
     }
 
