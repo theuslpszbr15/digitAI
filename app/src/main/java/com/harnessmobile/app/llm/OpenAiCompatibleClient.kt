@@ -26,15 +26,27 @@ class OpenAiCompatibleClient(
     private val model: String,
     private val supportsVision: Boolean,
     private val extraHeaders: Map<String, String> = emptyMap(),
+    /** Sent as `reasoning_effort` when set; dropped automatically if the provider rejects it. */
+    private val reasoningEffort: String? = null,
     private val http: OkHttpClient = defaultHttpClient,
 ) : LlmClient {
+
+    @Volatile
+    private var sendReasoning = reasoningEffort != null
 
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply {
         val headers = buildMap {
             if (apiKey.isNotBlank()) put("Authorization", "Bearer $apiKey")
             putAll(extraHeaders)
         }
-        val response = http.postJson("${baseUrl.trimEnd('/')}/chat/completions", headers, buildRequest(system, messages, tools))
+        val url = "${baseUrl.trimEnd('/')}/chat/completions"
+        val response = try {
+            http.postJson(url, headers, buildRequest(system, messages, tools))
+        } catch (e: LlmException) {
+            if (!sendReasoning || e.statusCode != 400 || e.message?.contains("reasoning", ignoreCase = true) != true) throw e
+            sendReasoning = false
+            http.postJson(url, headers, buildRequest(system, messages, tools))
+        }
         return parseResponse(response)
     }
 
@@ -51,6 +63,7 @@ class OpenAiCompatibleClient(
 
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {
         put("model", model)
+        if (sendReasoning) put("reasoning_effort", reasoningEffort)
         put("messages", buildMessages(system, messages))
         if (tools.isNotEmpty()) {
             putJsonArray("tools") {

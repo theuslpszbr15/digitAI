@@ -96,6 +96,31 @@ class ClientsTest {
     }
 
     @Test
+    fun `reasoning effort is sent and dropped when the provider rejects it`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Unknown name \"reasoning_effort\""}}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false, reasoningEffort = "low")
+            assertEquals("OK", client.complete("s", listOf(ChatMessage.User("ping")), emptyList()).text)
+            assertTrue(server.takeRequest().body.readUtf8().contains("\"reasoning_effort\":\"low\""))
+            assertTrue(!server.takeRequest().body.readUtf8().contains("reasoning_effort"))
+        }
+    }
+
+    @Test
+    fun `temporary overload errors are retried`() = runTest {
+        RETRY_DELAYS_MS = longArrayOf(1, 1, 1)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setBody("high demand"))
+            server.enqueue(MockResponse().setResponseCode(429).setBody("rate"))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false)
+            assertEquals("OK", client.complete("s", listOf(ChatMessage.User("ping")), emptyList()).text)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun `http errors surface status code and body`() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid key"}"""))

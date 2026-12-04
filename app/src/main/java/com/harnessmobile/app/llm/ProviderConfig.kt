@@ -53,6 +53,8 @@ fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
         model = model,
         supportsVision = vision,
         extraHeaders = if (baseUrl.contains("openrouter.ai")) mapOf("X-Title" to "Digit") else emptyMap(),
+        // Gemini 3.x thinks at length by default; an agent step needs speed more than depth.
+        reasoningEffort = if (baseUrl.contains("generativelanguage.googleapis.com")) "low" else null,
     )
     ProviderKind.ANTHROPIC -> AnthropicClient(baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = vision)
 }

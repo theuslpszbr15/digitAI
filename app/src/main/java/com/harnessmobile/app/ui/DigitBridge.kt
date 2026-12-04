@@ -214,12 +214,14 @@ class DigitBridge(
     private fun testProvider(id: String) {
         val provider = app.settings.settings.value.providers.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Provedor não existe")
         scope.launch {
+            val started = System.currentTimeMillis()
+            fun elapsed() = "%.1f s".format(java.util.Locale("pt", "BR"), (System.currentTimeMillis() - started) / 1000.0)
             val payload = try {
                 val reply = provider.createClient(app.settings.apiKey(id))
                     .complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList())
-                buildJsonObject { put("id", id); put("ok", true); put("message", "Conectado! Resposta: ${reply.text?.take(80) ?: "(vazia)"}") }
+                buildJsonObject { put("id", id); put("ok", true); put("message", "Conectado em ${elapsed()} · resposta: ${reply.text?.take(80) ?: "(vazia)"}") }
             } catch (e: Exception) {
-                buildJsonObject { put("id", id); put("ok", false); put("message", e.message ?: e.toString()) }
+                buildJsonObject { put("id", id); put("ok", false); put("message", "${e.message ?: e} (${elapsed()})") }
             }
             push("providerTest", payload)
         }

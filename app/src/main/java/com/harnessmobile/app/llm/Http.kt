@@ -30,6 +30,22 @@ private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
 /** POSTs JSON and returns the parsed object; cancelling the coroutine cancels the HTTP call. */
 internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
+    // Providers return 429/5xx during demand spikes; a short backoff usually clears it.
+    var attempt = 0
+    while (true) {
+        try {
+            return postJsonOnce(url, headers, body)
+        } catch (e: LlmException) {
+            if (e.statusCode !in RETRYABLE || attempt >= RETRY_DELAYS_MS.size) throw e
+            kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
+        }
+    }
+}
+
+private val RETRYABLE = setOf(429, 500, 502, 503, 504)
+internal var RETRY_DELAYS_MS = longArrayOf(2_000, 5_000, 10_000)
+
+private suspend fun OkHttpClient.postJsonOnce(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
     val builder = Request.Builder().url(url).post(body.toString().toRequestBody(JSON_MEDIA))
     headers.forEach { (k, v) -> builder.header(k, v) }
     val call = newCall(builder.build())
