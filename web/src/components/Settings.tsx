@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { call, onNative, type Preset, type Provider, type Settings } from '../bridge';
-import { themeModes } from '../theme';
+import { islandThemes, themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 
@@ -36,7 +36,13 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
         </header>
         <nav className="seg tabs" aria-label="Seções">
           {tabs.map((t) => (
-            <button key={t.key} className={tab === t.key ? 'on' : ''} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
+            <button
+              key={t.key}
+              ref={tab === t.key ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'center' }) : undefined}
+              className={tab === t.key ? 'on' : ''}
+              aria-pressed={tab === t.key}
+              onClick={() => setTab(t.key)}
+            >
               {t.label}
             </button>
           ))}
@@ -60,28 +66,50 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
 
 /* ---------- Modelos ---------- */
 
-type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string; autoFetch?: boolean };
+type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string };
 type TestResult = { ok: boolean; message: string } | 'pending';
+const testKey = (id: string, checkTools: boolean) => `${id}:${checkTools ? 'tools' : 'chat'}`;
+let modelRequest = 0;
+
+function providerUrlIsValid(value: string) {
+  try {
+    const url = new URL(value.trim());
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !!url.hostname && !url.username && !url.password;
+  } catch (error) {
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
+}
 
 /** Model field plus a list fetched live from the provider, so retired default models are easy to replace. */
-function ModelPicker({ draft, onPick, autoFetch }: { draft: Draft; onPick: (model: string) => void; autoFetch: boolean }) {
-  const [state, setState] = useState<{ models: string[]; message?: string } | 'loading' | null>(null);
+function ModelPicker({ draft, onPick }: { draft: Draft; onPick: (model: string) => void }) {
+  const [state, setState] = useState<{ ok: boolean; models: string[]; message?: string } | 'loading' | null>(null);
   const [filter, setFilter] = useState('');
+  const pending = useRef<string | null>(null);
 
   useEffect(
     () =>
       onNative((type, p) => {
-        if (type === 'models') setState({ models: p.models ?? [], message: p.ok ? p.message : p.message ?? 'Falhou' });
+        if (type === 'models' && p.requestId === pending.current) {
+          pending.current = null;
+          setState({ ok: p.ok, models: p.models ?? [], message: p.message });
+        }
       }),
     [],
   );
 
   const fetchModels = () => {
+    const requestId = String(++modelRequest);
+    pending.current = requestId;
     setState('loading');
-    call('listModels', { id: draft.id, kind: draft.kind, baseUrl: draft.baseUrl, apiKey: draft.apiKey });
+    setFilter('');
+    try {
+      call('listModels', { requestId, id: draft.id, kind: draft.kind, baseUrl: draft.baseUrl, apiKey: draft.apiKey });
+    } catch (error) {
+      pending.current = null;
+      setState({ ok: false, models: [], message: error instanceof Error ? error.message : 'Não foi possível buscar os modelos.' });
+    }
   };
-
-  useEffect(() => { if (autoFetch) fetchModels(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = state && state !== 'loading'
     ? state.models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase()))
@@ -91,19 +119,20 @@ function ModelPicker({ draft, onPick, autoFetch }: { draft: Draft; onPick: (mode
     <div className="field">
       <span className="field-label">Modelo</span>
       <div className="model-row">
-        <input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value)} />
-        <button className="btn sm" disabled={!draft.baseUrl || state === 'loading'} onClick={fetchModels}>
+        <input className="mono" aria-label="Nome do modelo" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value)} />
+        <button className="btn sm" disabled={!providerUrlIsValid(draft.baseUrl) || state === 'loading'} onClick={fetchModels}>
           {state === 'loading' ? 'Buscando…' : 'Buscar modelos'}
         </button>
       </div>
       {state && state !== 'loading' && (
         <>
-          {state.message && <span className={`field-hint ${state.models.length ? '' : 'test bad'}`}>{state.message}</span>}
+          {state.message && <span role={state.ok ? 'status' : 'alert'} className={`field-hint ${state.ok ? '' : 'test bad'}`}>{state.message}</span>}
           {state.models.length > 8 && (
             <input className="mono" value={filter} placeholder="Filtrar modelos" autoCapitalize="off" onChange={(e) => setFilter(e.target.value)} />
           )}
           {state.models.length > 0 && (
             <div className="model-list">
+              {visible.length === 0 && <span className="field-hint">Nenhum modelo corresponde ao filtro.</span>}
               {visible.map((m) => (
                 <button key={m} className={`chip ${m === draft.model ? 'on' : ''}`} onClick={() => onPick(m)}>{m}</button>
               ))}
@@ -119,26 +148,48 @@ function ModelPicker({ draft, onPick, autoFetch }: { draft: Draft; onPick: (mode
 function Models({ settings }: { settings: Settings }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tests, setTests] = useState<Record<string, TestResult>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [p.id]: p }))), []);
+  useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [testKey(p.id, p.checkTools)]: p }))), []);
 
   const fromPreset = (p: Preset) =>
     setDraft({ id: '', name: p.name, kind: p.kind, baseUrl: p.baseUrl, model: p.model, vision: p.vision, apiKey: '', keyHint: p.keyHint });
 
+  const test = (id: string, checkTools = false) => {
+    const key = testKey(id, checkTools);
+    setTests((t) => ({ ...t, [key]: 'pending' }));
+    try {
+      call('testProvider', { id, checkTools });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Não foi possível testar o modelo.';
+      setTests((t) => ({ ...t, [key]: { ok: false, message } }));
+    }
+  };
+
   const save = () => {
     if (!draft) return;
-    const { apiKey, keyHint: _hint, autoFetch: _auto, ...provider } = draft;
-    const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
-    setDraft(null);
-    setTests((t) => ({ ...t, [id]: 'pending' }));
-    call('testProvider', { id });
+    const { apiKey, keyHint: _hint, ...provider } = draft;
+    try {
+      const id = call<string>('saveProvider', { provider, apiKey: apiKey.trim() || (draft.id ? null : '') });
+      setTests((t) => {
+        const next = { ...t };
+        delete next[testKey(id, true)];
+        return next;
+      });
+      setDraft(null);
+      setSaveError(null);
+      test(id);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Não foi possível salvar o provedor.');
+    }
   };
 
   if (draft) {
-    const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+    const set = (patch: Partial<Draft>) => { setSaveError(null); setDraft({ ...draft, ...patch }); };
+    const validUrl = providerUrlIsValid(draft.baseUrl);
     return (
       <div className="form">
-        <button className="back" onClick={() => setDraft(null)}><Icon.chevron width={16} height={16} /> Modelos</button>
+        <button className="back" onClick={() => { setSaveError(null); setDraft(null); }}><Icon.chevron width={16} height={16} /> Modelos</button>
         <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Protocolo" group>
           <div className="seg">
@@ -149,13 +200,14 @@ function Models({ settings }: { settings: Settings }) {
             ))}
           </div>
         </Field>
-        <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
+        <Field label="URL base" hint={!validUrl && draft.baseUrl ? 'Digite um endereço HTTP ou HTTPS válido, sem credenciais.' : 'Use a URL base da API do provedor, não a página de login.'}><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
         <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
           <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
         </Field>
-        <ModelPicker draft={draft} onPick={(model) => set({ model })} autoFetch={!!draft.autoFetch} />
+        <ModelPicker key={`${draft.kind}:${draft.baseUrl}`} draft={draft} onPick={(model) => set({ model })} />
         <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela" value={draft.vision} onChange={(v) => set({ vision: v })} />
-        <button className="btn primary" disabled={!draft.baseUrl || !draft.model} onClick={save}>Salvar e testar</button>
+        {saveError && <p className="test bad" role="alert">{saveError}</p>}
+        <button className="btn primary" disabled={!validUrl || !draft.model.trim()} onClick={save}>Salvar e testar chat</button>
       </div>
     );
   }
@@ -166,27 +218,34 @@ function Models({ settings }: { settings: Settings }) {
         <Group title="Seus modelos">
           {settings.providers.map((p) => {
             const active = p.id === settings.activeProviderId;
-            const test = tests[p.id];
+            const result = tests[testKey(p.id, false)];
+            const toolsResult = tests[testKey(p.id, true)];
+            const testing = result === 'pending' || toolsResult === 'pending';
             return (
-              <div key={p.id} className="row" onClick={() => call('setActiveProvider', { id: p.id })}>
-                <span className={`ring ${active ? 'done' : ''}`} aria-label={active ? 'Em uso' : 'Usar este'} />
-                <div className="row-main">
-                  <span>{p.name}</span>
-                  <small className="mono">{p.model}{p.hasKey ? '' : ' · sem chave'}</small>
-                  {p.keyPreview && <small className="mono">chave {p.keyPreview}</small>}
-                  {test && (
-                    <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>
-                      {test === 'pending' ? 'Testando conexão…' : test.message}
-                    </small>
-                  )}
-                  {test && test !== 'pending' && !test.ok && (
-                    <button className="btn sm fix" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '', autoFetch: true }); }}>
-                      Trocar modelo
-                    </button>
-                  )}
+              <div key={p.id} className={`provider-card ${active ? 'active' : ''}`}>
+                <div className="provider-head">
+                  <div className="row-main">
+                    <span className="provider-name">
+                      {p.name}
+                      {active && <span className="pill">Em uso</span>}
+                    </span>
+                    <small className="mono">{p.model}</small>
+                    {p.hasKey ? (p.keyPreview && <small className="mono">chave {p.keyPreview}</small>) : <small className="warn-text">Sem chave de API</small>}
+                  </div>
+                  <button className="icon-btn" disabled={testing} onClick={() => setDraft({ ...p, apiKey: '' })} aria-label={`Editar ${p.name}`}><Icon.edit width={18} height={18} /></button>
+                  <button className="icon-btn" onClick={() => call('deleteProvider', { id: p.id })} aria-label={`Remover ${p.name}`}><Icon.trash width={18} height={18} /></button>
                 </div>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '' }); }} aria-label="Editar"><Icon.edit width={18} height={18} /></button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); call('deleteProvider', { id: p.id }); }} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
+                {(result || toolsResult) && (
+                  <div className="provider-results">
+                    {result && <TestLine label="Chat" result={result} />}
+                    {toolsResult && <TestLine label="Ações" result={toolsResult} />}
+                  </div>
+                )}
+                <div className="provider-actions">
+                  {!active && <button className="btn sm primary" onClick={() => call('setActiveProvider', { id: p.id })}>Usar</button>}
+                  <button className="btn sm" disabled={testing} onClick={() => test(p.id)}>Testar chat</button>
+                  <button className="btn sm" disabled={testing} onClick={() => test(p.id, true)}>Testar ações</button>
+                </div>
               </div>
             );
           })}
@@ -330,8 +389,18 @@ function Integrations({ settings }: { settings: Settings }) {
 
 /* ---------- Agente ---------- */
 
+const instructionPresets = [
+  { label: 'Respostas curtas', text: 'Responda de forma curta e direta.' },
+  { label: 'Usar listas', text: 'Use listas quando houver vários itens ou passos.' },
+  { label: 'Explicar passo a passo', text: 'Explique o raciocínio passo a passo quando for útil.' },
+  { label: 'Tom informal', text: 'Use um tom informal e amigável.' },
+  { label: 'Perguntar antes de agir', text: 'Antes de agir no celular, confirme o plano comigo em uma frase.' },
+];
+
 function Agent({ settings }: { settings: Settings }) {
-  const [extra, setExtra] = useState(settings.extraInstructions);
+  const [extra, setExtra] = useState<string | null>(null);
+  const [instructionsStatus, setInstructionsStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const instructions = extra ?? settings.extraInstructions;
   return (
     <div className="stack">
       <Group title="Aparência">
@@ -341,10 +410,25 @@ function Agent({ settings }: { settings: Settings }) {
               <button key={m.key} className={settings.theme === m.key ? 'on' : ''} onClick={() => call('updateAgent', { theme: m.key })}>{m.label}</button>
             ))}
           </div>
+          <span className="field-hint">Cores da Dynamic Island</span>
+          <div className="swatches">
+            {islandThemes.map((t) => (
+              <button key={t.key} className={`swatch ${settings.theme === t.key ? 'on' : ''}`} aria-pressed={settings.theme === t.key} onClick={() => call('updateAgent', { theme: t.key })}>
+                <span className="swatch-dot" style={{ background: t.color }} />
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </Group>
       <Group title="Comportamento">
         <div className="pad">
+          <Toggle
+            label="Ilha do Digit"
+            hint="Enquanto ele mexe no celular, uma pílula no topo da tela mostra o que está fazendo, com Parar e Permitir/Negar"
+            value={settings.island ?? true}
+            onChange={(v) => call('updateAgent', { island: v })}
+          />
           <Toggle
             label="Pedir confirmação"
             hint="Antes de terminal, APIs que alteram dados, ligações e bloquear a tela"
@@ -356,9 +440,42 @@ function Agent({ settings }: { settings: Settings }) {
           </Field>
         </div>
       </Group>
-      <Group title="Instruções permanentes">
-        <div className="pad">
-          <textarea rows={4} value={extra} placeholder="Meu nome é Ana. Prefira o Chrome." onChange={(e) => setExtra(e.target.value)} onBlur={() => call('updateAgent', { extraInstructions: extra })} />
+      <Group title="Como o Digit deve responder">
+        <div className="pad form">
+          <Field label="Instruções do chat" hint="Valem para as próximas mensagens, em todas as conversas. Não coloque senhas ou chaves aqui.">
+            <textarea rows={4} value={instructions} placeholder="Ex.: Seja breve. Use listas quando houver vários passos." onChange={(e) => { setExtra(e.target.value); setInstructionsStatus(null); }} />
+          </Field>
+          <div className="chips" aria-label="Atalhos de instruções">
+            {instructionPresets.map((preset) => {
+              const on = instructions.includes(preset.text);
+              return (
+                <button
+                  key={preset.label}
+                  className={`chip soft ${on ? 'on' : ''}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    const next = on
+                      ? instructions.replace(preset.text, '').replace(/\n{2,}/g, '\n').trim()
+                      : [instructions.trim(), preset.text].filter(Boolean).join('\n');
+                    setExtra(next);
+                    setInstructionsStatus(null);
+                  }}
+                >
+                  {on && <Icon.check width={14} height={14} />}
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          <button className="btn primary" disabled={instructions === settings.extraInstructions} onClick={() => {
+            try {
+              call('updateAgent', { extraInstructions: instructions });
+              setInstructionsStatus({ ok: true, message: 'Instruções salvas.' });
+            } catch (error) {
+              setInstructionsStatus({ ok: false, message: error instanceof Error ? error.message : 'Não foi possível salvar as instruções.' });
+            }
+          }}>Salvar instruções</button>
+          {instructionsStatus && <p className={`test small ${instructionsStatus.ok ? 'ok' : 'bad'}`} role={instructionsStatus.ok ? 'status' : 'alert'}>{instructionsStatus.message}</p>}
         </div>
       </Group>
       <Group title="Memória">
@@ -370,7 +487,7 @@ function Agent({ settings }: { settings: Settings }) {
           </div>
         ))}
       </Group>
-      <p className="muted small mono">{settings.workspace}</p>
+      <p className="muted small">Pasta de arquivos do agente: <span className="mono">{settings.workspace}</span></p>
     </div>
   );
 }
@@ -473,6 +590,16 @@ function PermRow({ ok, title, text, action, onAction }: { ok: boolean; title: st
 }
 
 /* ---------- shared ---------- */
+
+function TestLine({ label, result }: { label: string; result: TestResult }) {
+  const pending = result === 'pending';
+  return (
+    <p role="status" className={`test-line ${pending ? '' : result.ok ? 'ok' : 'bad'}`}>
+      <span className="test-dot" aria-hidden="true" />
+      <span><strong>{label}:</strong> {pending ? 'testando…' : result.message}</span>
+    </p>
+  );
+}
 
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (

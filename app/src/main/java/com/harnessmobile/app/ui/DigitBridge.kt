@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.TextUtils
 import android.webkit.JavascriptInterface
 import com.harnessmobile.app.BuildConfig
@@ -19,10 +21,14 @@ import com.harnessmobile.app.mcp.McpServer
 import kotlinx.coroutines.withTimeout
 import com.harnessmobile.app.device.HarnessAccessibilityService
 import com.harnessmobile.app.llm.ChatMessage
+import com.harnessmobile.app.llm.ImageData
+import com.harnessmobile.app.llm.LlmException
 import com.harnessmobile.app.llm.ProviderConfig
 import com.harnessmobile.app.llm.ProviderKind
 import com.harnessmobile.app.llm.ProviderPresets
+import com.harnessmobile.app.llm.ToolSpec
 import com.harnessmobile.app.llm.createClient
+import com.harnessmobile.app.tools.schema
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +60,42 @@ class DigitBridge(
     private val app = activity.application as HarnessApp
     private val session: AgentSession get() = app.session
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeech: String? = null
+
+    /** Reads an answer aloud (like the island's Jarvis); the first call starts the engine. */
+    private fun speak(text: String) {
+        val clean = text.take(TextToSpeech.getMaxSpeechInputLength() - 1)
+        if (clean.isBlank()) return
+        val engine = tts
+        if (engine == null) {
+            pendingSpeech = clean
+            tts = TextToSpeech(activity) { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (!ttsReady) {
+                    push("speech", buildJsonObject { put("speaking", false); put("message", "Leitura em voz alta indisponível neste aparelho.") })
+                    return@TextToSpeech
+                }
+                tts?.language = java.util.Locale("pt", "BR")
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = push("speech", buildJsonObject { put("speaking", true) })
+                    override fun onDone(utteranceId: String?) = push("speech", buildJsonObject { put("speaking", false) })
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) = push("speech", buildJsonObject { put("speaking", false) })
+                })
+                pendingSpeech?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "digit") }
+                pendingSpeech = null
+            }
+            return
+        }
+        if (ttsReady) engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "digit") else pendingSpeech = clean
+    }
+
+    fun shutdown() {
+        tts?.shutdown()
+        tts = null
+    }
 
     @JavascriptInterface
     fun call(method: String, argsJson: String?): String = try {
@@ -71,7 +113,28 @@ class DigitBridge(
                 put("settings", settingsJson())
                 activity.insetsJson()?.let { put("insets", it) }
             }
-            "send" -> session.send(a.s("text").orEmpty())
+            "send" -> {
+                val images = (a["images"] as? kotlinx.serialization.json.JsonArray).orEmpty().take(MAX_IMAGES).map { element ->
+                    val image = element.jsonObject
+                    val data = image.s("base64").orEmpty()
+                    require(data.isNotEmpty() && data.length <= MAX_IMAGE_BASE64) { "Imagem muito grande ou inválida" }
+                    val mime = image.s("mimeType") ?: "image/jpeg"
+                    require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Formato de imagem não suportado" }
+                    ImageData(data, mime)
+                }
+                session.send(a.s("text").orEmpty(), images)
+            }
+            "retry" -> session.retry()
+            "regenerate" -> session.regenerate()
+            "editLast" -> session.editLast(a.s("text").orEmpty())
+            "share" -> activity.runOnUiThread {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.s("text").orEmpty())
+                activity.startActivity(Intent.createChooser(send, "Compartilhar resposta"))
+            }
+            "dictate" -> activity.runOnUiThread { activity.startDictation() }
+            "speak" -> activity.runOnUiThread { speak(a.s("text").orEmpty()) }
+            "stopSpeaking" -> activity.runOnUiThread { tts?.stop(); push("speech", buildJsonObject { put("speaking", false) }) }
+            "pickImages" -> activity.runOnUiThread { activity.pickImages() }
             "stop" -> session.stop()
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
@@ -116,7 +179,7 @@ class DigitBridge(
             }
             "deleteProvider" -> app.settings.deleteProvider(a.s("id").orEmpty())
             "setActiveProvider" -> app.settings.update { it.copy(activeProviderId = a.s("id")) }
-            "testProvider" -> testProvider(a.s("id").orEmpty())
+            "testProvider" -> testProvider(a.s("id").orEmpty(), a.b("checkTools") == true)
             "listModels" -> listModels(a)
             "saveIntegration" -> app.settings.saveIntegration(a.s("name").orEmpty().trim(), a.s("token").orEmpty().trim())
             "deleteIntegration" -> app.settings.deleteIntegration(a.s("name").orEmpty())
@@ -125,7 +188,8 @@ class DigitBridge(
                     maxSteps = a.i("maxSteps")?.coerceIn(1, 200) ?: s.maxSteps,
                     confirmSensitive = a.b("confirmSensitive") ?: s.confirmSensitive,
                     extraInstructions = a.s("extraInstructions") ?: s.extraInstructions,
-                    theme = a.s("theme") ?: s.theme,
+                    theme = a.s("theme")?.takeIf { it in MainActivity.THEMES } ?: s.theme,
+                    island = a.b("island") ?: s.island,
                 )
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -188,6 +252,7 @@ class DigitBridge(
     /** Accepts the unsaved form (kind, baseUrl, apiKey); an empty key falls back to the one stored for `id`. */
     private fun listModels(a: JsonObject) {
         val id = a.s("id").orEmpty()
+        val requestId = requireNotNull(a.s("requestId")) { "Identificador de busca obrigatório" }
         val key = cleanSecret(a.s("apiKey").orEmpty()).takeIf { it.isNotBlank() } ?: if (id.isNotBlank()) app.settings.apiKey(id) else ""
         val config = ProviderConfig(
             id = id.ifBlank { "draft" },
@@ -208,31 +273,48 @@ class DigitBridge(
             } catch (e: Exception) {
                 buildJsonObject { put("ok", false); put("message", e.message ?: e.toString()) }
             }
-            push("models", payload)
+            push("models", JsonObject(payload + ("requestId" to JsonPrimitive(requestId))))
         }
     }
 
-    private fun testProvider(id: String) {
+    private fun testProvider(id: String, checkTools: Boolean) {
         val provider = app.settings.settings.value.providers.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Provedor não existe")
         scope.launch {
             val started = System.currentTimeMillis()
             fun elapsed() = "%.1f s".format(java.util.Locale("pt", "BR"), (System.currentTimeMillis() - started) / 1000.0)
             val payload = try {
-                val reply = provider.createClient(app.settings.apiKey(id))
-                    .complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList())
-                buildJsonObject { put("id", id); put("ok", true); put("message", "Conectado em ${elapsed()} · resposta: ${reply.text?.take(80) ?: "(vazia)"}") }
+                val client = provider.createClient(app.settings.apiKey(id))
+                val message = if (checkTools) {
+                    val probe = ToolSpec("digit_probe", "Verifica se o modelo consegue solicitar uma ferramenta de teste.", schema {})
+                    val reply = client.complete(
+                        "Quando a pessoa pedir o diagnóstico, chame a ferramenta digit_probe.",
+                        listOf(ChatMessage.User("Faça o diagnóstico chamando digit_probe.")),
+                        listOf(probe),
+                    )
+                    if (reply.toolCalls.none { it.name == probe.name }) {
+                        throw LlmException("O modelo respondeu, mas não chamou a ferramenta de teste. Tente um modelo compatível com ferramentas.")
+                    }
+                    "O modelo chamou a ferramenta em ${elapsed()}. Nenhuma ação foi executada."
+                } else {
+                    val reply = client.complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList())
+                    val text = reply.text?.takeIf { it.isNotBlank() }
+                        ?: throw LlmException("O modelo não retornou texto. Confira se ele aceita mensagens de chat.")
+                    "Chat respondeu em ${elapsed()} · ${text.take(80)}"
+                }
+                buildJsonObject { put("ok", true); put("message", message) }
             } catch (e: Exception) {
-                val hint = if ((e as? com.harnessmobile.app.llm.LlmException)?.statusCode in listOf(401, 403)) {
+                val hint = if ((e as? LlmException)?.statusCode in listOf(401, 403)) {
                     "\nO provedor recusou a chave. Confira se ela é deste provedor e se foi copiada inteira."
                 } else ""
-                buildJsonObject { put("id", id); put("ok", false); put("message", "${e.message ?: e} (${elapsed()})$hint") }
+                buildJsonObject { put("ok", false); put("message", "${e.message ?: e} (${elapsed()})$hint") }
             }
-            push("providerTest", payload)
+            push("providerTest", JsonObject(payload + mapOf("id" to JsonPrimitive(id), "checkTools" to JsonPrimitive(checkTools))))
         }
     }
 
     fun stateJson(): JsonObject = buildJsonObject {
         put("running", session.running.value)
+        put("canRetry", session.canRetry)
         put("status", session.status.value)
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {
@@ -261,7 +343,7 @@ class DigitBridge(
                 addJsonObject {
                     put("id", item.id)
                     when (item) {
-                        is UiItem.User -> { put("kind", "user"); put("text", item.text) }
+                        is UiItem.User -> { put("kind", "user"); put("text", item.text); put("images", item.imageCount) }
                         is UiItem.Assistant -> { put("kind", "assistant"); put("text", item.text) }
                         is UiItem.Info -> { put("kind", "info"); put("text", item.text); put("error", item.isError) }
                         is UiItem.Tool -> {
@@ -292,7 +374,8 @@ class DigitBridge(
             put("maxSteps", s.maxSteps)
             put("confirmSensitive", s.confirmSensitive)
             put("extraInstructions", s.extraInstructions)
-            put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")
+            put("theme", s.theme.takeIf { it in MainActivity.THEMES } ?: "escuro")
+            put("island", s.island)
             put("systemDark", activity.isSystemDark())
             putJsonArray("presets") {
                 ProviderPresets.all.forEach { p ->
@@ -332,6 +415,9 @@ class DigitBridge(
         return splitter.any { ComponentName.unflattenFromString(it) == me }
     }
 }
+
+private const val MAX_IMAGES = 4
+private const val MAX_IMAGE_BASE64 = 3_000_000
 
 private fun keyPreview(key: String): String? = when {
     key.isEmpty() -> null

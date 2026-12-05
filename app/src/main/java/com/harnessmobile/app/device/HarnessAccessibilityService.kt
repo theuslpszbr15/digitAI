@@ -29,17 +29,23 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var lastIndex: List<IndexedNode> = emptyList()
+    private var island: AgentIsland? = null
 
     override fun onServiceConnected() {
         instance = this
+        island = AgentIsland(this)
     }
 
     override fun onDestroy() {
+        island?.destroy()
+        island = null
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        island?.destroy()
+        island = null
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
@@ -60,6 +66,8 @@ class HarnessAccessibilityService : AccessibilityService() {
         sb.append("Tela ${w}x$h\n")
         val roots = windows.orEmpty()
             .sortedByDescending { it.layer }
+            // Our own island is not part of the screen the agent works on.
+            .filterNot { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.root?.packageName == packageName }
             .mapNotNull { win -> win.root?.let { win to it } }
             .ifEmpty { listOfNotNull(rootInActiveWindow?.let { null to it }) }
         for ((window, root) in roots) {
@@ -154,7 +162,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     suspend fun tap(x: Int, y: Int, durationMs: Long = 60) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        dispatch(GestureDescription.StrokeDescription(path, 0, durationMs))
+        withIslandClear(listOf(x to y)) { dispatch(GestureDescription.StrokeDescription(path, 0, durationMs)) }
     }
 
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) {
@@ -162,7 +170,14 @@ class HarnessAccessibilityService : AccessibilityService() {
             moveTo(x1.toFloat(), y1.toFloat())
             lineTo(x2.toFloat(), y2.toFloat())
         }
-        dispatch(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50, 5000)))
+        withIslandClear(listOf(x1 to y1, (x1 + x2) / 2 to (y1 + y2) / 2, x2 to y2)) {
+            dispatch(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50, 5000)))
+        }
+    }
+
+    private suspend fun withIslandClear(points: List<Pair<Int, Int>>, block: suspend () -> Unit) {
+        val current = island
+        if (current == null) block() else current.clearOf(points, block)
     }
 
     private suspend fun dispatch(stroke: GestureDescription.StrokeDescription) {
@@ -227,7 +242,13 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
     suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {
-        val bitmap = suspendCancellableCoroutine<Bitmap> { cont ->
+        val capture: suspend () -> Bitmap = { capture() }
+        val bitmap = island?.hiddenDuring(capture) ?: capture()
+        return encode(bitmap, maxSide)
+    }
+
+    private suspend fun capture(): Bitmap =
+        suspendCancellableCoroutine { cont ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
                     val buffer = result.hardwareBuffer
@@ -243,6 +264,8 @@ class HarnessAccessibilityService : AccessibilityService() {
                 }
             })
         }
+
+    private suspend fun encode(bitmap: Bitmap, maxSide: Int): Pair<ImageData, String> {
         return withContext(Dispatchers.Default) {
             val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
             val scaled = if (scale < 1f) {

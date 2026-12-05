@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ThinkingOrb } from 'thinking-orbs';
-import { useState } from 'react';
-import { call, type Item } from '../bridge';
+import { useEffect, useRef, useState } from 'react';
+import { call, onNative, type Item } from '../bridge';
 import { Icon, toolMeta } from './Icons';
 import { Markdown } from './Markdown';
 
@@ -10,43 +10,128 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, tr
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
-export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
+interface MessageProps {
+  item: Exclude<Item, ToolItem>;
+  /** Reveal the text progressively, like a streamed answer. */
+  stream?: boolean;
+  /** Show regenerate on the latest answer. */
+  canRegenerate?: boolean;
+  /** Allow editing the latest user message. */
+  onEdit?: (text: string) => void;
+  onToast?: (text: string) => void;
+}
+
+export function Message({ item, stream, canRegenerate, onEdit, onToast }: MessageProps) {
   if (item.kind === 'user') {
     return (
       <motion.div className="msg-user" {...enter}>
-        <div className="bubble">{item.text}</div>
+        {item.images > 0 && (
+          <span className="attach-chip"><Icon.image width={14} height={14} />{item.images === 1 ? '1 imagem' : `${item.images} imagens`}</span>
+        )}
+        {item.text && <div className="bubble">{item.text}</div>}
+        {onEdit && item.text && (
+          <button className="msg-edit" onClick={() => onEdit(item.text)} aria-label="Editar mensagem">
+            <Icon.edit width={16} height={16} />
+          </button>
+        )}
       </motion.div>
     );
   }
   if (item.kind !== 'info') {
-    return (
-      <motion.div className="msg-ai" {...enter}>
-        <Markdown text={item.text} />
-        <CopyButton text={item.text} />
-      </motion.div>
-    );
+    return <Answer text={item.text} stream={!!stream} canRegenerate={!!canRegenerate} onToast={onToast} />;
   }
   return (
-    <motion.div className={`note ${item.error ? 'note-error' : ''}`} {...enter}>
+    <motion.div className={`note ${item.error ? 'note-error' : ''}`} role={item.error ? 'alert' : undefined} {...enter}>
       {item.error && <Icon.alert width={16} height={16} />}
       <span>{item.text}</span>
     </motion.div>
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Markdown reduced to what reads well aloud: no code blocks, symbols or raw URLs. */
+function plain(md: string) {
+  return md
+    .replace(/```[\s\S]*?```/g, ' (trecho de código) ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, 'link')
+    .replace(/^\s*\|?[-:| ]+\|?\s*$/gm, '')
+    .replace(/[*_`#>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function Answer({ text, stream, canRegenerate, onToast }: { text: string; stream: boolean; canRegenerate: boolean; onToast?: (t: string) => void }) {
+  const [shown, setShown] = useState(stream && !reduceMotion ? 0 : text.length);
+  const [speaking, setSpeaking] = useState(false);
+  const done = shown >= text.length;
+
+  const toastRef = useRef(onToast);
+  toastRef.current = onToast;
+
+  useEffect(() => {
+    // onNative replays the last event on subscribe; only react to new ones.
+    let live = false;
+    const off = onNative((type, p) => {
+      if (type !== 'speech' || !live) return;
+      if (!p.speaking) setSpeaking(false);
+      if (p.message) toastRef.current?.(p.message);
+    });
+    live = true;
+    return off;
+  }, []);
+
+  useEffect(() => {
+    if (done) return;
+    // About 1.2 s regardless of length, but never slower than ~3 characters per frame.
+    const step = Math.max(3, Math.ceil(text.length / 72));
+    const id = requestAnimationFrame(() => setShown((s) => Math.min(text.length, s + step)));
+    return () => cancelAnimationFrame(id);
+  }, [shown, done, text.length]);
+
+  return (
+    <motion.div className="msg-ai" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+      <Markdown text={done ? text : text.slice(0, shown)} />
+      {!done && <span className="caret" aria-hidden="true" />}
+      {done && (
+        <div className="msg-actions">
+          <CopyButton text={text} onToast={onToast} />
+          <button
+            className={`act ${speaking ? 'on' : ''}`}
+            aria-label={speaking ? 'Parar leitura' : 'Ouvir resposta'}
+            onClick={() => {
+              if (speaking) { call('stopSpeaking'); setSpeaking(false); return; }
+              setSpeaking(true);
+              call('speak', { text: plain(text) });
+            }}
+          >
+            {speaking ? <Icon.stop width={16} height={16} /> : <Icon.speaker width={18} height={18} />}
+          </button>
+          <button className="act" aria-label="Compartilhar" onClick={() => call('share', { text })}><Icon.share width={18} height={18} /></button>
+          {canRegenerate && (
+            <button className="act" aria-label="Gerar outra resposta" onClick={() => call('regenerate')}><Icon.refresh width={18} height={18} /></button>
+          )}
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+function CopyButton({ text, onToast }: { text: string; onToast?: (t: string) => void }) {
   const [done, setDone] = useState(false);
   return (
     <button
-      className="copy"
+      className="act"
       aria-label={done ? 'Copiado' : 'Copiar'}
       onClick={() => {
         call('copy', { text });
         setDone(true);
+        onToast?.('Copiado');
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? <Icon.check width={16} height={16} /> : <Icon.copy width={16} height={16} />}
+      {done ? <Icon.check width={18} height={18} /> : <Icon.copy width={18} height={18} />}
     </button>
   );
 }
@@ -140,7 +225,7 @@ function summarize(name: string, args: string): string {
       case 'ask_user': return a.question;
       case 'notify': return a.title;
       case 'memory_save': return a.text;
-      case 'todo': return a.text ?? a.action;
+      case 'todo': return a.text ?? ({ add: 'organizando a tarefa', done: 'marcando como feito', list: 'revisando' } as Record<string, string>)[a.action] ?? '';
       case 'edit_file': return a.path;
       case 'find_files': case 'grep': return a.pattern;
       case 'clipboard': return a.action === 'set' ? 'copiar' : 'ler';

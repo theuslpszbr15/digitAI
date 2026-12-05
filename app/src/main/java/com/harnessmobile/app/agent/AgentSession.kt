@@ -8,6 +8,8 @@ import com.harnessmobile.app.data.CloudClient
 import com.harnessmobile.app.data.ConversationSync
 import com.harnessmobile.app.data.SyncedSettings
 import com.harnessmobile.app.llm.ChatMessage
+import com.harnessmobile.app.llm.ImageData
+import com.harnessmobile.app.llm.ProviderConfig
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.llm.createClient
 import com.harnessmobile.app.mcp.McpClient
@@ -154,8 +156,8 @@ class AgentSession(private val app: HarnessApp) {
     private fun add(item: UiItem) = _items.update { it + item }
     private fun nextId() = ids.incrementAndGet()
 
-    fun send(text: String) {
-        if (_running.value || text.isBlank()) return
+    fun send(text: String, images: List<ImageData> = emptyList()) {
+        if (_running.value || (text.isBlank() && images.isEmpty())) return
         val settings = app.settings.settings.value
         val provider = settings.activeProvider
         if (_currentId.value == null) {
@@ -163,19 +165,68 @@ class AgentSession(private val app: HarnessApp) {
             currentCreatedAt = System.currentTimeMillis()
         }
         val isFirst = _items.value.none { it is UiItem.User }
-        add(UiItem.User(nextId(), text))
+        val prompt = text.ifBlank { "Veja a imagem anexada." }
+        add(UiItem.User(nextId(), text, imageCount = images.size))
         if (provider == null) {
             add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
             return
         }
-        history += ChatMessage.User(text)
-        persist(title = if (isFirst) Conversation.titleFrom(text) else null)
+        history += ChatMessage.User(prompt, images)
+        persist(title = if (isFirst) Conversation.titleFrom(prompt) else null)
+        startRun(settings, provider)
+    }
+
+    /** Drops the last answer (and the tool calls that produced it) and asks the model again. */
+    fun regenerate() {
+        if (_running.value) return
+        val settings = app.settings.settings.value
+        val provider = settings.activeProvider ?: return
+        val (historyIdx, itemIdx) = lastTurn() ?: return
+        while (history.size > historyIdx + 1) history.removeAt(history.lastIndex)
+        _items.value = _items.value.take(itemIdx + 1)
+        persist()
+        startRun(settings, provider)
+    }
+
+    /** Replaces the last user message (and everything after it) with [text], then runs again. */
+    fun editLast(text: String) {
+        if (_running.value || text.isBlank()) return
+        val (historyIdx, itemIdx) = lastTurn() ?: return
+        while (history.size > historyIdx) history.removeAt(history.lastIndex)
+        _items.value = _items.value.take(itemIdx)
+        send(text)
+    }
+
+    /** Index of the last user prompt in [history] and of its bubble in [items]. */
+    private fun lastTurn(): Pair<Int, Int>? {
+        val historyIdx = history.indexOfLast { it is ChatMessage.User }
+        if (historyIdx < 0) return null
+        val prompt = (history[historyIdx] as ChatMessage.User).text
+        val itemIdx = _items.value.indexOfLast { it is UiItem.User && (it.text == prompt || (it.text.isBlank() && it.imageCount > 0)) }
+        return if (itemIdx < 0) null else historyIdx to itemIdx
+    }
+
+    /** True when the last run stopped before the model answered, so it can continue from the same history. */
+    val canRetry: Boolean
+        get() = !_running.value && history.lastOrNull().let { it is ChatMessage.User || it is ChatMessage.ToolResult }
+
+    fun retry() {
+        if (!canRetry) return
+        val settings = app.settings.settings.value
+        val provider = settings.activeProvider
+        if (provider == null) {
+            add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
+            return
+        }
+        startRun(settings, provider)
+    }
+
+    private fun startRun(settings: AppSettings, provider: ProviderConfig) {
         _running.value = true
         _status.value = "Iniciando…"
-        app.startForegroundService(Intent(app, AgentService::class.java))
-
         job = scope.launch {
             try {
+                app.startForegroundService(Intent(app, AgentService::class.java))
                 val tools = buildTools(settings)
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val loop = AgentLoop(
@@ -200,6 +251,13 @@ class AgentSession(private val app: HarnessApp) {
                 val repaired = AgentLoop.repairHistory(history)
                 history.clear()
                 history.addAll(repaired)
+                _items.update { items ->
+                    items.map { item ->
+                        if (item is UiItem.Tool && item.output == null) {
+                            item.copy(output = "A ação foi interrompida antes de retornar um resultado.", isError = true)
+                        } else item
+                    }
+                }
                 _pendingApproval.value = null
                 approval = null
                 _status.value = ""

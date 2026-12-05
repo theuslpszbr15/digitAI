@@ -3,6 +3,7 @@ package com.harnessmobile.app.agent
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.ImageData
 import com.harnessmobile.app.llm.LlmClient
+import com.harnessmobile.app.llm.LlmException
 import com.harnessmobile.app.llm.LlmReply
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.llm.ToolSpec
@@ -55,6 +56,23 @@ class AgentLoopTest {
         assertEquals("a", result.callId)
         assertEquals("eco:oi", result.content)
         assertEquals("feito", (history.last() as ChatMessage.Assistant).text)
+    }
+
+    @Test
+    fun `blank provider replies surface an error without adding a phantom answer`() = runTest {
+        val history = mutableListOf<ChatMessage>(ChatMessage.User("oi"))
+        val events = mutableListOf<AgentEvent>()
+        val loop = AgentLoop(
+            ScriptedClient(LlmReply("  ", emptyList())),
+            ToolRegistry(emptyList()),
+            "sys",
+            onEvent = { events += it },
+        )
+
+        val error = runCatching { loop.run(history) }.exceptionOrNull()
+        assertTrue(error is LlmException)
+        assertEquals(listOf(ChatMessage.User("oi")), history)
+        assertEquals(listOf(AgentEvent.Thinking(1)), events)
     }
 
     @Test

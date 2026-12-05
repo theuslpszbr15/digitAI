@@ -45,6 +45,8 @@ data class AppSettings(
     val mcpServers: List<McpServer> = emptyList(),
     val disabledToolGroups: List<String> = emptyList(),
     val cloudUrl: String = "",
+    /** Floating island over other apps while the agent works (device-only, not synced). */
+    val island: Boolean = true,
     val cloudEmail: String? = null,
     val lastSyncAt: Long = 0,
     val settingsUpdatedAt: Long = 0,

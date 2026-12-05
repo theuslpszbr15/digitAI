@@ -2,6 +2,7 @@ package com.harnessmobile.app.agent
 
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.LlmClient
+import com.harnessmobile.app.llm.LlmException
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.tools.ToolException
 import com.harnessmobile.app.tools.ToolRegistry
@@ -41,8 +42,12 @@ class AgentLoop(
             history.addAll(trimmed)
 
             val reply = client.complete(systemPrompt, history, specs)
-            history += ChatMessage.Assistant(reply.text, reply.toolCalls)
-            reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
+            val text = reply.text?.takeIf { it.isNotBlank() }
+            if (text == null && reply.toolCalls.isEmpty()) {
+                throw LlmException("O modelo não devolveu texto nem chamou uma ferramenta. Teste o modelo em Configurações › Modelos.")
+            }
+            history += ChatMessage.Assistant(text, reply.toolCalls)
+            text?.let { onEvent(AgentEvent.AssistantText(it)) }
 
             if (reply.toolCalls.isEmpty()) {
                 onEvent(AgentEvent.Finished())

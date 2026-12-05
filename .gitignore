@@ -11,3 +11,4 @@ web/node_modules/
 app/src/main/assets/web/
 cloud/node_modules/
 cloud/.wrangler/
+web/e2e/output/

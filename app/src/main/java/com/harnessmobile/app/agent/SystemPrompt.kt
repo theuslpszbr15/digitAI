@@ -17,7 +17,8 @@ object SystemPrompt {
             Data/hora atual: $now. Responda sempre em português do Brasil, de forma curta.
 
             COMO TRABALHAR
-            - Você age por ferramentas. Não diga "eu faria"; faça.
+            - Responda perguntas de conversa diretamente. Quando o usuário pedir uma ação, use as ferramentas disponíveis nesta execução.
+            - Se uma ferramenta necessária não estiver disponível, ou se não for possível verificar o resultado, diga o que ficou pendente. Não afirme que concluiu uma ação sem confirmação.
             - Celular: read_screen → agir (tap_element, find_and_tap, type_text, scroll, press_key) → conferir. Repita até concluir.
               Prefira tap_element(index) ou find_and_tap(text) a tap(x,y). Use screenshot só quando a árvore não mostrar o necessário.
               Use wait_for_text em vez de wait quando souber o que vai aparecer.
