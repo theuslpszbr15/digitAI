@@ -13,7 +13,8 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 - **Modelos:** DeepSeek, OpenAI, Claude, Groq, GitHub Models, OpenRouter, Gemini, Cloudflare Workers AI, Ollama ou qualquer API compatível com OpenAI.
 - **Conversas:** histórico salvo no aparelho, gaveta lateral com busca, renomear e apagar.
 - **Chat no estilo ChatGPT/Claude:** respostas com títulos, listas, tabelas e código (com botão de copiar), copiar/compartilhar/ouvir em voz alta/gerar outra resposta, editar a última mensagem, "Tentar de novo" quando o provedor falha, ditado por voz e envio de fotos para modelos que enxergam imagens.
-- **Coisas da [Dynamic Island](https://github.com/theuslpszbr15/dynamic-island-windows):** a **Ilha do Digit**, uma pílula no topo da tela por cima dos outros apps enquanto o agente trabalha (azul trabalhando, laranja precisa de você com Permitir/Negar, verde concluído, botão Parar; liga e desliga em *Agente*); o mascote **Bit** com PatPat (toque nele); e os temas Obsidiana, Grafite, Ardósia, Oceano, Floresta, Café, Ameixa, Cereja e Porcelana.
+- **Coisas da [Dynamic Island](https://github.com/theuslpszbr15/dynamic-island-windows):** a **Ilha do Digit**, uma pílula no topo da tela por cima dos outros apps enquanto o agente trabalha (azul trabalhando, laranja precisa de você com Permitir/Negar, verde concluído, botão Parar; liga e desliga em *Agente*), e os temas Obsidiana, Grafite, Ardósia, Oceano, Floresta, Café, Ameixa, Cereja e Porcelana.
+- **Atualização dentro do app:** ao abrir, o Digit procura versões novas nos [releases](https://github.com/theuslpszbr15/digitAI/releases) e mostra um aviso no topo; em *Configurações › Sobre* dá para verificar, baixar e instalar. Antes de instalar ele confere o sha256 do arquivo, o pacote e a assinatura.
 - **Conta Cloudflare (opcional):** sincroniza conversas e configurações entre aparelhos por um Worker seu ([cloud/](cloud/README.md)).
 - **Segurança:** aprovação antes de ações sensíveis; chaves criptografadas no Keystore e nunca sincronizadas.
 
@@ -63,6 +64,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Pular o build web no Gradle: `-PskipWeb`.
 - Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb`. Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
+- Publicar uma versão: suba `versionCode`/`versionName` em `app/build.gradle.kts` e crie um release no GitHub com o APK anexado (tag como `v0.5.0`). O app compara a tag com a versão instalada. Todas as versões precisam ser assinadas com a **mesma chave**, senão o Android recusa a atualização por cima.
 
 ## Primeiro uso (no celular)
 

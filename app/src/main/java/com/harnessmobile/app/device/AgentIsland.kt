@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -22,7 +21,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.PathParser
 import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.agent.UiItem
 import com.harnessmobile.app.ui.MainActivity
@@ -62,7 +60,7 @@ class AgentIsland(private val service: AccessibilityService) {
         cornerRadius = dp(20f).toFloat()
         setColor(Color.BLACK)
     }
-    private val bit = BitView(service)
+    private val mark = MarkView(service)
     private val label = TextView(service).apply {
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -79,7 +77,7 @@ class AgentIsland(private val service: AccessibilityService) {
         minimumHeight = dp(34f)
         setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
         layoutTransition = LayoutTransition().apply { enableTransitionType(LayoutTransition.CHANGING) }
-        addView(bit, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+        addView(mark, LinearLayout.LayoutParams(dp(22f), dp(22f)))
         addView(label)
         addView(actions)
         setOnClickListener { openApp() }
@@ -174,11 +172,8 @@ class AgentIsland(private val service: AccessibilityService) {
             Mood.Error -> Color.parseColor("#FF453A")
         }
         pill.setStroke(dp(1.5f), ColorUtils.setAlphaComponent(accent, 200))
-        bit.mood = when (mood) {
-            Mood.Working -> BitView.Mood.Working
-            Mood.Waiting, Mood.Error -> BitView.Mood.Waiting
-            Mood.Done -> BitView.Mood.Happy
-        }
+        mark.accent = accent
+        mark.fast = mood == Mood.Waiting
         label.text = text
         root.contentDescription = "Digit: $text"
         attach()
@@ -311,110 +306,49 @@ class AgentIsland(private val service: AccessibilityService) {
     }
 }
 
-/** Bit, the hooded kitten from the Dynamic Island (same 24×24 shapes); the hoodie takes the agent's colour. */
-private class BitView(context: Context) : View(context) {
-    enum class Mood { Working, Waiting, Happy }
-
-    var mood: Mood = Mood.Working
+/** Digit's mark: a ring with a dot that breathes in the island's colour (blue, orange, green or red). */
+private class MarkView(context: Context) : View(context) {
+    var accent: Int = Color.parseColor("#0A84FF")
         set(value) {
             if (field == value) return
             field = value
-            restartHop()
             invalidate()
         }
+    var fast = false
+        set(value) {
+            if (field == value) return
+            field = value
+            restart()
+        }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private var hop = 0f
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var pulse = 1f
     private var animator: ValueAnimator? = null
 
-    private fun hoodie() = when (mood) {
-        Mood.Working -> ColorUtils.blendARGB(SHADE, Color.parseColor("#0A84FF"), 0.42f)
-        Mood.Waiting -> ColorUtils.blendARGB(SHADE, Color.parseColor("#FF9F0A"), 0.42f)
-        Mood.Happy -> ColorUtils.blendARGB(SHADE, Color.parseColor("#30D158"), 0.42f)
-    }
-
-    private fun restartHop() {
+    private fun restart() {
         animator?.cancel()
         if (!isAttachedToWindow) return
-        val waiting = mood == Mood.Waiting
-        animator = ValueAnimator.ofFloat(0f, if (waiting) -2.2f else -0.6f).apply {
-            duration = if (waiting) 420 else 900
+        animator = ValueAnimator.ofFloat(1f, 0.72f).apply {
+            duration = if (fast) 450 else 1400
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { hop = it.animatedValue as Float; invalidate() }
+            addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
             start()
         }
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); restartHop() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); restart() }
     override fun onDetachedFromWindow() { animator?.cancel(); super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
-        val s = minOf(width, height) / 24f
-        canvas.save()
-        canvas.scale(s, s)
-        canvas.translate(0f, hop)
-        val hood = hoodie()
-        fill(canvas, BODY, hood)
-        line(canvas, STRINGS, Color.argb(217, 255, 255, 255), 0.55f)
-        fill(canvas, EARS, hood)
-        line(canvas, EARS, hood, 1.4f)
-        fill(canvas, INNER_EARS, PINK)
-        fill(canvas, HOOD, hood)
-        line(canvas, HOOD, RIM, 0.45f)
-        fill(canvas, FACE_SHAPE, FACE)
-        line(canvas, FACE_SHAPE, RIM, 0.35f)
-        paint.color = ColorUtils.setAlphaComponent(PINK, 115)
-        canvas.drawOval(5.6f, 16.2f, 7.8f, 17.4f, paint)
-        canvas.drawOval(16.2f, 16.2f, 18.4f, 17.4f, paint)
-        if (mood == Mood.Happy) {
-            line(canvas, HAPPY_EYES, Color.WHITE, 1.4f)
-        } else {
-            val grow = if (mood == Mood.Waiting) 1.15f else 1f
-            for (x in floatArrayOf(8.25f, 15.75f)) {
-                val inward = if (x < 12) 0.35f else -0.35f
-                val w = 4.2f * grow
-                val h = 4.8f * grow
-                paint.color = Color.WHITE
-                canvas.drawOval(x - w / 2, 13.6f - h / 2, x + w / 2, 13.6f + h / 2, paint)
-                paint.color = INK
-                canvas.drawOval(x - 1.05f + inward, 12.5f, x + 1.05f + inward, 15.2f, paint)
-                paint.color = Color.WHITE
-                canvas.drawOval(x - 0.6f + inward, 12.75f, x + 0.3f + inward, 13.65f, paint)
-            }
-        }
-        fill(canvas, NOSE, PINK)
-        line(canvas, MOUTH, RIM, 0.55f)
-        canvas.restore()
-    }
-
-    private fun fill(canvas: Canvas, path: Path, color: Int) {
-        paint.color = color
-        canvas.drawPath(path, paint)
-    }
-
-    private fun line(canvas: Canvas, path: Path, color: Int, width: Float) {
-        stroke.color = color
-        stroke.strokeWidth = width
-        canvas.drawPath(path, stroke)
-    }
-
-    private companion object {
-        val SHADE = Color.parseColor("#22262B")
-        val FACE = Color.parseColor("#1F2328")
-        val RIM = Color.parseColor("#5A636E")
-        val PINK = Color.parseColor("#FF8FA3")
-        val INK = Color.parseColor("#1C1C1E")
-        fun p(d: String): Path = PathParser.createPathFromPathData(d)
-        val BODY = p("M6.2,18.6 C6.2,21.8 8.2,23.6 12,23.6 C15.8,23.6 17.8,21.8 17.8,18.6 Z")
-        val STRINGS = p("M10.7,18.8 L10.5,21 M13.3,18.8 L13.5,21")
-        val EARS = p("M3.6,10.4 L4.6,2.2 L10.4,6.4 Z M20.4,10.4 L19.4,2.2 L13.6,6.4 Z")
-        val INNER_EARS = p("M5.4,4.6 L6.1,8 L8.4,6.4 Z M18.6,4.6 L17.9,8 L15.6,6.4 Z")
-        val HOOD = p("M12,4.4 C18.5,4.4 21.6,8.5 21.6,13.2 C21.6,17.7 17.7,20.2 12,20.2 C6.3,20.2 2.4,17.7 2.4,13.2 C2.4,8.5 5.5,4.4 12,4.4 Z")
-        val FACE_SHAPE = p("M12,7.3 C16.9,7.3 19.2,10.1 19.2,13.4 C19.2,16.7 16.3,18.6 12,18.6 C7.7,18.6 4.8,16.7 4.8,13.4 C4.8,10.1 7.1,7.3 12,7.3 Z")
-        val NOSE = p("M11.35,15.95 L12.65,15.95 L12,16.7 Z")
-        val MOUTH = p("M10.9,17.1 Q11.45,17.7 12,17.1 Q12.55,17.7 13.1,17.1")
-        val HAPPY_EYES = p("M6.8,14.4 Q8.25,12.1 9.7,14.4 M14.3,14.4 Q15.75,12.1 17.2,14.4")
+        val r = minOf(width, height) / 2f
+        val cx = width / 2f
+        val cy = height / 2f
+        ring.strokeWidth = r * 0.14f
+        canvas.drawCircle(cx, cy, r - ring.strokeWidth, ring)
+        dot.color = accent
+        dot.setShadowLayer(r * 0.5f, 0f, 0f, ColorUtils.setAlphaComponent(accent, 160))
+        canvas.drawCircle(cx, cy, r * 0.38f * pulse, dot)
     }
 }

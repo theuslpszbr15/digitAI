@@ -3,10 +3,10 @@ import { ThinkingOrb } from 'thinking-orbs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { call, onNative, setBackHandler, type AgentState, type Insets, type Item, type Settings } from './bridge';
 import { Drawer } from './components/Drawer';
-import { Bit } from './components/Bit';
 import { Icon } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
 import { SettingsSheet, type Tab } from './components/Settings';
+import { UpdateBanner, useUpdate } from './components/Update';
 import { applyTheme } from './theme';
 
 const suggestions = [
@@ -47,6 +47,7 @@ export default function App() {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const followLatest = useRef(true);
+  const update = useUpdate();
 
   useState(() => initial.insets && applyInsets(initial.insets));
 
@@ -225,6 +226,8 @@ export default function App() {
         </button>
       </header>
 
+      <UpdateBanner info={update} onDetails={() => setSheet({ tab: 'about' })} />
+
       <main
         className="log"
         ref={listRef}
@@ -238,7 +241,7 @@ export default function App() {
         {empty ? (
           <motion.section className="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease }}>
             <div className="hero">
-              <Bit mood={needsProvider ? 'waiting' : 'idle'} size={84} />
+              <span className="hero-mark" aria-hidden="true"><span /></span>
               <h1>{greeting()}</h1>
               <p>{needsProvider ? 'Conecte um modelo de IA para começar.' : phoneReady ? 'Pergunte qualquer coisa ou peça uma ação no celular.' : 'Em que posso ajudar hoje?'}</p>
             </div>

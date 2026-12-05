@@ -337,6 +337,16 @@ const personas = [
         await page.waitForFunction((n) => document.querySelectorAll('.chat-title').length === n - 1, before);
         await h.snap('organizado');
       });
+      await step('Procura atualização do app e baixa', async () => {
+        await page.keyboard.press('Escape');
+        await h.tap(page.getByRole('complementary').getByRole('button', { name: 'Configurações', exact: true }), 'Configurações');
+        await h.tap(page.getByRole('button', { name: 'Sobre', exact: true }), 'Sobre');
+        await h.tap(page.getByRole('button', { name: 'Verificar atualização', exact: true }), 'Verificar atualização');
+        await h.tap(page.getByRole('button', { name: /Baixar 0\.4\.0/ }).last(), 'Baixar');
+        await page.getByRole('button', { name: 'Instalar', exact: true }).last().waitFor({ timeout: 5000 });
+        await h.snap('atualizacao');
+        h.say('Dá pra atualizar sem sair do app. Prático.');
+      });
     },
   },
   {

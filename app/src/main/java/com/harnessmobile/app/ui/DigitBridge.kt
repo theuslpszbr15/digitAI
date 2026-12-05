@@ -15,6 +15,7 @@ import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.agent.AgentSession
 import com.harnessmobile.app.agent.UiItem
 import com.harnessmobile.app.data.CloudClient
+import com.harnessmobile.app.data.UpdateState
 import com.harnessmobile.app.data.cleanSecret
 import com.harnessmobile.app.mcp.McpClient
 import com.harnessmobile.app.mcp.McpServer
@@ -132,6 +133,9 @@ class DigitBridge(
                 activity.startActivity(Intent.createChooser(send, "Compartilhar resposta"))
             }
             "dictate" -> activity.runOnUiThread { activity.startDictation() }
+            "checkUpdate" -> app.updater.check()
+            "downloadUpdate" -> app.updater.download()
+            "installUpdate" -> activity.runOnUiThread { app.updater.install() }
             "speak" -> activity.runOnUiThread { speak(a.s("text").orEmpty()) }
             "stopSpeaking" -> activity.runOnUiThread { tts?.stop(); push("speech", buildJsonObject { put("speaking", false) }) }
             "pickImages" -> activity.runOnUiThread { activity.pickImages() }
@@ -309,6 +313,22 @@ class DigitBridge(
                 buildJsonObject { put("ok", false); put("message", "${e.message ?: e} (${elapsed()})$hint") }
             }
             push("providerTest", JsonObject(payload + mapOf("id" to JsonPrimitive(id), "checkTools" to JsonPrimitive(checkTools))))
+        }
+    }
+
+    fun updateJson(): JsonObject = buildJsonObject {
+        put("current", BuildConfig.VERSION_NAME)
+        fun release(r: com.harnessmobile.app.data.AppRelease) {
+            put("version", r.version); put("tag", r.tag); put("notes", r.notes.take(1500))
+        }
+        when (val s = app.updater.state.value) {
+            UpdateState.Idle -> put("status", "idle")
+            UpdateState.Checking -> put("status", "checking")
+            UpdateState.UpToDate -> put("status", "upToDate")
+            is UpdateState.Available -> { put("status", "available"); release(s.release) }
+            is UpdateState.Downloading -> { put("status", "downloading"); put("percent", s.percent); release(s.release) }
+            is UpdateState.Ready -> { put("status", "ready"); release(s.release) }
+            is UpdateState.Error -> { put("status", "error"); put("message", s.message) }
         }
     }
 

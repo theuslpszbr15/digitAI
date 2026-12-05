@@ -60,6 +60,16 @@ export interface Settings {
 
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
 
+export interface UpdateInfo {
+  current: string;
+  status: 'idle' | 'checking' | 'upToDate' | 'available' | 'downloading' | 'ready' | 'error';
+  version?: string;
+  tag?: string;
+  notes?: string;
+  percent?: number;
+  message?: string;
+}
+
 type Listener = (type: string, payload: any) => void;
 
 declare global {
@@ -129,6 +139,7 @@ const mockState: AgentState = {
   ],
 };
 let seq = 1;
+let mockUpdate: UpdateInfo = { current: 'dev', status: 'idle' };
 const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t, JSON.parse(JSON.stringify(p))), 0);
 
 function mock(method: string, a: any): unknown {
@@ -217,6 +228,22 @@ function mock(method: string, a: any): unknown {
       return mock('send', { text: a.text });
     }
     case 'share': return null;
+    case 'checkUpdate':
+      emit('update', { ...mockUpdate, status: 'checking' });
+      setTimeout(() => { mockUpdate = { ...mockUpdate, status: 'available', version: '0.4.0', tag: 'v0.4.0', notes: 'Atualização simulada.' }; emit('update', mockUpdate); }, 600);
+      return null;
+    case 'downloadUpdate': {
+      let pct = 0;
+      const tick = () => {
+        pct = Math.min(100, pct + 25);
+        mockUpdate = { ...mockUpdate, status: pct < 100 ? 'downloading' : 'ready', percent: pct };
+        emit('update', mockUpdate);
+        if (pct < 100) setTimeout(tick, 250);
+      };
+      tick();
+      return null;
+    }
+    case 'installUpdate': return null;
     case 'speak':
       emit('speech', { speaking: true });
       setTimeout(() => emit('speech', { speaking: false }), 1500);

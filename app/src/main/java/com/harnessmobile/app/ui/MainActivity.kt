@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
                     pushInsets()
                     pushState()
                     pushSettings()
+                    push("update", bridge.updateJson())
                 }
             }
         }
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.settings.settings.collect { pushSettings() } }
+        lifecycleScope.launch { app.updater.state.collect { push("update", bridge.updateJson()) } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -184,6 +186,7 @@ class MainActivity : ComponentActivity() {
         // Permissions may have changed in system settings.
         pushSettings()
         (application as HarnessApp).session.syncInBackground()
+        (application as HarnessApp).updater.checkInBackground()
     }
 
     private var lastInsets: WindowInsetsCompat? = null

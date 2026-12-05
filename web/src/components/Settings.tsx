@@ -4,8 +4,9 @@ import { call, onNative, type Preset, type Provider, type Settings } from '../br
 import { islandThemes, themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
+import { UpdateCard, useUpdate } from './Update';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'account' | 'perms';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'account' | 'perms' | 'about';
 
 const tabs: { key: Tab; label: string }[] = [
   { key: 'models', label: 'Modelos' },
@@ -14,6 +15,7 @@ const tabs: { key: Tab; label: string }[] = [
   { key: 'agent', label: 'Agente' },
   { key: 'account', label: 'Conta' },
   { key: 'perms', label: 'Permissões' },
+  { key: 'about', label: 'Sobre' },
 ];
 
 export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
@@ -56,6 +58,7 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
               {tab === 'agent' && <Agent settings={settings} />}
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
+              {tab === 'about' && <About />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -585,6 +588,20 @@ function PermRow({ ok, title, text, action, onAction }: { ok: boolean; title: st
         <small>{ok ? 'Ativo' : text}</small>
       </div>
       {!ok && <button className="btn sm" onClick={onAction}>{action}</button>}
+    </div>
+  );
+}
+
+/* ---------- Sobre ---------- */
+
+function About() {
+  const info = useUpdate();
+  return (
+    <div className="stack">
+      <Group title="Atualizações">
+        <UpdateCard info={info} />
+      </Group>
+      <p className="muted small">O Digit procura versões novas sozinho quando você abre o app. Antes de instalar, ele confere o arquivo (sha256) e a assinatura.</p>
     </div>
   );
 }
