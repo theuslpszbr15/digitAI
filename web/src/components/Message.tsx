@@ -14,6 +14,9 @@ export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
   if (item.kind === 'user') {
     return (
       <motion.div className="msg-user" {...enter}>
+        {item.thumbs && item.thumbs.length > 0 && (
+          <div className="bubble-thumbs">{item.thumbs.map((t, i) => <img key={i} src={t} alt="" />)}</div>
+        )}
         <div className="bubble">{item.text}</div>
       </motion.div>
     );

@@ -5,6 +5,8 @@ import com.harnessmobile.app.agent.AgentSession
 import com.harnessmobile.app.data.MemoryStore
 import com.harnessmobile.app.data.SettingsRepository
 import com.harnessmobile.app.device.HeadlessBrowser
+import com.harnessmobile.app.schedule.ScheduleStore
+import com.harnessmobile.app.schedule.Scheduler
 import java.io.File
 
 class HarnessApp : Application() {
@@ -16,12 +18,17 @@ class HarnessApp : Application() {
         private set
     lateinit var session: AgentSession
         private set
+    lateinit var schedule: ScheduleStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
         settings = SettingsRepository(this)
         memory = MemoryStore(File(filesDir, "memory.json"))
+        schedule = ScheduleStore(File(filesDir, "schedule.json"))
         browser = HeadlessBrowser(this)
         session = AgentSession(this)
+        // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.
+        Scheduler.rescheduleAll(this, catchUp = false)
     }
 }

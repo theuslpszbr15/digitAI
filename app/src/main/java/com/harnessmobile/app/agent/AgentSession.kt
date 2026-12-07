@@ -8,6 +8,8 @@ import com.harnessmobile.app.data.CloudClient
 import com.harnessmobile.app.data.ConversationSync
 import com.harnessmobile.app.data.SyncedSettings
 import com.harnessmobile.app.llm.ChatMessage
+import com.harnessmobile.app.llm.FallbackClient
+import com.harnessmobile.app.llm.ImageData
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.llm.createClient
 import com.harnessmobile.app.mcp.McpClient
@@ -20,6 +22,7 @@ import com.harnessmobile.app.tools.agentTools
 import com.harnessmobile.app.tools.browserTools
 import com.harnessmobile.app.tools.phoneExtraTools
 import com.harnessmobile.app.tools.phoneTools
+import com.harnessmobile.app.tools.scheduleTools
 import com.harnessmobile.app.tools.systemTools
 import com.harnessmobile.app.tools.webTools
 import com.harnessmobile.app.tools.workspaceTools
@@ -95,6 +98,7 @@ class AgentSession(private val app: HarnessApp) {
 
     private val hooks = object : AgentHooks {
         override suspend fun ask(question: String, options: List<String>): String {
+            if (unattended) return "Não há ninguém para responder agora (tarefa agendada). Escolha a opção mais segura ou encerre explicando o que faltou."
             val deferred = CompletableDeferred<String>()
             val id = nextId()
             questionAnswer = id to deferred
@@ -130,7 +134,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + agentTools(hooks)
+            webTools() + browserTools(app.browser) + agentTools(hooks) + scheduleTools(app, app.schedule)
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.flatMap { server ->
             try {
                 withTimeout(15_000) {
@@ -151,26 +155,52 @@ class AgentSession(private val app: HarnessApp) {
 
     val workspace: File by lazy { File(app.filesDir, "workspace").apply { mkdirs() } }
 
+    private companion object {
+        const val WAKE_LOCK_MS = 15 * 60_000L
+    }
+
     private fun add(item: UiItem) = _items.update { it + item }
     private fun nextId() = ids.incrementAndGet()
 
-    fun send(text: String) {
-        if (_running.value || text.isBlank()) return
+    /** Entry point for alarms: a fresh conversation, run without anyone to approve or answer. */
+    fun runScheduled(title: String, prompt: String) {
+        if (_running.value) return
+        newConversation()
+        val lock = app.getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "digit:scheduled")
+        lock.acquire(WAKE_LOCK_MS)
+        send(prompt, unattended = true, title = "Agendada: $title")
+        // send() returns at once; the lock is dropped when the run's job completes (or right away if nothing started).
+        val running = job
+        if (running == null || !_running.value) lock.release() else running.invokeOnCompletion { if (lock.isHeld) lock.release() }
+    }
+
+    private var unattended = false
+
+    /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
+    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null) {
+        if (_running.value || (text.isBlank() && images.isEmpty())) return
         val settings = app.settings.settings.value
         val provider = settings.activeProvider
+        val prompt = text.ifBlank { "Veja a imagem anexada." }
         if (_currentId.value == null) {
             _currentId.value = UUID.randomUUID().toString()
             currentCreatedAt = System.currentTimeMillis()
         }
         val isFirst = _items.value.none { it is UiItem.User }
-        add(UiItem.User(nextId(), text))
+        add(UiItem.User(nextId(), prompt, thumbs))
         if (provider == null) {
             add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
             return
         }
-        history += ChatMessage.User(text)
-        persist(title = if (isFirst) Conversation.titleFrom(text) else null)
+        if (images.isNotEmpty() && !provider.vision) {
+            add(UiItem.Info(nextId(), "O modelo ${provider.model} não está marcado como compatível com imagens. Edite o provedor e ligue \"Visão\", ou use um modelo com visão.", isError = true))
+            return
+        }
+        history += ChatMessage.User(prompt, images)
+        persist(title = title ?: if (isFirst) Conversation.titleFrom(prompt) else null)
         _running.value = true
+        this.unattended = unattended
         _status.value = "Iniciando…"
         app.startForegroundService(Intent(app, AgentService::class.java))
 
@@ -178,17 +208,24 @@ class AgentSession(private val app: HarnessApp) {
             try {
                 val tools = buildTools(settings)
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
+                val primary = provider.createClient(app.settings.apiKey(provider.id))
+                val reserve = settings.fallbackProvider?.let { it.createClient(app.settings.apiKey(it.id)) }
+                val client = FallbackClient(primary, reserve, settings.stallSeconds * 1000L) { reason ->
+                    add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${settings.fallbackProvider?.model}."))
+                }
                 val loop = AgentLoop(
-                    client = provider.createClient(app.settings.apiKey(provider.id)),
+                    client = client,
                     tools = tools,
                     systemPrompt = SystemPrompt.build(
                         settings.extraInstructions, now,
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
                         app.memory.facts.value, _todos.value, com.harnessmobile.app.tools.navigationMode(app),
+                        unattended,
                     ),
                     maxSteps = settings.maxSteps,
                     requireApproval = settings.confirmSensitive,
                     approver = ::requestApproval,
+                    contextBudgetTokens = settings.contextBudgetTokens,
                     onEvent = ::onEvent,
                 )
                 loop.run(history)
@@ -205,9 +242,21 @@ class AgentSession(private val app: HarnessApp) {
                 _status.value = ""
                 persist()
                 _running.value = false
+                if (this@AgentSession.unattended) reportUnattended()
+                this@AgentSession.unattended = false
                 syncInBackground()
             }
         }
+    }
+
+    private fun reportUnattended() {
+        val last = _items.value.lastOrNull { it is UiItem.Assistant || (it is UiItem.Info && it.isError) }
+        val text = when (last) {
+            is UiItem.Assistant -> last.text
+            is UiItem.Info -> last.text
+            else -> "Terminou sem resposta."
+        }
+        AgentService.postMessage(app, "Tarefa agendada concluída", text.take(300))
     }
 
     /** Writes the open conversation to disk; [title] is only given on the first message. */
@@ -307,10 +356,15 @@ class AgentSession(private val app: HarnessApp) {
                 }
             }
             is AgentEvent.Finished -> event.reason?.let { add(UiItem.Info(nextId(), it)) }
+            is AgentEvent.Compacted -> add(UiItem.Info(nextId(), "Conversa longa: ${event.what}."))
         }
     }
 
     private suspend fun requestApproval(call: ToolCall): Boolean {
+        if (unattended) {
+            add(UiItem.Info(nextId(), "Tarefa agendada: ${call.name} precisa de aprovação e foi negada."))
+            return false
+        }
         val deferred = CompletableDeferred<Boolean>()
         val id = nextId()
         approval = id to deferred

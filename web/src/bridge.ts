@@ -1,5 +1,6 @@
 export type Item =
-  | { id: number; kind: 'user' | 'assistant'; text: string }
+  | { id: number; kind: 'user'; text: string; thumbs?: string[] }
+  | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'info'; text: string; error: boolean }
   | { id: number; kind: 'tool'; name: string; args: string; output: string | null; image: boolean; error: boolean; done: boolean };
 
@@ -45,9 +46,15 @@ export interface Settings {
   extraInstructions: string;
   theme: string;
   systemDark?: boolean;
+  fallbackProviderId: string | null;
+  stallSeconds: number;
+  contextBudgetTokens: number;
   presets: Preset[];
   permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
   version: string;
+  voiceAvailable?: boolean;
+  exactAlarms: boolean;
+  schedule: { id: string; title: string; prompt: string; repeat: string; enabled: boolean; lastRunAt: number; summary: string; next: number | null; date: string | null; time: string; intervalMinutes: number }[];
   workspace: string;
   cloud: Cloud;
   memory: { id: string; text: string }[];
@@ -63,6 +70,19 @@ export interface Diagnostics {
 }
 
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
+
+export interface Attachment { id: string; thumb: string }
+
+/** Events that must never be lost or replayed (a decoded image, a spoken sentence); everything else is "latest state wins". */
+const ONE_OFF = new Set(['attachment', 'attachmentError', 'voice', 'prefillReady']);
+const oneOffBuffer: [string, unknown][] = [];
+let oneOffListener: Listener | null = null;
+
+export function onOneOff(l: Listener) {
+  oneOffListener = l;
+  oneOffBuffer.splice(0).forEach(([t, p]) => l(t, p));
+  return () => { if (oneOffListener === l) oneOffListener = null; };
+}
 
 type Listener = (type: string, payload: any) => void;
 
@@ -80,6 +100,10 @@ let backHandler: () => boolean = () => false;
 
 window.digit = {
   receive: (type, payload) => {
+    if (ONE_OFF.has(type)) {
+      if (oneOffListener) oneOffListener(type, payload); else oneOffBuffer.push([type, payload]);
+      return;
+    }
     lastByType.set(type, payload);
     listeners.forEach((l) => l(type, payload));
   },
@@ -115,6 +139,7 @@ const presets: Preset[] = [
 ];
 const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
+  fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   theme: 'escuro', presets, permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
   version: 'dev', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
@@ -160,6 +185,11 @@ function mock(method: string, a: any): unknown {
       report: 'Relatório simulado',
     };
     case 'openBatterySettings': return null;
+    case 'pickImage': setTimeout(() => emit('attachment', { id: String(seq++), thumb: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="%23888"/></svg>' }), 300); return null;
+    case 'removeAttachment': return null;
+    case 'saveSchedule': case 'deleteSchedule': case 'toggleSchedule': case 'runScheduleNow': case 'openExactAlarmSettings': return null;
+    case 'voiceInput': setTimeout(() => emit('voice', { text: 'abra o YouTube' }), 500); return null;
+    case 'takePrefill': return null;
     case 'openAccessibility': mockSettings.permissions.accessibility = true; mockSettings.permissions.accessibilityConnected = true; emit('settings', mockSettings); return null;
     case 'testProvider': setTimeout(() => emit('providerTest', { id: a.id, ok: true, message: 'Conectado! (simulado)' }), 900); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;

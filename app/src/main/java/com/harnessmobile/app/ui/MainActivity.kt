@@ -42,6 +42,63 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { pushSettings() }
 
+    private val imagePicker =
+        registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            if (uris.isNotEmpty() && ::bridge.isInitialized) bridge.addImages(uris)
+        }
+
+    private val voiceLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val spoken = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (result.resultCode == RESULT_OK && !spoken.isNullOrBlank() && ::bridge.isInitialized) bridge.onVoice(spoken)
+        }
+
+    private fun speechIntent() = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Fale o que o Digit deve fazer")
+
+    /** Not every phone ships a speech recognizer (Google app, Samsung, ...); the mic button is hidden when none answers. */
+    fun voiceAvailable(): Boolean = speechIntent().resolveActivity(packageManager) != null
+
+    fun startVoice() {
+        try {
+            voiceLauncher.launch(speechIntent())
+        } catch (e: Exception) {
+            push("voice", buildJsonObject { put("error", "Este aparelho não tem reconhecimento de voz") })
+        }
+    }
+
+    fun pickImages() = imagePicker.launch("image/*")
+
+    /** Share sheet and the quick tile: only prefill the composer, never start the agent by themselves. */
+    private fun handleIncoming(intent: Intent?) {
+        if (intent == null || !::bridge.isInitialized) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val stream = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                bridge.offerPrefill(text, listOfNotNull(stream).filter { intent.type?.startsWith("image/") == true }, focus = true)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streams = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                bridge.offerPrefill(intent.getStringExtra(Intent.EXTRA_TEXT), streams.orEmpty().take(ImageAttachments.MAX_ATTACHMENTS), focus = true)
+            }
+            else -> if (intent.getBooleanExtra(EXTRA_QUICK, false)) bridge.offerPrefill(null, emptyList(), focus = true)
+        }
+        // Handled once: a rotation or a task switch must not refill the composer.
+        intent.action = null
+        intent.removeExtra(EXTRA_QUICK)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncoming(intent)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -83,6 +140,7 @@ class MainActivity : ComponentActivity() {
                     pushInsets()
                     pushState()
                     pushSettings()
+                    flushQueued()
                 }
             }
         }
@@ -97,6 +155,7 @@ class MainActivity : ComponentActivity() {
         }
 
         webView.loadUrl("https://$APP_HOST/assets/web/index.html")
+        handleIncoming(intent)
 
         val session = app.session
         lifecycleScope.launch {
@@ -108,6 +167,7 @@ class MainActivity : ComponentActivity() {
                 .collect { pushState() }
         }
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
+        lifecycleScope.launch { app.schedule.tasks.collect { pushSettings() } }
         lifecycleScope.launch { app.settings.settings.collect { pushSettings() } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -172,10 +232,21 @@ class MainActivity : ComponentActivity() {
         pushSettings()
     }
 
+    private val queuedEvents = mutableListOf<Pair<String, JsonElement>>()
+
     private fun push(type: String, payload: JsonElement) {
-        if (!pageReady) return
+        if (!pageReady) {
+            // State is re-sent when the page finishes loading; one-off events (a shared image decoded early) must wait for it.
+            if (type in ONE_OFF_EVENTS) synchronized(queuedEvents) { queuedEvents += type to payload }
+            return
+        }
         val script = "window.digit && window.digit.receive(${JsonPrimitive(type)}, $payload)"
         runOnUiThread { webView.evaluateJavascript(script, null) }
+    }
+
+    private fun flushQueued() {
+        val pending = synchronized(queuedEvents) { queuedEvents.toList().also { queuedEvents.clear() } }
+        pending.forEach { (t, p) -> push(t, p) }
     }
 
     /** Before Android 13 there is no runtime prompt, so send the user to the app's notification settings instead. */
@@ -217,11 +288,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        webView.destroy()
+        if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
 
     companion object {
         const val APP_HOST = "appassets.androidplatform.net"
+        const val EXTRA_QUICK = "digit.quick"
+        private val ONE_OFF_EVENTS = setOf("attachment", "attachmentError", "voice", "prefillReady")
     }
 }

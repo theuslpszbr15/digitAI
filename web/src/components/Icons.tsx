@@ -24,6 +24,8 @@ export const Icon = {
   more: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><circle cx="6" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="18" cy="12" r="1" fill="currentColor" /></svg>,
   copy: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>,
   cloud: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M7 18.5h10.5a4 4 0 0 0 .6-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18.5z" /></svg>,
+  attach: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M19 11.5l-6.8 6.8a4.2 4.2 0 0 1-6-6l7-7a2.8 2.8 0 0 1 4 4l-7 7a1.4 1.4 0 0 1-2-2l6.4-6.4" /></svg>,
+  mic: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" /></svg>,
   // tool icons
   eye: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></svg>,
   camera: (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="3" y="6.5" width="18" height="13" rx="3" /><path d="M9 6.5L10.5 4h3L15 6.5" /><circle cx="12" cy="13" r="3.2" /></svg>,
@@ -94,4 +96,6 @@ export const toolMeta: Record<string, { label: string; icon: keyof typeof Icon }
   notify: { label: 'Notificação', icon: 'alert' },
   memory_save: { label: 'Memorizando', icon: 'brain' },
   memory_delete: { label: 'Esquecendo', icon: 'brain' },
+  schedule_task: { label: 'Agendando tarefa', icon: 'clock' },
+  linux: { label: 'Linux', icon: 'terminal' },
 };

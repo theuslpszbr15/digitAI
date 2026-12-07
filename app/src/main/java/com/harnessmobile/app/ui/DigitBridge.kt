@@ -17,6 +17,9 @@ import com.harnessmobile.app.data.CloudClient
 import com.harnessmobile.app.data.cleanSecret
 import com.harnessmobile.app.mcp.McpClient
 import com.harnessmobile.app.mcp.McpServer
+import com.harnessmobile.app.schedule.ScheduleRules
+import com.harnessmobile.app.schedule.ScheduledTask
+import com.harnessmobile.app.schedule.Scheduler
 import kotlinx.coroutines.withTimeout
 import com.harnessmobile.app.device.HarnessAccessibilityService
 import com.harnessmobile.app.llm.ChatMessage
@@ -55,6 +58,33 @@ class DigitBridge(
     private val app = activity.application as HarnessApp
     private val session: AgentSession get() = app.session
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val attachments = ImageAttachments(activity)
+    private var pendingPrefill: JsonObject? = null
+
+    fun addImages(uris: List<Uri>) {
+        scope.launch {
+            uris.forEach { uri ->
+                try {
+                    val a = attachments.add(uri)
+                    push("attachment", buildJsonObject { put("id", a.id); put("thumb", a.thumb) })
+                } catch (e: Throwable) {
+                    push("attachmentError", buildJsonObject { put("message", e.message ?: "Não consegui abrir a imagem") })
+                }
+            }
+        }
+    }
+
+    /** Text or images that arrived from outside (share sheet, tile). They only fill the composer; nothing is sent. */
+    fun offerPrefill(text: String?, images: List<Uri>, focus: Boolean) {
+        pendingPrefill = buildJsonObject {
+            if (!text.isNullOrBlank()) put("text", text.take(8_000))
+            put("focus", focus)
+        }
+        if (images.isNotEmpty()) addImages(images)
+        push("prefillReady", JsonObject(emptyMap()))
+    }
+
+    fun onVoice(text: String) = push("voice", buildJsonObject { put("text", text) })
 
     @JavascriptInterface
     fun call(method: String, argsJson: String?): String = try {
@@ -72,7 +102,15 @@ class DigitBridge(
                 put("settings", settingsJson())
                 activity.insetsJson()?.let { put("insets", it) }
             }
-            "send" -> session.send(a.s("text").orEmpty())
+            "send" -> {
+                val ids = (a["attachments"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                val taken = attachments.take(ids)
+                session.send(a.s("text").orEmpty(), taken.map { it.image }, taken.map { it.thumb })
+            }
+            "pickImage" -> activity.runOnUiThread { activity.pickImages() }
+            "removeAttachment" -> attachments.remove(a.s("id").orEmpty())
+            "voiceInput" -> activity.runOnUiThread { activity.startVoice() }
+            "takePrefill" -> return (pendingPrefill ?: JsonNull).also { pendingPrefill = null }
             "stop" -> session.stop()
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
@@ -127,6 +165,9 @@ class DigitBridge(
                     confirmSensitive = a.b("confirmSensitive") ?: s.confirmSensitive,
                     extraInstructions = a.s("extraInstructions") ?: s.extraInstructions,
                     theme = a.s("theme") ?: s.theme,
+                    fallbackProviderId = if (a.containsKey("fallbackProviderId")) a.s("fallbackProviderId")?.takeIf { it.isNotBlank() } else s.fallbackProviderId,
+                    stallSeconds = a.i("stallSeconds")?.coerceIn(15, 600) ?: s.stallSeconds,
+                    contextBudgetTokens = a.i("contextBudgetTokens")?.coerceIn(4_000, 1_000_000) ?: s.contextBudgetTokens,
                 )
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -136,6 +177,22 @@ class DigitBridge(
             "requestNotifications" -> activity.runOnUiThread { activity.requestNotificationPermission() }
             "diagnostics" -> return com.harnessmobile.app.compat.Diagnostics.json(activity, isAccessibilityEnabled(), notificationsAllowed())
             "openBatterySettings" -> activity.runOnUiThread { com.harnessmobile.app.compat.Diagnostics.openBatterySettings(activity) }
+            "saveSchedule" -> saveSchedule(a)
+            "deleteSchedule" -> {
+                val id = a.s("id").orEmpty()
+                app.schedule.remove(id)
+                Scheduler.cancel(activity, id)
+            }
+            "toggleSchedule" -> app.schedule.get(a.s("id").orEmpty())?.let {
+                val next = it.copy(enabled = a.b("enabled") != false)
+                app.schedule.put(next)
+                Scheduler.reschedule(activity, next)
+            }
+            "runScheduleNow" -> app.schedule.get(a.s("id").orEmpty())?.let { t ->
+                if (session.running.value) throw IllegalStateException("O agente está ocupado agora")
+                activity.runOnUiThread { session.runScheduled(t.title, t.prompt) }
+            }
+            "openExactAlarmSettings" -> activity.runOnUiThread { Scheduler.openExactAlarmSettings(activity) }
             "openUrl" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.s("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
@@ -264,7 +321,10 @@ class DigitBridge(
                 addJsonObject {
                     put("id", item.id)
                     when (item) {
-                        is UiItem.User -> { put("kind", "user"); put("text", item.text) }
+                        is UiItem.User -> {
+                            put("kind", "user"); put("text", item.text)
+                            if (item.thumbs.isNotEmpty()) putJsonArray("thumbs") { item.thumbs.forEach { add(JsonPrimitive(it)) } }
+                        }
                         is UiItem.Assistant -> { put("kind", "assistant"); put("text", item.text) }
                         is UiItem.Info -> { put("kind", "info"); put("text", item.text); put("error", item.isError) }
                         is UiItem.Tool -> {
@@ -277,6 +337,46 @@ class DigitBridge(
             }
         }
     }
+
+    private fun saveSchedule(a: JsonObject) {
+        val now = System.currentTimeMillis()
+        val repeat = a.s("repeat") ?: ScheduledTask.ONCE
+        require(repeat in ScheduledTask.repeats) { "Repetição inválida" }
+        val prompt = a.s("prompt").orEmpty().trim()
+        require(prompt.isNotEmpty()) { "Escreva o que o Digit deve fazer" }
+        val title = a.s("title").orEmpty().trim().ifEmpty { prompt }.take(60)
+        val existing = a.s("id")?.takeIf { it.isNotBlank() }?.let { app.schedule.get(it) }
+        val id = existing?.id ?: UUID.randomUUID().toString().take(8)
+        val base = ScheduledTask(id, title, prompt, repeat, createdAt = existing?.createdAt ?: now, lastRunAt = existing?.lastRunAt ?: 0, enabled = existing?.enabled ?: true)
+        val task = if (repeat == ScheduledTask.INTERVAL) {
+            base.copy(intervalMinutes = (a.i("intervalMinutes") ?: 60).coerceAtLeast(ScheduledTask.MIN_INTERVAL_MINUTES))
+        } else {
+            val minutes = ScheduleRules.parseTime(a.s("time").orEmpty()) ?: throw IllegalArgumentException("Horário inválido")
+            if (repeat == ScheduledTask.ONCE) {
+                val at = ScheduleRules.oneOffAt(a.s("date"), minutes, now)
+                require(at > now) { "Esse horário já passou" }
+                base.copy(at = at, lastRunAt = 0)
+            } else base.copy(timeMinutes = minutes)
+        }
+        app.schedule.put(task)
+        Scheduler.reschedule(activity, task)
+    }
+
+    private fun scheduleJson() = kotlinx.serialization.json.JsonArray(
+        app.schedule.tasks.value.map { t ->
+            buildJsonObject {
+                put("id", t.id); put("title", t.title); put("prompt", t.prompt); put("repeat", t.repeat)
+                put("enabled", t.enabled); put("lastRunAt", t.lastRunAt)
+                put("summary", ScheduleRules.describe(t))
+                put("next", ScheduleRules.nextRun(t, System.currentTimeMillis()))
+                val zoned = if (t.repeat == ScheduledTask.ONCE) java.time.Instant.ofEpochMilli(t.at).atZone(java.time.ZoneId.systemDefault()) else null
+                put("date", zoned?.toLocalDate()?.toString())
+                val minutes = if (zoned != null) zoned.hour * 60 + zoned.minute else t.timeMinutes
+                put("time", "%02d:%02d".format(minutes / 60, minutes % 60))
+                put("intervalMinutes", t.intervalMinutes)
+            }
+        },
+    )
 
     fun settingsJson(): JsonObject {
         val s = app.settings.settings.value
@@ -294,6 +394,9 @@ class DigitBridge(
             putJsonArray("integrations") { s.integrations.forEach { add(JsonPrimitive(it)) } }
             put("maxSteps", s.maxSteps)
             put("confirmSensitive", s.confirmSensitive)
+            put("fallbackProviderId", s.fallbackProvider?.id)
+            put("stallSeconds", s.stallSeconds)
+            put("contextBudgetTokens", s.contextBudgetTokens)
             put("extraInstructions", s.extraInstructions)
             put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")
             put("systemDark", activity.isSystemDark())
@@ -311,6 +414,9 @@ class DigitBridge(
                 put("notifications", notificationsAllowed())
             }
             put("version", BuildConfig.VERSION_NAME)
+            put("voiceAvailable", activity.voiceAvailable())
+            put("schedule", scheduleJson())
+            put("exactAlarms", Scheduler.canScheduleExact(activity))
             putJsonArray("memory") {
                 app.memory.facts.value.forEach { f -> addJsonObject { put("id", f.id); put("text", f.text) } }
             }

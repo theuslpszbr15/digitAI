@@ -5,13 +5,14 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'account' | 'perms';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
 
 const tabs: { key: Tab; label: string }[] = [
   { key: 'models', label: 'Modelos' },
   { key: 'tools', label: 'Ferramentas' },
   { key: 'integrations', label: 'APIs' },
   { key: 'agent', label: 'Agente' },
+  { key: 'schedule', label: 'Agenda' },
   { key: 'account', label: 'Conta' },
   { key: 'perms', label: 'Aparelho' },
 ];
@@ -48,6 +49,7 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
               {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}
               {tab === 'agent' && <Agent settings={settings} />}
+              {tab === 'schedule' && <Schedule settings={settings} />}
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
             </motion.div>
@@ -328,6 +330,98 @@ function Integrations({ settings }: { settings: Settings }) {
   );
 }
 
+/* ---------- Agenda ---------- */
+
+const repeats = [
+  { key: 'once', label: 'Uma vez' },
+  { key: 'daily', label: 'Todo dia' },
+  { key: 'weekdays', label: 'Seg a sex' },
+  { key: 'interval', label: 'Intervalo' },
+];
+
+function Schedule({ settings }: { settings: Settings }) {
+  const blank = { id: '', title: '', prompt: '', repeat: 'daily', time: '08:00', date: '', intervalMinutes: 60 };
+  const [draft, setDraft] = useState(blank);
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<typeof blank>) => setDraft((d) => ({ ...d, ...patch }));
+
+  const save = () => {
+    try {
+      call('saveSchedule', draft);
+      setDraft(blank);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const edit = (t: Settings['schedule'][number]) => {
+    setDraft({ id: t.id, title: t.title, prompt: t.prompt, repeat: t.repeat, time: t.time, date: t.date ?? '', intervalMinutes: t.intervalMinutes || 60 });
+    setError(null);
+  };
+  const when = (t: Settings['schedule'][number]) =>
+    t.next ? new Date(t.next).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'não vai mais rodar';
+
+  return (
+    <div className="stack">
+      <p className="muted">
+        O Digit executa o pedido sozinho no horário, mesmo com o app fechado, e avisa por notificação quando terminar. Ninguém está olhando:
+        ações que pedem aprovação são negadas. A tela precisa estar desbloqueada para tarefas que mexem em apps.
+      </p>
+      {!settings.exactAlarms && (
+        <div className="note note-error">
+          <Icon.alert width={16} height={16} />
+          <span>Sem a permissão de alarmes exatos o Android pode atrasar tarefas em alguns minutos.</span>
+          <button className="btn sm" onClick={() => call('openExactAlarmSettings')}>Permitir</button>
+        </div>
+      )}
+
+      <Group title="Tarefas">
+        {settings.schedule.length === 0 && <p className="muted small pad">Nenhuma tarefa. Crie uma abaixo, ou peça no chat: “todo dia às 7h, resuma meus compromissos”.</p>}
+        {settings.schedule.map((t) => (
+          <div key={t.id} className="row">
+            <div className="row-main" onClick={() => edit(t)}>
+              <span>{t.title}</span>
+              <small>{t.summary}{t.enabled ? ` · próxima: ${when(t)}` : ' · desligada'}</small>
+            </div>
+            <button className="icon-btn" aria-label="Rodar agora" onClick={() => { try { call('runScheduleNow', { id: t.id }); } catch (e) { setError((e as Error).message); } }}><Icon.up width={18} height={18} style={{ transform: 'rotate(90deg)' }} /></button>
+            <button className="icon-btn" aria-label={t.enabled ? 'Desligar' : 'Ligar'} onClick={() => call('toggleSchedule', { id: t.id, enabled: !t.enabled })}>
+              <span className={`ring ${t.enabled ? 'done' : ''}`} />
+            </button>
+            <button className="icon-btn" aria-label="Apagar" onClick={() => call('deleteSchedule', { id: t.id })}><Icon.trash width={18} height={18} /></button>
+          </div>
+        ))}
+      </Group>
+
+      <Group title={draft.id ? 'Editar tarefa' : 'Nova tarefa'}>
+        <div className="pad">
+          <Field label="Nome"><input value={draft.title} placeholder="Resumo da manhã" onChange={(e) => set({ title: e.target.value })} /></Field>
+          <Field label="O que o Digit deve fazer" group>
+            <textarea rows={3} value={draft.prompt} placeholder="Veja a previsão do tempo de hoje e me avise se for chover" onChange={(e) => set({ prompt: e.target.value })} />
+          </Field>
+          <div className="seg">
+            {repeats.map((r) => <button key={r.key} className={draft.repeat === r.key ? 'on' : ''} onClick={() => set({ repeat: r.key })}>{r.label}</button>)}
+          </div>
+          {draft.repeat === 'interval' ? (
+            <Field label="A cada" hint={`${draft.intervalMinutes} minutos (mínimo 15)`}>
+              <input type="range" min={15} max={720} step={15} value={draft.intervalMinutes} onChange={(e) => set({ intervalMinutes: Number(e.target.value) })} />
+            </Field>
+          ) : (
+            <>
+              {draft.repeat === 'once' && <Field label="Data" hint="Em branco: hoje ou amanhã, o que vier primeiro"><input type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} /></Field>}
+              <Field label="Horário"><input type="time" value={draft.time} onChange={(e) => set({ time: e.target.value })} /></Field>
+            </>
+          )}
+          {error && <p className="test bad small">{error}</p>}
+          <div className="row-actions">
+            {draft.id && <button className="btn" onClick={() => { setDraft(blank); setError(null); }}>Cancelar</button>}
+            <button className="btn primary" disabled={!draft.prompt.trim()} onClick={save}>{draft.id ? 'Salvar' : 'Agendar'}</button>
+          </div>
+        </div>
+      </Group>
+    </div>
+  );
+}
+
 /* ---------- Agente ---------- */
 
 function Agent({ settings }: { settings: Settings }) {
@@ -353,6 +447,24 @@ function Agent({ settings }: { settings: Settings }) {
           />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
+          </Field>
+        </div>
+      </Group>
+      <Group title="Modelos e limites">
+        <div className="pad">
+          <Field label="Modelo reserva" hint="Entra no lugar do principal se ele travar, estiver sobrecarregado ou sair do ar">
+            <select value={settings.fallbackProviderId ?? ''} onChange={(e) => call('updateAgent', { fallbackProviderId: e.target.value })}>
+              <option value="">Nenhum</option>
+              {settings.providers.filter((p) => p.id !== settings.activeProviderId).map((p) => (
+                <option key={p.id} value={p.id}>{p.name} · {p.model}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Esperar o modelo" hint={`Desiste depois de ${settings.stallSeconds} s sem nenhum dado`}>
+            <input type="range" min={15} max={180} step={15} value={settings.stallSeconds} onChange={(e) => call('updateAgent', { stallSeconds: Number(e.target.value) })} />
+          </Field>
+          <Field label="Memória da conversa" hint={`Resume o começo da conversa acima de ~${Math.round(settings.contextBudgetTokens / 1000)} mil tokens`}>
+            <input type="range" min={8000} max={200000} step={4000} value={settings.contextBudgetTokens} onChange={(e) => call('updateAgent', { contextBudgetTokens: Number(e.target.value) })} />
           </Field>
         </div>
       </Group>

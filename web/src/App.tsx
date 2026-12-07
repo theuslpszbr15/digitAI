@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { call, onNative, setBackHandler, type AgentState, type Insets, type Item, type Settings } from './bridge';
+import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type Settings } from './bridge';
 import { Drawer } from './components/Drawer';
 import { Icon } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
@@ -25,6 +25,8 @@ export default function App() {
   const [sheet, setSheet] = useState<{ tab?: Tab } | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -39,6 +41,37 @@ export default function App() {
       }),
     [],
   );
+
+  const growInput = () => {
+    const el = inputRef.current;
+    if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; }
+  };
+
+  // Images, voice and share/tile hand-offs arrive as one-off events: they fill the composer and never send by themselves.
+  useEffect(() => {
+    const takePrefill = () => {
+      const pre = call<{ text?: string; focus?: boolean } | null>('takePrefill');
+      if (!pre) return;
+      if (pre.text) setText((t) => (t ? `${t}\n${pre.text}` : pre.text!));
+      if (pre.focus) setTimeout(() => { inputRef.current?.focus(); growInput(); }, 120);
+    };
+    const off = onOneOff((type, p) => {
+      if (type === 'attachment') setAttachments((a) => (a.some((x) => x.id === p.id) ? a : [...a, p]));
+      else if (type === 'attachmentError') setNotice(p.message);
+      else if (type === 'voice') {
+        if (p.error) setNotice(p.error);
+        else if (p.text) { setText((t) => (t ? `${t} ${p.text}` : p.text)); setTimeout(growInput, 0); inputRef.current?.focus(); }
+      } else if (type === 'prefillReady') takePrefill();
+    });
+    takePrefill();
+    return off;
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   useEffect(() => { applyTheme(settings.theme, settings.systemDark ?? true); }, [settings.theme, settings.systemDark]);
 
@@ -75,17 +108,29 @@ export default function App() {
 
   const send = (value = text) => {
     const v = value.trim();
-    if (!v) return;
+    if (!v && attachments.length === 0) return;
     if (state.question) {
+      if (!v) return;
       call('answerQuestion', { id: state.question.id, answer: v });
     } else {
       if (state.running) return;
       if (needsProvider) { setSheet({ tab: 'models' }); return; }
-      call('send', { text: v });
+      if (attachments.length > 0 && !provider?.vision) {
+        setNotice('Este modelo não aceita imagens. Em Modelos › Editar, ligue "Visão" se ele for compatível.');
+        return;
+      }
+      call('send', { text: v, attachments: attachments.map((a) => a.id) });
+      setAttachments([]);
     }
     setText('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
   };
+
+  const removeAttachment = (id: string) => {
+    call('removeAttachment', { id });
+    setAttachments((a) => a.filter((x) => x.id !== id));
+  };
+  const canSend = text.trim().length > 0 || (attachments.length > 0 && !state.question);
 
   return (
     <div className="app">
@@ -168,25 +213,39 @@ export default function App() {
           </div>
         )}
         {state.todos.length > 0 && !empty && <Steps todos={state.todos} />}
+        {notice && <p className="note note-error" role="status"><Icon.alert width={16} height={16} /><span>{notice}</span></p>}
+        {attachments.length > 0 && (
+          <div className="attach-strip">
+            {attachments.map((a) => (
+              <div key={a.id} className="thumb">
+                <img src={a.thumb} alt="Imagem anexada" />
+                <button onClick={() => removeAttachment(a.id)} aria-label="Remover imagem"><Icon.close width={12} height={12} /></button>
+              </div>
+            ))}
+            {!provider?.vision && <span className="thumb-note">Modelo sem visão</span>}
+          </div>
+        )}
         <div className="composer">
+          {!state.question && attachments.length < 4 && (
+            <button className="ghost" onClick={() => call('pickImage')} aria-label="Anexar imagem"><Icon.attach width={20} height={20} /></button>
+          )}
           <textarea
             ref={inputRef}
             rows={1}
             value={text}
             placeholder={state.question ? 'Responder ao Digit' : 'Peça ao Digit'}
-            onChange={(e) => {
-              setText(e.target.value);
-              e.target.style.height = 'auto';
-              e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px';
-            }}
+            onChange={(e) => { setText(e.target.value); growInput(); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
             }}
           />
+          {settings.voiceAvailable && !text.trim() && !state.running && (
+            <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
+          )}
           {state.running && !(state.question && text.trim()) ? (
             <button className="send" onClick={() => call('stop')} aria-label="Parar"><Icon.stop width={16} height={16} /></button>
           ) : (
-            <button className="send" disabled={!text.trim()} onClick={() => send()} aria-label="Enviar"><Icon.up width={18} height={18} /></button>
+            <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><Icon.up width={18} height={18} /></button>
           )}
         </div>
         <p className="foot">O Digit pode errar. Ações sensíveis pedem a sua aprovação.</p>

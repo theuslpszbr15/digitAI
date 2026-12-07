@@ -31,6 +31,7 @@ data class SyncedSettings(
     val theme: String = "escuro",
     val mcpServers: List<McpServer> = emptyList(),
     val disabledToolGroups: List<String> = emptyList(),
+    val fallbackProviderId: String? = null,
 )
 
 @Serializable
@@ -44,20 +45,26 @@ data class AppSettings(
     val theme: String = "escuro",
     val mcpServers: List<McpServer> = emptyList(),
     val disabledToolGroups: List<String> = emptyList(),
+    val fallbackProviderId: String? = null,
+    /** Seconds without any data from the model before the request is abandoned (and the fallback model tried). */
+    val stallSeconds: Int = 60,
+    /** Approximate prompt size (tokens) above which old tool output is trimmed and the history summarized. */
+    val contextBudgetTokens: Int = 48_000,
     val cloudUrl: String = "",
     val cloudEmail: String? = null,
     val lastSyncAt: Long = 0,
     val settingsUpdatedAt: Long = 0,
 ) {
     val activeProvider: ProviderConfig? get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()
+    val fallbackProvider: ProviderConfig? get() = providers.firstOrNull { it.id == fallbackProviderId && it.id != activeProvider?.id }
 
     /** The part shared across devices. API keys and integration tokens are never included. */
-    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups)
+    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups, fallbackProviderId)
 
     fun withSynced(s: SyncedSettings) = copy(
         providers = s.providers, activeProviderId = s.activeProviderId, maxSteps = s.maxSteps,
         confirmSensitive = s.confirmSensitive, extraInstructions = s.extraInstructions, theme = s.theme,
-        mcpServers = s.mcpServers, disabledToolGroups = s.disabledToolGroups,
+        mcpServers = s.mcpServers, disabledToolGroups = s.disabledToolGroups, fallbackProviderId = s.fallbackProviderId,
     )
 }
 

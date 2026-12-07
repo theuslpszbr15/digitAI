@@ -11,6 +11,7 @@ object SystemPrompt {
         memory: List<MemoryFact> = emptyList(),
         todos: List<Todo> = emptyList(),
         navigation: String = "",
+        unattended: Boolean = false,
     ): String = buildString {
         appendLine(
             """
@@ -49,6 +50,15 @@ object SystemPrompt {
             Ao terminar, responda em 1-3 frases o que foi feito (sem chamar ferramentas).
             """.trimIndent(),
         )
+        if (unattended) {
+            appendLine()
+            appendLine(
+                "TAREFA AGENDADA: ninguém está olhando o celular. Ações que pedem aprovação serão negadas e ask_user não é respondido. " +
+                    "Faça só o que o pedido descreve, sem escolhas arriscadas, e termine com um resumo do que aconteceu (ele vira notificação). " +
+                    "O celular pode estar bloqueado: se read_screen mostrar a tela de bloqueio, não tente desbloquear; use só ferramentas que não dependem da tela " +
+                    "(web_search, fetch_url, http_request, notify) ou encerre explicando.",
+            )
+        }
         if (memory.isNotEmpty()) {
             appendLine()
             appendLine("MEMÓRIA (fatos salvos; apague com memory_delete se ficarem errados)")

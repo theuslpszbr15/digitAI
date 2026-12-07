@@ -97,6 +97,8 @@ private suspend fun OkHttpClient.streamSseOnce(
                 onBody(source.readUtf8())
                 return@use
             }
+            val activity = coroutineContext[StreamActivity]
+            activity?.touch?.invoke()
             while (true) {
                 ensureActive()
                 val line = try {
@@ -105,6 +107,7 @@ private suspend fun OkHttpClient.streamSseOnce(
                     if (call.isCanceled()) throw kotlinx.coroutines.CancellationException("cancelado")
                     throw LlmException("Conexão interrompida: ${e.message}")
                 } ?: break
+                activity?.touch?.invoke()
                 if (line.startsWith("data:")) onData(line.removePrefix("data:").trim())
             }
         }

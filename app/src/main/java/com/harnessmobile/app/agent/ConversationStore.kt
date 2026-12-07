@@ -12,7 +12,7 @@ sealed interface UiItem {
     val id: Long
 
     @Serializable @SerialName("user")
-    data class User(override val id: Long, val text: String) : UiItem
+    data class User(override val id: Long, val text: String, val thumbs: List<String> = emptyList()) : UiItem
 
     @Serializable @SerialName("assistant")
     data class Assistant(override val id: Long, val text: String) : UiItem

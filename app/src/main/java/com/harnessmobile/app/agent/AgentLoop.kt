@@ -15,6 +15,7 @@ sealed interface AgentEvent {
     data class ToolStarted(val call: ToolCall) : AgentEvent
     data class ToolFinished(val call: ToolCall, val output: String, val hasImage: Boolean, val isError: Boolean) : AgentEvent
     data class Finished(val reason: String? = null) : AgentEvent
+    data class Compacted(val what: String) : AgentEvent
 }
 
 /**
@@ -30,6 +31,7 @@ class AgentLoop(
     private val keepImages: Int = 1,
     private val approver: suspend (ToolCall) -> Boolean = { true },
     private val requireApproval: Boolean = true,
+    private val contextBudgetTokens: Int = 0,
     private val onEvent: (AgentEvent) -> Unit = {},
 ) {
 
@@ -41,6 +43,7 @@ class AgentLoop(
             val trimmed = pruneImages(history, keepImages)
             history.clear()
             history.addAll(trimmed)
+            Compaction.compact(client, systemPrompt, history, contextBudgetTokens)?.let { onEvent(AgentEvent.Compacted(it)) }
 
             val reply = client.completeStreaming(systemPrompt, history, specs) { onEvent(AgentEvent.AssistantDelta(it)) }
             history += ChatMessage.Assistant(reply.text, reply.toolCalls)
