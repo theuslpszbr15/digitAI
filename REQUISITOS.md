@@ -64,6 +64,9 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF33 | Suportar Cloudflare Workers AI | ✅ |
 | RF34 | Testar a conexão ao salvar um provedor | ✅ |
 | RF35 | Enviar capturas de tela só para modelos com visão | ✅ |
+| RF36 | Buscar a lista de modelos que a chave pode usar, direto do provedor, com filtro | ✅ |
+| RF37 | Repetir sozinho em erros temporários do provedor (429, 500, 502, 503, 504) | ✅ |
+| RF38 | Limpar a chave colada (espaços, quebras de linha, aspas, `Bearer`, caracteres invisíveis) e mostrar uma prévia da chave salva | ✅ |
 
 ### Conta e sincronização (Cloudflare)
 | ID | Requisito | Status |
