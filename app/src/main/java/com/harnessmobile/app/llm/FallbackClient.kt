@@ -27,6 +27,8 @@ class FallbackClient(
     private val stallMs: Long = 60_000,
     private val watchIntervalMs: Long = 1_000,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Time allowed before the first byte arrives: queues and "thinking" models are slow to start, then stream steadily. */
+    private val firstByteMs: Long = stallMs * 3,
     private val onSwitch: (String) -> Unit = {},
 ) : LlmClient {
 
@@ -56,14 +58,16 @@ class FallbackClient(
 
     private suspend fun <T> guarded(block: suspend (touch: () -> Unit) -> T): T = coroutineScope {
         val last = AtomicLong(clock())
-        val stalled = AtomicBoolean(false)
-        val touch = { last.set(clock()) }
+        val started = AtomicBoolean(false)
+        val stalled = AtomicLong(0)
+        val touch = { last.set(clock()); started.set(true) }
         val work = async { withContext(StreamActivity(touch)) { block(touch) } }
         val dog = launch {
             while (true) {
                 delay(watchIntervalMs)
-                if (clock() - last.get() > stallMs) {
-                    stalled.set(true)
+                val limit = if (started.get()) stallMs else firstByteMs
+                if (clock() - last.get() > limit) {
+                    stalled.set(limit)
                     work.cancel()
                     return@launch
                 }
@@ -72,7 +76,13 @@ class FallbackClient(
         try {
             work.await()
         } catch (e: CancellationException) {
-            if (stalled.get()) throw LlmException("O modelo ficou ${stallMs / 1000} s sem responder", 504)
+            if (stalled.get() > 0) {
+                throw LlmException(
+                    "O modelo ficou ${stalled.get() / 1000} s sem responder. Modelos de raciocínio e planos gratuitos podem demorar: " +
+                        "aumente \"Esperar o modelo\" em Configurações › Agente.",
+                    504,
+                )
+            }
             throw e
         } finally {
             dog.cancel()

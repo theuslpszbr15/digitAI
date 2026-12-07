@@ -64,6 +64,15 @@ class FallbackClientTest {
     }
 
     @Test
+    fun `a slow start is tolerated longer than silence in the middle of an answer`() {
+        // stallMs = 300 -> up to 900 ms before the first byte.
+        val slowStart = Fake("p") { onText -> delay(600); onText("x"); ok }
+        assertEquals("pronto", run(slowStart, null).text)
+        val goesQuiet = Fake("p") { onText -> onText("x"); delay(10_000); ok }
+        try { run(goesQuiet, null); fail() } catch (e: LlmException) { assertTrue(e.message!!.contains("sem responder")) }
+    }
+
+    @Test
     fun `slow but steady output is not a stall`() {
         val slow = Fake("p") { onText -> repeat(8) { delay(100); onText("x") }; ok }
         assertEquals("pronto", run(slow, null).text)

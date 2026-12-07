@@ -42,6 +42,7 @@ export interface Provider {
   replayReasoning?: boolean;
   effortMap?: Record<string, string>;
   retries?: number;
+  favorites?: string[];
 }
 
 export interface CatalogModel { id: string; name: string; contextWindow: number; maxTokens: number; vision: boolean; reasoning: boolean; levels: string[] }
@@ -210,6 +211,10 @@ function mock(method: string, a: any): unknown {
       return id;
     }
     case 'setActiveProvider': mockSettings.activeProviderId = a.id; emit('settings', mockSettings); return null;
+    case 'selectModel':
+      mockSettings.activeProviderId = a.id;
+      mockSettings.providers = mockSettings.providers.map((p) => (p.id === a.id ? { ...p, model: a.model, favorites: [...new Set([...(p.favorites ?? []), a.model])] } : p));
+      emit('settings', mockSettings); return null;
     case 'deleteProvider': mockSettings.providers = mockSettings.providers.filter((p) => p.id !== a.id); emit('settings', mockSettings); return null;
     case 'saveIntegration': mockSettings.integrations = [...new Set([...mockSettings.integrations, a.name])]; emit('settings', mockSettings); return null;
     case 'deleteIntegration': mockSettings.integrations = mockSettings.integrations.filter((n) => n !== a.name); emit('settings', mockSettings); return null;

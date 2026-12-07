@@ -35,6 +35,8 @@ data class ProviderConfig(
     val effortMap: Map<String, String> = emptyMap(),
     /** Automatic retries on 429/5xx, 0 to 5. */
     val retries: Int = 3,
+    /** Models the user ticked for quick access in the chat; [model] is the one in use and always counts as one. */
+    val favorites: List<String> = emptyList(),
 )
 
 fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {

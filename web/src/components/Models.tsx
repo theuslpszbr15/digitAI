@@ -52,7 +52,7 @@ function toDraft(p: Partial<Provider>, extra: Partial<Draft> = {}): Draft {
   return {
     id: '', name: '', kind: 'OPENAI_COMPATIBLE', baseUrl: '', model: '', vision: false,
     preset: '', headers: {}, contextWindow: 0, maxTokens: 0, reasoning: '', thinkingFormat: '', maxTokensField: '',
-    systemRole: 'system', replayReasoning: false, effortMap: {}, retries: 3,
+    systemRole: 'system', replayReasoning: false, effortMap: {}, retries: 3, favorites: [],
     ...p,
     apiKey: '', headersText: mapToLines(p.headers, ': '), effortText: mapToLines(p.effortMap, '='),
     ...extra,
@@ -72,9 +72,10 @@ function fromCatalog(c: CatalogProvider): Draft {
 }
 
 /** Model field with the catalog's models for this provider, and a live list fetched from the provider itself. */
-function ModelPicker({ draft, models, onPick, autoFetch }: { draft: Draft; models: CatalogModel[]; onPick: (id: string, m?: CatalogModel) => void; autoFetch: boolean }) {
+function ModelPicker({ draft, models, onPick, onFav, autoFetch }: { draft: Draft; models: CatalogModel[]; onPick: (id: string, m?: CatalogModel) => void; onFav: (id: string) => void; autoFetch: boolean }) {
   const [state, setState] = useState<{ models: string[]; message?: string } | 'loading' | null>(null);
   const [filter, setFilter] = useState('');
+  const favs = draft.favorites ?? [];
 
   useEffect(
     () => onNative((type, p) => { if (type === 'models') setState({ models: p.models ?? [], message: p.ok ? p.message : p.message ?? 'Falhou' }); }),
@@ -86,42 +87,55 @@ function ModelPicker({ draft, models, onPick, autoFetch }: { draft: Draft; model
     call('listModels', { id: draft.id, kind: draft.kind, baseUrl: draft.baseUrl, apiKey: draft.apiKey, headers: linesToMap(draft.headersText, ':') });
   };
   useEffect(() => { if (autoFetch) fetchModels(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Pasting a key lists the models it can use, without a second tap.
+  useEffect(() => {
+    if (draft.apiKey.trim().length < 8 || !draft.baseUrl) return;
+    const t = setTimeout(fetchModels, 700);
+    return () => clearTimeout(t);
+  }, [draft.apiKey, draft.baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const live = state && state !== 'loading' ? state.models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase())) : [];
 
   return (
     <div className="field">
-      <span className="field-label">Modelo</span>
+      <span className="field-label">Modelos</span>
       <div className="model-row">
-        <input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value, models.find((m) => m.id === e.target.value))} />
+        <input className="mono" value={draft.model} aria-label="Modelo em uso" autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value, models.find((m) => m.id === e.target.value))} />
         <button className="btn sm" disabled={!draft.baseUrl || state === 'loading'} onClick={fetchModels}>{state === 'loading' ? 'Buscando…' : 'Buscar modelos'}</button>
       </div>
+      <span className="field-hint">O de cima é o modelo em uso. Marque os que quer ter à mão no chat ({favs.length} marcado{favs.length === 1 ? '' : 's'})</span>
       {models.length > 0 && (
         <>
           <span className="field-hint">Do catálogo ({models.length})</span>
           <div className="model-cards">
             {models.map((m) => (
-              <button key={m.id} className={`model-card ${m.id === draft.model ? 'on' : ''}`} onClick={() => onPick(m.id, m)}>
-                <span className="mono">{m.id}</span>
-                <small>{[m.contextWindow ? `${fmtTokens(m.contextWindow)} de contexto` : '', m.vision ? 'visão' : '', m.reasoning ? 'raciocínio' : ''].filter(Boolean).join(' · ')}</small>
-              </button>
+              <div key={m.id} className={`model-card ${m.id === draft.model ? 'on' : ''}`}>
+                <button className="model-card-main" onClick={() => onPick(m.id, m)}>
+                  <span className="mono">{m.id}</span>
+                  <small>{[m.contextWindow ? `${fmtTokens(m.contextWindow)} de contexto` : '', m.vision ? 'visão' : '', m.reasoning ? 'raciocínio' : ''].filter(Boolean).join(' · ')}</small>
+                </button>
+                <button className={`star ${favs.includes(m.id) ? 'on' : ''}`} onClick={() => onFav(m.id)} aria-pressed={favs.includes(m.id)} aria-label={`Acesso rápido: ${m.id}`}>
+                  <Icon.check width={16} height={16} />
+                </button>
+              </div>
             ))}
           </div>
         </>
       )}
+      {state === 'loading' && <span className="field-hint">Buscando os modelos da sua chave…</span>}
       {state && state !== 'loading' && (
         <>
           {state.message && <span className={`field-hint ${state.models.length ? '' : 'test bad'}`}>{state.message}</span>}
-          {state.models.length > 0 && <span className="field-hint">Disponíveis para a sua chave ({state.models.length})</span>}
+          {state.models.length > 0 && <span className="field-hint">Disponíveis para a sua chave ({state.models.length}). Toque para marcar</span>}
           {state.models.length > 8 && <input className="mono" value={filter} placeholder="Filtrar modelos" autoCapitalize="off" onChange={(e) => setFilter(e.target.value)} />}
           {state.models.length > 0 && (
             <div className="model-list">
-              {live.map((m) => <button key={m} className={`chip ${m === draft.model ? 'on' : ''}`} onClick={() => onPick(m, models.find((x) => x.id === m))}>{m}</button>)}
+              {live.map((m) => <button key={m} className={`chip ${favs.includes(m) || m === draft.model ? 'on' : ''}`} onClick={() => onFav(m)}>{m}</button>)}
             </div>
           )}
         </>
       )}
-      {!state && models.length === 0 && <span className="field-hint">Use Buscar modelos para ver os que a sua chave pode usar</span>}
+      {!state && models.length === 0 && <span className="field-hint">Cole a chave e a lista dos modelos que ela pode usar aparece aqui</span>}
     </div>
   );
 }
@@ -142,6 +156,7 @@ export function Models({ settings }: { settings: Settings }) {
   const [importing, setImporting] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [addTab, setAddTab] = useState<'list' | 'custom'>('list');
 
   useEffect(() => { try { setCatalog(call<CatalogProvider[]>('catalog') ?? []); } catch { /* the editor still works without suggestions */ } }, []);
   useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [p.id]: p }))), []);
@@ -157,7 +172,10 @@ export function Models({ settings }: { settings: Settings }) {
   const save = () => {
     if (!draft) return;
     const { apiKey, keyHint: _k, note: _n, autoFetch: _a, headersText, effortText, ...rest } = draft;
-    const provider: Provider = { ...rest, headers: linesToMap(headersText, ':'), effortMap: linesToMap(effortText, '=') };
+    const provider: Provider = {
+      ...rest, headers: linesToMap(headersText, ':'), effortMap: linesToMap(effortText, '='),
+      favorites: [...new Set([...(rest.favorites ?? []), rest.model].filter(Boolean))],
+    };
     const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
     setDraft(null);
     setTests((t) => ({ ...t, [id]: 'pending' }));
@@ -191,7 +209,15 @@ export function Models({ settings }: { settings: Settings }) {
     const levels = current?.reasoning ? current.levels : allLevels;
     const pick = (id: string, m?: CatalogModel) => {
       const keep = m && draft.reasoning && !m.levels.includes(draft.reasoning) ? '' : draft.reasoning;
-      set(m ? { model: id, vision: m.vision, contextWindow: m.contextWindow, reasoning: keep } : { model: id });
+      set(m ? { model: id, vision: m.vision, contextWindow: m.contextWindow, reasoning: keep, favorites: [...new Set([...(draft.favorites ?? []), id])] } : { model: id });
+    };
+    // Ticking is the quick-access list; the first model ticked also becomes the one in use when none was chosen yet.
+    const toggleFav = (id: string) => {
+      const favs = draft.favorites ?? [];
+      const next = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
+      const inUse = draft.model || (next.includes(id) ? id : '');
+      const m = models.find((x) => x.id === id);
+      set({ favorites: next, model: inUse, ...(!draft.model && m ? { vision: m.vision, contextWindow: m.contextWindow } : {}) });
     };
     return (
       <div className="form">
@@ -209,7 +235,7 @@ export function Models({ settings }: { settings: Settings }) {
           <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
         </Field>
         {draft.note && <p className="muted small">{draft.note}</p>}
-        <ModelPicker draft={draft} models={models} onPick={pick} autoFetch={!!draft.autoFetch} />
+        <ModelPicker draft={draft} models={models} onPick={pick} onFav={toggleFav} autoFetch={!!draft.autoFetch} />
         <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela e anexos" value={draft.vision} onChange={(v) => set({ vision: v })} />
         <Field label="Raciocínio" hint={draft.kind === 'ANTHROPIC' ? 'Não usado no protocolo Anthropic' : 'Quanto o modelo pensa antes de responder. Padrão: o do provedor'}>
           <Select value={draft.reasoning ?? ''} onChange={(v) => set({ reasoning: v })} options={[{ key: '', label: 'Padrão do provedor' }, ...levels.map((l) => ({ key: l, label: levelLabel[l] ?? l }))]} />
@@ -265,10 +291,11 @@ export function Models({ settings }: { settings: Settings }) {
             const test = tests[p.id];
             return (
               <div key={p.id} className="row" onClick={() => call('setActiveProvider', { id: p.id })}>
-                <span className={`ring ${active ? 'done' : ''}`} aria-label={active ? 'Em uso' : 'Usar este'} />
+                <span className={`status ${!p.hasKey ? 'off' : test && test !== 'pending' && !test.ok ? 'bad' : 'ok'}`} aria-label={!p.hasKey ? 'Sem chave' : 'Com chave'} />
                 <div className="row-main">
-                  <span>{p.name}</span>
+                  <span>{p.name}{active && <small className="inuse">em uso</small>}</span>
                   <small className="mono">{p.model}{p.contextWindow ? ` · ${fmtTokens(p.contextWindow)}` : ''}{p.reasoning ? ` · raciocínio ${levelLabel[p.reasoning] ?? p.reasoning}` : ''}{p.hasKey ? '' : ' · sem chave'}</small>
+                  {(p.favorites?.length ?? 0) > 1 && <small>{p.favorites!.length} modelos no acesso rápido</small>}
                   {p.keyPreview && <small className="mono">chave {p.keyPreview}</small>}
                   {test && <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>{test === 'pending' ? 'Testando conexão…' : test.message}</small>}
                   {test && test !== 'pending' && !test.ok && (
@@ -282,11 +309,21 @@ export function Models({ settings }: { settings: Settings }) {
           })}
         </Group>
       )}
-      <Group title={`Adicionar${catalog.length ? ` (${catalog.length})` : ''}`}>
+      <Group title="Adicionar provedor">
         <div className="pad">
-          <input className="search" value={query} placeholder="Buscar provedor" autoCapitalize="off" onChange={(e) => setQuery(e.target.value)} />
+          <div className="seg">
+            <button className={addTab === 'list' ? 'on' : ''} onClick={() => setAddTab('list')}>Da lista{catalog.length ? ` (${catalog.length})` : ''}</button>
+            <button className={addTab === 'custom' ? 'on' : ''} onClick={() => setAddTab('custom')}>Personalizado</button>
+          </div>
+          {addTab === 'list' && <input className="search" value={query} placeholder="Buscar provedor" autoCapitalize="off" onChange={(e) => setQuery(e.target.value)} />}
+          {addTab === 'custom' && (
+            <>
+              <p className="muted small">Qualquer servidor compatível com OpenAI (OpenRouter, NVIDIA, LM Studio, um gateway seu) ou com a API da Anthropic. Informe a URL base, a chave e os modelos.</p>
+              <button className="btn primary" onClick={() => setDraft(toDraft({}))}>Novo provedor personalizado</button>
+            </>
+          )}
         </div>
-        {visible.map((c) => (
+        {addTab === 'list' && visible.map((c) => (
           <button key={c.id} className="row" onClick={() => setDraft(fromCatalog(c))}>
             <div className="row-main">
               <span>{c.name}</span>
@@ -295,7 +332,7 @@ export function Models({ settings }: { settings: Settings }) {
             <Icon.plus className="row-end" width={18} height={18} />
           </button>
         ))}
-        {visible.length === 0 && <p className="muted small pad">Nenhum provedor com esse nome. Use Personalizado.</p>}
+        {addTab === 'list' && visible.length === 0 && <p className="muted small pad">Nenhum provedor com esse nome. Use Personalizado.</p>}
       </Group>
       <Group title="Importar">
         <div className="pad">

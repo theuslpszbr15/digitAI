@@ -337,8 +337,8 @@ function Agent({ settings }: { settings: Settings }) {
               ))}
             </select>
           </Field>
-          <Field label="Esperar o modelo" hint={`Desiste depois de ${settings.stallSeconds} s sem nenhum dado`}>
-            <input type="range" min={15} max={180} step={15} value={settings.stallSeconds} onChange={(e) => call('updateAgent', { stallSeconds: Number(e.target.value) })} />
+          <Field label="Esperar o modelo" hint={`Desiste depois de ${settings.stallSeconds} s sem dados no meio da resposta, e ${settings.stallSeconds * 3} s até a primeira palavra (modelos de raciocínio e planos gratuitos demoram)`}>
+            <input type="range" min={15} max={300} step={15} value={settings.stallSeconds} onChange={(e) => call('updateAgent', { stallSeconds: Number(e.target.value) })} />
           </Field>
           <Field label="Memória da conversa" hint={`Resume o começo da conversa acima de ~${Math.round(settings.contextBudgetTokens / 1000)} mil tokens`}>
             <input type="range" min={8000} max={200000} step={4000} value={settings.contextBudgetTokens} onChange={(e) => call('updateAgent', { contextBudgetTokens: Number(e.target.value) })} />

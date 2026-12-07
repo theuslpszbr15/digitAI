@@ -71,6 +71,9 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF38c | Ajuste fino por provedor: protocolo, URL, cabeçalhos, nível e formato do raciocínio, nomes dos níveis, devolver `reasoning_content`, contexto, limite de resposta, papel do sistema, tentativas | ✅ |
 | RF38d | Copiar a configuração de um provedor como JSON (sem chave) e importar em outro aparelho | ✅ |
 | RF38e | A janela de contexto do modelo limita o orçamento de compactação da conversa | ✅ |
+| RF38f | Cada provedor guarda os modelos marcados; uma faixa no chat troca entre eles com um toque | ✅ |
+| RF38g | Colar a chave lista os modelos dela automaticamente | ✅ |
+| RF38h | A espera pelo primeiro byte é 3× a espera no meio da resposta (modelos de raciocínio e planos gratuitos) | ✅ |
 
 ### Conta e sincronização (Cloudflare)
 | ID | Requisito | Status |

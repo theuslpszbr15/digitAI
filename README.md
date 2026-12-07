@@ -10,14 +10,14 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
    └──────────── resultado volta pro modelo ←───┘   (repete até concluir)
 ```
 
-- **Modelos:** DeepSeek, OpenAI, Claude, Groq, GitHub Models, OpenRouter, Gemini, Cloudflare Workers AI, Ollama ou qualquer API compatível com OpenAI. O botão **Buscar modelos** lista o que a sua chave pode usar, direto do provedor.
+- **Modelos:** DeepSeek, OpenAI, Claude, Groq, GitHub Models, OpenRouter, NVIDIA NIM, Gemini, Cloudflare Workers AI, Ollama ou qualquer API compatível com OpenAI. Ao colar a chave, o Digit lista sozinho o que ela pode usar; marque os modelos que quer à mão e troque entre eles com um toque, na faixa acima do campo de mensagem.
 - **Conversas:** histórico salvo no aparelho, gaveta lateral com busca, renomear e apagar.
 - **Conta Cloudflare (opcional):** sincroniza conversas e configurações entre aparelhos por um Worker seu ([cloud/](cloud/README.md)).
 - **Segurança:** aprovação antes de ações sensíveis; chaves criptografadas no Keystore e nunca sincronizadas.
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.6.2.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.7.0.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
@@ -145,6 +145,7 @@ Em **Configurações › Aparelho › Atualização**, toque em *Verificar*. Se 
 | `HTTP 401 Invalid API Key` | O provedor recusou a chave. Confira se ela é daquele provedor e se foi copiada inteira (veja a prévia no card). Cole de novo. |
 | `HTTP 404 … model is no longer available` | O modelo foi aposentado. Edite o provedor › **Buscar modelos** › escolha outro. |
 | `HTTP 503 … high demand` / `429` | Sobrecarga ou limite de uso. O app tenta 3 vezes sozinho; se persistir, troque para um modelo mais leve ou outro provedor. |
+| "O modelo ficou N s sem responder" | Modelos de raciocínio e planos gratuitos (ex.: GLM na NVIDIA) demoram para começar. Aumente **Agente › Esperar o modelo** (vale 3× até a primeira palavra) ou troque de modelo na faixa acima do campo de mensagem. |
 | "Serviço de acessibilidade … DESATIVADO" | Ative *Digit — agente* em Configurações › Acessibilidade. Se o Android desligar sozinho, ele pode ter sido fechado pelo economizador de bateria: libere o Digit em Bateria › Sem restrições. |
 | O agente não consegue abrir um app | Confira o nome com `list_apps`. Alguns apps (bancos) bloqueiam leitura de tela e captura. |
 | `INSTALL_FAILED_USER_RESTRICTED` pelo USB | Xiaomi/HyperOS: ligue *Instalar via USB* nas Opções do desenvolvedor e confirme o aviso na tela. |

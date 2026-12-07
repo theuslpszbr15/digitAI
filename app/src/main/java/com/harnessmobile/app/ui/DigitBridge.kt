@@ -160,6 +160,24 @@ class DigitBridge(
             "catalog" -> return catalog
             "deleteProvider" -> app.settings.deleteProvider(a.s("id").orEmpty())
             "setActiveProvider" -> app.settings.update { it.copy(activeProviderId = a.s("id")) }
+            "selectModel" -> {
+                val id = a.s("id").orEmpty()
+                val model = a.s("model").orEmpty().trim()
+                if (model.isNotEmpty()) app.settings.update { s ->
+                    s.copy(
+                        activeProviderId = id,
+                        providers = s.providers.map { p ->
+                            if (p.id != id) p else p.copy(
+                                model = model,
+                                vision = a.b("vision") ?: p.vision,
+                                contextWindow = a.i("contextWindow")?.coerceAtLeast(0) ?: p.contextWindow,
+                                reasoning = if (a.containsKey("reasoning")) a.s("reasoning").orEmpty() else p.reasoning,
+                                favorites = (p.favorites + model).distinct(),
+                            )
+                        },
+                    )
+                }
+            }
             "testProvider" -> testProvider(a.s("id").orEmpty())
             "listModels" -> listModels(a)
             "saveIntegration" -> app.settings.saveIntegration(a.s("name").orEmpty().trim(), a.s("token").orEmpty().trim())

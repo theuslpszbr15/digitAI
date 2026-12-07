@@ -5,6 +5,7 @@ import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachm
 import { Drawer } from './components/Drawer';
 import { Icon } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
+import { ModelSwitcher } from './components/ModelSwitcher';
 import { SettingsSheet, type Tab } from './components/Settings';
 import { applyTheme } from './theme';
 
@@ -222,6 +223,7 @@ export default function App() {
         )}
         {state.todos.length > 0 && !empty && <Steps todos={state.todos} />}
         {notice && <p className="note note-error" role="status"><Icon.alert width={16} height={16} /><span>{notice}</span></p>}
+        {!needsProvider && <ModelSwitcher settings={settings} disabled={state.running} onAdd={() => setSheet({ tab: 'models' })} />}
         {attachments.length > 0 && (
           <div className="attach-strip">
             {attachments.map((a) => (
