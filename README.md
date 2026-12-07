@@ -17,7 +17,7 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.3.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.4.0.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
@@ -46,13 +46,21 @@ Dezenas de ferramentas nativas, mais as dos servidores MCP, em grupos que você 
 | Controle do celular | `read_screen`, `screenshot`, `tap_element`, `tap`, `find_and_tap`, `type_text`, `swipe`, `swipe_on`, `scroll`, `press_key`, `wait_for_text`, `open_app`, `close_app`, `close_all_apps`, `list_apps`, `open_url`, `open_settings`, `device_info`, `wait`, `clipboard`, `flashlight`, `volume`, `media_control`, `set_alarm`, `set_timer`, `share_text` |
 | Navegador do agente (estilo Playwright) | `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`, `browser_eval`, `browser_screenshot` |
 | Web e APIs | `web_search` (DuckDuckGo, sem chave), `fetch_url`, `http_request` |
-| Arquivos e terminal | `list_files`, `read_file`, `write_file`, `edit_file`, `find_files`, `grep`, `shell` |
-| Organização e memória | `todo`, `ask_user`, `notify`, `memory_save`, `memory_delete` |
+| Arquivos e terminal | `list_files`, `read_file`, `write_file`, `edit_file`, `find_files`, `grep`, `shell`, `linux` (Alpine embutido, ARM64) |
+| Organização e memória | `todo`, `ask_user`, `notify`, `memory_save`, `memory_delete`, `schedule_task` |
 | MCP | Todas as ferramentas dos servidores MCP (Streamable HTTP) que você cadastrar, como `mcp_<servidor>__<ferramenta>` |
 
 O navegador do agente é uma WebView fora da tela: ele navega, preenche e lê sites sem mexer no que você está vendo.
 
 A lista completa de requisitos e o status de cada um estão em [REQUISITOS.md](REQUISITOS.md).
+
+## Entrada, agenda e atalhos
+
+- **Voz e imagem.** No campo de mensagem: microfone (reconhecedor do sistema; some se o aparelho não tiver) e clipe para anexar até 4 imagens. Imagens só seguem para modelos marcados com *Visão*.
+- **Compartilhar e tile.** O Digit aparece no "Compartilhar" do Android (texto e imagens) e há um tile nas configurações rápidas (edite o painel e adicione *Digit*). Os dois só preenchem o campo: nada executa até você enviar.
+- **Agenda** (Configurações › Agenda, ou peça no chat): tarefas que rodam sozinhas, mesmo com o app fechado, e avisam por notificação. Sem ninguém olhando, ações que pedem aprovação são negadas. Para mexer em apps a tela precisa estar desbloqueada; o Digit não destrava o aparelho. Ative *Alarmes e lembretes* para o horário exato.
+- **Modelo reserva e conversas longas** (Configurações › Agente): escolha um segundo modelo para assumir se o principal travar, ficar sobrecarregado ou sair do ar. Conversas que passam do orçamento de contexto têm as saídas antigas encurtadas e o começo resumido.
+- **Linux embutido** (Configurações › Ferramentas): Alpine Linux sem root, via PRoot, para `apk add python3`, scripts e compilação. Só ARM64. Baixa cerca de 4 MB na primeira vez, conferidos por SHA-256. O PRoot é do projeto [proot-me](https://github.com/proot-me/proot) (GPL-2.0), obtido dos pacotes do Termux; veja [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Funciona em qualquer celular?
 
@@ -93,7 +101,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (40 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (61 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ## Primeiro uso (no celular)
@@ -114,6 +122,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | "Serviço de acessibilidade … DESATIVADO" | Ative *Digit — agente* em Configurações › Acessibilidade. Se o Android desligar sozinho, ele pode ter sido fechado pelo economizador de bateria: libere o Digit em Bateria › Sem restrições. |
 | O agente não consegue abrir um app | Confira o nome com `list_apps`. Alguns apps (bancos) bloqueiam leitura de tela e captura. |
 | `INSTALL_FAILED_USER_RESTRICTED` pelo USB | Xiaomi/HyperOS: ligue *Instalar via USB* nas Opções do desenvolvedor e confirme o aviso na tela. |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ao atualizar | A partir da 0.4.0 o APK tem assinatura própria (as anteriores usavam a de depuração). Desinstale a versão antiga uma vez; as configurações e chaves do aparelho são apagadas, as conversas voltam pela conta na nuvem. |
 
 ## Segurança
 

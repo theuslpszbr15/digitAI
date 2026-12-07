@@ -251,6 +251,28 @@ function Tools({ settings }: { settings: Settings }) {
       </Group>
       <p className="muted small">Desligar o que você não usa deixa o agente mais rápido e gasta menos tokens.</p>
 
+      {settings.linux.supported && (
+        <Group title="Linux embutido">
+          <div className="row">
+            <span className={`ring ${settings.linux.installed ? 'done' : ''}`} />
+            <div className="row-main">
+              <span>{settings.linux.installed ? settings.linux.version : 'Alpine Linux sem root'}</span>
+              <small>{settings.linux.message ?? (settings.linux.installed ? 'Pronto para a ferramenta linux' : 'Download de cerca de 4 MB; o agente instala sozinho no primeiro uso')}</small>
+            </div>
+          </div>
+          <div className="pad">
+            <div className="row-actions">
+              {!settings.linux.installed
+                ? <button className="btn primary" disabled={settings.linux.busy} onClick={() => call('linuxInstall')}>{settings.linux.busy ? 'Instalando…' : 'Instalar'}</button>
+                : <>
+                    <button className="btn" disabled={settings.linux.busy} onClick={() => call('linuxTest')}>Testar</button>
+                    <button className="btn" disabled={settings.linux.busy} onClick={() => call('linuxRemove')}>Remover</button>
+                  </>}
+            </div>
+          </div>
+        </Group>
+      )}
+
       <Group title="Servidores MCP">
         {settings.mcpServers.map((m) => {
           const test = tests[m.name];
@@ -494,6 +516,7 @@ function Account({ settings }: { settings: Settings }) {
   const [url, setUrl] = useState(cloud.url);
   const [email, setEmail] = useState(cloud.email ?? '');
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
   const [mode, setMode] = useState<'login' | 'create'>('login');
   const [result, setResult] = useState<{ ok: boolean; message?: string } | 'pending' | null>(null);
 
@@ -524,7 +547,7 @@ function Account({ settings }: { settings: Settings }) {
 
   const submit = () => {
     setResult('pending');
-    call('cloudAuth', { url: url.trim(), email: email.trim(), password, create: mode === 'create' });
+    call('cloudAuth', { url: url.trim(), email: email.trim(), password, create: mode === 'create', inviteCode: invite.trim() });
   };
 
   return (
@@ -543,6 +566,11 @@ function Account({ settings }: { settings: Settings }) {
       <Field label="Senha" hint={mode === 'create' ? 'Mínimo de 8 caracteres' : undefined}>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
+      {mode === 'create' && (
+        <Field label="Código de convite" hint="Só se o servidor exigir; quem publicou o Worker define">
+          <input className="mono" value={invite} autoCapitalize="off" spellCheck={false} onChange={(e) => setInvite(e.target.value)} />
+        </Field>
+      )}
       {result && result !== 'pending' && !result.ok && <p className="test bad small">{result.message}</p>}
       <button className="btn primary" disabled={!url || !email || !password || result === 'pending'} onClick={submit}>
         {result === 'pending' ? 'Conectando…' : mode === 'create' ? 'Criar conta' : 'Entrar'}

@@ -86,15 +86,35 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF52 | Tema escuro, claro ou do sistema | ✅ |
 | RF53 | Instruções permanentes para o agente e limite de passos | ✅ |
 
-### Próximos
+### Mais modelos e conversas longas
 | ID | Requisito | Status |
 |---|---|---|
-| RF60 | Comando por voz | ⬜ |
-| RF61 | Anexar imagens/arquivos ao pedido | ⬜ |
-| RF62 | Resposta em streaming (texto aparecendo aos poucos) | ⬜ |
-| RF63 | Tarefas agendadas e gatilhos (ex.: todo dia às 8h) | ⬜ |
-| RF64 | Ambiente Linux embutido (proot), como no DSHA | ⬜ |
+| RF39a | Resposta em streaming (texto aparecendo aos poucos), com queda para o modo sem streaming quando o provedor não suporta | ✅ |
+| RF39b | Modelo reserva: troca sozinho se o principal travar (sem dados por N segundos), estiver sobrecarregado, em limite de uso, aposentado ou sem rede; nunca troca depois de ter mostrado texto | ✅ |
+| RF39c | Compactação: encurta saídas antigas de ferramentas e resume o começo da conversa quando ela passa do orçamento de contexto | ✅ |
+| RF39d | Mensagens de erro do provedor com dica de correção | ✅ |
+
+### Entrada e atalhos
+| ID | Requisito | Status |
+|---|---|---|
+| RF60 | Comando por voz (reconhecedor do sistema; botão escondido se o aparelho não tem) | ✅ |
+| RF61 | Anexar até 4 imagens ao pedido (reduzidas e enviadas só a modelos com visão; miniaturas no chat) | ✅ |
+| RF62 | Tile nas configurações rápidas que abre o chat com o campo focado | ✅ |
+| RF62b | Receber texto e imagens pelo "Compartilhar" do Android; só preenche o campo, nunca executa sozinho | ✅ |
+
+### Automação
+| ID | Requisito | Status |
+|---|---|---|
+| RF63 | Tarefas agendadas (uma vez, todo dia, seg a sex, a cada N minutos) que rodam com o app fechado, sobrevivem ao reinício e avisam por notificação; sem supervisão as aprovações são negadas | ✅ |
+| RF63b | Criar e apagar tarefas agendadas pelo chat (ferramenta `schedule_task`, com aprovação) | ✅ |
+| RF64 | Ambiente Linux embutido (Alpine + PRoot, sem root), com instalação de pacotes e workspace compartilhado | 🟡 implementado; ainda não testado em aparelho real |
 | RF65 | Exportar/importar conversas em arquivo | ⬜ |
+
+### Distribuição
+| ID | Requisito | Status |
+|---|---|---|
+| RF70 | APK de release assinado com chave própria, guardada fora do repositório | ✅ |
+| RF71 | Backend publicado na Cloudflare, com código de convite para criar contas | ✅ |
 
 ## Requisitos não funcionais
 
@@ -105,7 +125,7 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RNF03 | Capturas de tela não são persistidas | Removidas antes de salvar em disco ou enviar à nuvem |
 | RNF04 | O conteúdo da tela não comanda o agente | Prompt de sistema trata a tela como dado, não como ordem |
 | RNF05 | Nenhum caminho de arquivo escapa do workspace | Caminhos canônicos verificados; ids de conversa validados por regex |
-| RNF06 | Android 11+ (API 30), qualquer arquitetura | minSdk 30, sem código nativo |
+| RNF06 | Android 11+ (API 30), qualquer marca | minSdk 30; o Linux embutido exige ARM64 (único código nativo, o PRoot) |
 | RNF07 | Interface fluida em aparelhos médios | Só `transform`/`opacity` animados; respeita "reduzir movimento" |
 | RNF08 | Interface em português do Brasil | Todos os textos e o prompt |
 | RNF09 | Testes automatizados no núcleo | Loop do agente, clientes de LLM, armazenamento, sincronização, ferramentas novas, cliente MCP, integração com o Worker e testes no aparelho (navegador interno e web) |

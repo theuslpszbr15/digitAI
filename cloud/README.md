@@ -14,9 +14,12 @@ npx wrangler d1 create digit-sync      # copie o database_id que aparecer
 # cole o id em wrangler.toml (database_id)
 npm run migrate:remote
 npm run deploy                         # mostra a URL, ex.: https://digit-sync.<seu-usuario>.workers.dev
+npx wrangler secret put SIGNUP_CODE    # recomendado: só quem souber o código cria conta
 ```
 
-No app: **Configurações › Conta**, cole a URL, escolha *Criar conta* e entre.
+Para não deixar o seu `database_id` no repositório, copie `wrangler.toml` para `wrangler.local.toml` (já ignorado pelo git), cole o id nele e use `-c wrangler.local.toml` nos comandos `wrangler`.
+
+No app: **Configurações › Conta**, cole a URL, escolha *Criar conta*, informe o código de convite (se você definiu `SIGNUP_CODE`) e entre. Sem `SIGNUP_CODE`, qualquer pessoa com a URL pode criar conta no seu Worker.
 
 ## Rodar local
 
@@ -32,7 +35,7 @@ Para usar o servidor local no celular via USB: `adb reverse tcp:8787 tcp:8787` e
 
 | Método | Rota | O que faz |
 |---|---|---|
-| POST | `/v1/auth/register` | `{email, password}` → `{token}` |
+| POST | `/v1/auth/register` | `{email, password, inviteCode?}` → `{token}` (o código é exigido quando `SIGNUP_CODE` está definido) |
 | POST | `/v1/auth/login` | `{email, password}` → `{token}` |
 | POST | `/v1/auth/logout` | Invalida o token |
 | GET | `/v1/conversations` | Lista `{id, title, updatedAt, deleted}` |

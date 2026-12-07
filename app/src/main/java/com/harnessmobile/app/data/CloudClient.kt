@@ -64,11 +64,14 @@ class ConversationSync(private val store: com.harnessmobile.app.agent.Conversati
 class CloudClient(baseUrl: String, private val token: String? = null, private val http: OkHttpClient = defaultClient) {
     private val base = baseUrl.trim().trimEnd('/')
 
-    suspend fun register(email: String, password: String) = auth("register", email, password)
+    suspend fun register(email: String, password: String, inviteCode: String = "") = auth("register", email, password, inviteCode)
     suspend fun login(email: String, password: String) = auth("login", email, password)
 
-    private suspend fun auth(kind: String, email: String, password: String): String {
-        val body = buildJsonObject { put("email", email); put("password", password) }
+    private suspend fun auth(kind: String, email: String, password: String, inviteCode: String = ""): String {
+        val body = buildJsonObject {
+            put("email", email); put("password", password)
+            if (inviteCode.isNotBlank()) put("inviteCode", inviteCode.trim())
+        }
         val res = request("POST", "/v1/auth/$kind", body) as JsonObject
         return (res["token"] as? JsonPrimitive)?.contentOrNull ?: throw CloudException("Resposta sem token")
     }

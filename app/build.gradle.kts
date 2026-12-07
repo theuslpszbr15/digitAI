@@ -1,8 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+// The keystore and its passwords live outside the repository: ~/.digit/keystore.properties by default,
+// or the file named by DIGIT_KEYSTORE_PROPERTIES.
+val keystoreProps = Properties().also { props ->
+    val path = System.getenv("DIGIT_KEYSTORE_PROPERTIES") ?: "${System.getProperty("user.home")}/.digit/keystore.properties"
+    val file = File(path)
+    if (file.exists()) file.inputStream().use { props.load(it) }
+}
+val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { File(it).exists() } == true
 
 android {
     namespace = "com.harnessmobile.app"
@@ -13,16 +24,27 @@ android {
         // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Release signing: see keystoreProps above. Without the keystore the release build is still produced, signed with the debug key.
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = File(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Debug signing so the release APK installs without a keystore; replace for distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -38,6 +60,8 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // PRoot (the embedded Linux) is executed straight from the native library directory, so the libraries must be extracted.
+        jniLibs.useLegacyPackaging = true
     }
 }
 

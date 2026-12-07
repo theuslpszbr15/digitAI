@@ -22,6 +22,7 @@ import com.harnessmobile.app.tools.agentTools
 import com.harnessmobile.app.tools.browserTools
 import com.harnessmobile.app.tools.phoneExtraTools
 import com.harnessmobile.app.tools.phoneTools
+import com.harnessmobile.app.tools.linuxTools
 import com.harnessmobile.app.tools.scheduleTools
 import com.harnessmobile.app.tools.systemTools
 import com.harnessmobile.app.tools.webTools
@@ -134,7 +135,8 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + agentTools(hooks) + scheduleTools(app, app.schedule)
+            webTools() + browserTools(app.browser) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.flatMap { server ->
             try {
                 withTimeout(15_000) {

@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.schedule.tasks.collect { pushSettings() } }
+        lifecycleScope.launch { app.linux.state.collect { pushSettings() } }
         lifecycleScope.launch { app.settings.settings.collect { pushSettings() } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

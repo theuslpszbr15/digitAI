@@ -90,7 +90,11 @@ async function route(request, env) {
 /* ---------------- auth ---------------- */
 
 async function register(request, env) {
-  const { email, password } = await credentials(request);
+  const { email, password, inviteCode } = await credentials(request);
+  // When SIGNUP_CODE is set (wrangler secret put SIGNUP_CODE) only people who know it can create accounts.
+  if (env.SIGNUP_CODE && !timingSafeEqual(inviteCode, String(env.SIGNUP_CODE))) {
+    throw new HttpError(403, 'Código de convite inválido');
+  }
   if (password.length < 8) throw new HttpError(400, 'A senha precisa de pelo menos 8 caracteres');
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first();
   if (exists) throw new HttpError(409, 'Este e-mail já tem conta');
@@ -118,7 +122,7 @@ async function credentials(request) {
   const password = String(body.password ?? '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'E-mail inválido');
   if (!password) throw new HttpError(400, 'Senha obrigatória');
-  return { email, password };
+  return { email, password, inviteCode: String(body.inviteCode ?? '').trim() };
 }
 
 async function createSession(env, userId) {

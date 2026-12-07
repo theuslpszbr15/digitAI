@@ -116,7 +116,7 @@ class DigitBridge(
             "openConversation" -> session.open(a.s("id").orEmpty())
             "renameConversation" -> session.rename(a.s("id").orEmpty(), a.s("title").orEmpty())
             "deleteConversation" -> session.delete(a.s("id").orEmpty())
-            "cloudAuth" -> cloudAuth(a.s("url").orEmpty(), a.s("email").orEmpty(), a.s("password").orEmpty(), a.b("create") == true)
+            "cloudAuth" -> cloudAuth(a.s("url").orEmpty(), a.s("email").orEmpty(), a.s("password").orEmpty(), a.b("create") == true, a.s("inviteCode").orEmpty())
             "cloudLogout" -> cloudLogout()
             "cloudSync" -> scope.launch { session.syncNow() }
             "answerQuestion" -> session.answerQuestion(a.l("id") ?: 0, a.s("answer").orEmpty())
@@ -193,6 +193,9 @@ class DigitBridge(
                 activity.runOnUiThread { session.runScheduled(t.title, t.prompt) }
             }
             "openExactAlarmSettings" -> activity.runOnUiThread { Scheduler.openExactAlarmSettings(activity) }
+            "linuxInstall" -> scope.launch { runCatching { app.linux.install() } }
+            "linuxRemove" -> scope.launch { app.linux.remove() }
+            "linuxTest" -> scope.launch { app.linux.selfTest() }
             "openUrl" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.s("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
@@ -221,11 +224,11 @@ class DigitBridge(
     }
 
     /** Runs async; the result arrives as a `cloudAuth` push so the UI thread never blocks on the network. */
-    private fun cloudAuth(url: String, email: String, password: String, create: Boolean) {
+    private fun cloudAuth(url: String, email: String, password: String, create: Boolean, inviteCode: String) {
         scope.launch {
             val payload = try {
                 val client = CloudClient(url)
-                val token = if (create) client.register(email.trim(), password) else client.login(email.trim(), password)
+                val token = if (create) client.register(email.trim(), password, inviteCode) else client.login(email.trim(), password)
                 app.settings.cloudToken = token
                 app.settings.update { it.copy(cloudUrl = url.trim().trimEnd('/'), cloudEmail = email.trim().lowercase()) }
                 session.syncNow()
@@ -417,6 +420,11 @@ class DigitBridge(
             put("voiceAvailable", activity.voiceAvailable())
             put("schedule", scheduleJson())
             put("exactAlarms", Scheduler.canScheduleExact(activity))
+            putJsonObject("linux") {
+                val l = app.linux.state.value
+                put("supported", app.linux.supported()); put("installed", l.installed); put("busy", l.busy)
+                put("message", l.message); put("version", com.harnessmobile.app.linux.LinuxEnvironment.ROOTFS_VERSION)
+            }
             putJsonArray("memory") {
                 app.memory.facts.value.forEach { f -> addJsonObject { put("id", f.id); put("text", f.text) } }
             }
