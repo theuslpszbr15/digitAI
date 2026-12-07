@@ -17,7 +17,7 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.2.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.3.0.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
