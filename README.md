@@ -17,7 +17,7 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.4.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.5.0.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
@@ -122,7 +122,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | "Serviço de acessibilidade … DESATIVADO" | Ative *Digit — agente* em Configurações › Acessibilidade. Se o Android desligar sozinho, ele pode ter sido fechado pelo economizador de bateria: libere o Digit em Bateria › Sem restrições. |
 | O agente não consegue abrir um app | Confira o nome com `list_apps`. Alguns apps (bancos) bloqueiam leitura de tela e captura. |
 | `INSTALL_FAILED_USER_RESTRICTED` pelo USB | Xiaomi/HyperOS: ligue *Instalar via USB* nas Opções do desenvolvedor e confirme o aviso na tela. |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ao atualizar | A partir da 0.4.0 o APK tem assinatura própria (as anteriores usavam a de depuração). Desinstale a versão antiga uma vez; as configurações e chaves do aparelho são apagadas, as conversas voltam pela conta na nuvem. |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ao atualizar | A partir da 0.5.0 o APK tem assinatura própria (as anteriores usavam a de depuração). Desinstale a versão antiga uma vez; as configurações e chaves do aparelho são apagadas, as conversas voltam pela conta na nuvem. |
 
 ## Segurança
 
