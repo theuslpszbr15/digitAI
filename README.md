@@ -17,7 +17,7 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.5.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.5.1.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
@@ -72,7 +72,10 @@ O Digit foi feito para rodar em vários aparelhos (Android 11+, qualquer marca, 
 - **Modelos de IA.** Respostas em streaming, nova tentativa em 429/5xx, queda automática para a requisição sem streaming em provedores que não suportam, e mensagens de erro com dica (chave recusada, modelo aposentado, modelo sem suporte a ferramentas, conversa maior que a janela).
 - **Sem WebView ativo** o app explica como resolver em vez de fechar.
 
-**O que foi testado de verdade:** POCO X6 Pro (HyperOS 3, Android 16, gestos). As regras de Samsung, Pixel, Motorola, OPPO, vivo e Huawei estão cobertas por testes unitários com os textos conhecidos, mas **não foram testadas nesses aparelhos**. Se algo falhar no seu, abra a aba Aparelho, toque em *Copiar relatório* e abra uma issue com ele.
+**O que foi testado de verdade:**
+- POCO X6 Pro (HyperOS 3, Android 16, gestos): ferramentas de tela, fechar apps, streaming (até a 0.3.0).
+- Emuladores x86_64 no Android 11 (WebView 83, a interface precisou de ajustes para renderizar) e no Android 14: interface, agenda (com alarme exato e sem), modelo reserva (503 e travamento), compactação, anexar imagem, compartilhar, tile, `close_all_apps` nos recentes do Pixel e reativação da acessibilidade.
+- **Não testados em aparelho real:** o **Linux embutido** (o download, a verificação e a extração funcionam; o PRoot abre, mas só roda de verdade em ARM64 real, e emuladores x86 não servem), a voz (depende do reconhecedor do aparelho) e as regras de Samsung, Pixel físico, Motorola, OPPO, vivo e Huawei, cobertas só por testes unitários. Se algo falhar no seu, abra a aba Aparelho, toque em *Copiar relatório* e abra uma issue com ele.
 
 ## Estrutura
 
@@ -101,7 +104,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (61 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (62 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ## Primeiro uso (no celular)
