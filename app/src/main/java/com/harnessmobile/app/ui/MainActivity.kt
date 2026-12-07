@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.schedule.tasks.collect { pushSettings() } }
         lifecycleScope.launch { app.linux.state.collect { pushSettings() } }
+        lifecycleScope.launch { app.updater.state.collect { pushSettings() } }
         lifecycleScope.launch { app.settings.settings.collect { pushSettings() } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -182,6 +183,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.harnessmobile.app.compat.AccessibilityGuard.ensure(this)
+        (application as HarnessApp).updater.checkIfStale()
         // Permissions may have changed in system settings.
         pushSettings()
         (application as HarnessApp).session.syncInBackground()

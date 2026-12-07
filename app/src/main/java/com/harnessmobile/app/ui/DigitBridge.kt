@@ -201,6 +201,8 @@ class DigitBridge(
             "linuxInstall" -> scope.launch { runCatching { app.linux.install() } }
             "linuxRemove" -> scope.launch { app.linux.remove() }
             "linuxTest" -> scope.launch { app.linux.selfTest() }
+            "checkUpdate" -> app.updater.check()
+            "installUpdate" -> app.updater.install()
             "openUrl" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.s("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
@@ -429,6 +431,16 @@ class DigitBridge(
             put("voiceAvailable", activity.voiceAvailable())
             put("schedule", scheduleJson())
             put("exactAlarms", Scheduler.canScheduleExact(activity))
+            putJsonObject("update") {
+                val u = app.updater.state.value
+                put("status", u.status); put("progress", u.progress); put("message", u.message)
+                put("lastCheckAt", u.lastCheckAt); put("canInstall", app.updater.canInstall())
+                u.info?.let { i ->
+                    putJsonObject("info") {
+                        put("version", i.version); put("notes", i.notes); put("sizeMb", i.sizeBytes / 1_048_576.0)
+                    }
+                }
+            }
             putJsonObject("linux") {
                 val l = app.linux.state.value
                 put("supported", app.linux.supported()); put("installed", l.installed); put("busy", l.busy)

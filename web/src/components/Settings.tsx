@@ -436,6 +436,42 @@ function Account({ settings }: { settings: Settings }) {
 
 /* ---------- Permissões ---------- */
 
+/** Version, check for a newer release on GitHub, and download plus install it without a cable. */
+function UpdateGroup({ settings }: { settings: Settings }) {
+  const u = settings.update;
+  const busy = u.status === 'checking' || u.status === 'downloading' || u.status === 'installing';
+  const when = u.lastCheckAt ? new Date(u.lastCheckAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
+  const line =
+    u.status === 'checking' ? 'Verificando…'
+    : u.status === 'downloading' ? `Baixando… ${u.progress}%`
+    : u.status === 'installing' ? (u.message ?? 'Instalando…')
+    : u.status === 'available' && u.info ? `Nova versão ${u.info.version} · ${u.info.sizeMb.toFixed(1)} MB`
+    : u.status === 'error' ? (u.message ?? 'Falhou')
+    : u.status === 'uptodate' ? `Você está na versão mais nova${when ? ` · verificado ${when}` : ''}`
+    : 'Toque para verificar';
+  return (
+    <Group title="Atualização">
+      <div className="row">
+        <span className={`ring ${u.status === 'uptodate' ? 'done' : ''}`} />
+        <div className="row-main">
+          <span>Digit {settings.version}</span>
+          <small className={u.status === 'error' ? 'test bad' : ''}>{line}</small>
+          {u.status === 'available' && u.info?.notes && <small>{u.info.notes}</small>}
+          {u.status === 'downloading' && <progress className="bar" max={100} value={u.progress} />}
+        </div>
+        {u.status === 'available'
+          ? <button className="btn sm primary" onClick={() => call('installUpdate')}>Atualizar</button>
+          : u.status === 'error' && u.info
+            ? <button className="btn sm" onClick={() => call('installUpdate')}>Tentar de novo</button>
+            : <button className="btn sm" disabled={busy} onClick={() => call('checkUpdate')}>Verificar</button>}
+      </div>
+      {!u.canInstall && (
+        <p className="muted small pad">Na primeira vez o Android pede para permitir "Instalar apps desconhecidos" para o Digit. Depois a atualização é só tocar em Atualizar.</p>
+      )}
+    </Group>
+  );
+}
+
 function Perms({ settings }: { settings: Settings }) {
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [copied, setCopied] = useState(false);
@@ -458,6 +494,7 @@ function Perms({ settings }: { settings: Settings }) {
 
   return (
     <div className="stack">
+      <UpdateGroup settings={settings} />
       {diag && (
         <Group title="Verificação">
           {diag.checks.map((c) => (

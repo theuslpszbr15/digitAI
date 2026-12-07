@@ -8,6 +8,7 @@ import com.harnessmobile.app.device.HeadlessBrowser
 import com.harnessmobile.app.linux.LinuxEnvironment
 import com.harnessmobile.app.schedule.ScheduleStore
 import com.harnessmobile.app.schedule.Scheduler
+import com.harnessmobile.app.update.Updater
 import java.io.File
 
 class HarnessApp : Application() {
@@ -23,10 +24,13 @@ class HarnessApp : Application() {
         private set
     lateinit var linux: LinuxEnvironment
         private set
+    lateinit var updater: Updater
+        private set
 
     override fun onCreate() {
         super.onCreate()
         settings = SettingsRepository(this)
+        updater = Updater(this)
         memory = MemoryStore(File(filesDir, "memory.json"))
         schedule = ScheduleStore(File(filesDir, "schedule.json"))
         linux = LinuxEnvironment(this)

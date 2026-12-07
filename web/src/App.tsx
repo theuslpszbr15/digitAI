@@ -143,9 +143,17 @@ export default function App() {
         </button>
         <div className="top-actions">
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
-          <button className="icon-btn" onClick={() => setSheet({})} aria-label="Configurações"><Icon.settings /></button>
+          <button className="icon-btn has-dot" onClick={() => setSheet(settings.update.status === 'available' ? { tab: 'perms' } : {})} aria-label="Configurações">
+            <Icon.settings />
+            {settings.update.status === 'available' && <span className="dot" />}
+          </button>
         </div>
       </header>
+      {settings.update.status === 'available' && settings.update.info && !sheet && (
+        <button className="update-pill" onClick={() => setSheet({ tab: 'perms' })}>
+          Nova versão {settings.update.info.version} disponível <span>Atualizar</span>
+        </button>
+      )}
 
       <main className="log" ref={listRef}>
         {empty ? (

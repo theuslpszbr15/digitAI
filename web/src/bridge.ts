@@ -76,6 +76,14 @@ export interface Settings {
   stallSeconds: number;
   contextBudgetTokens: number;
   linux: { supported: boolean; installed: boolean; busy: boolean; message: string | null; version: string };
+  update: {
+    status: 'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'installing' | 'error';
+    progress: number;
+    message: string | null;
+    lastCheckAt: number;
+    canInstall: boolean;
+    info?: { version: string; notes: string; sizeMb: number };
+  };
   permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
   version: string;
   voiceAvailable?: boolean;
@@ -169,6 +177,7 @@ const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
   fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
+  update: { status: 'available', progress: 0, message: null, lastCheckAt: Date.now(), canInstall: true, info: { version: '0.6.1', notes: 'Corrige o botão Parar e melhora o catálogo.', sizeMb: 8.4 } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
   version: 'dev', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
@@ -217,7 +226,7 @@ function mock(method: string, a: any): unknown {
     case 'openBatterySettings': return null;
     case 'pickImage': setTimeout(() => emit('attachment', { id: String(seq++), thumb: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="%23888"/></svg>' }), 300); return null;
     case 'removeAttachment': return null;
-    case 'linuxInstall': case 'linuxRemove': case 'linuxTest': return null;
+    case 'linuxInstall': case 'linuxRemove': case 'linuxTest': case 'checkUpdate': case 'installUpdate': return null;
     case 'saveSchedule': case 'deleteSchedule': case 'toggleSchedule': case 'runScheduleNow': case 'openExactAlarmSettings': return null;
     case 'voiceInput': setTimeout(() => emit('voice', { text: 'abra o YouTube' }), 500); return null;
     case 'takePrefill': return null;
