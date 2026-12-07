@@ -1,5 +1,6 @@
 package com.harnessmobile.app.llm
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -44,6 +45,73 @@ internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, Str
 
 private val RETRYABLE = setOf(429, 500, 502, 503, 504)
 internal var RETRY_DELAYS_MS = longArrayOf(2_000, 5_000, 10_000)
+
+/**
+ * POSTs and reads a server-sent-events stream, calling [onData] with each `data:` payload.
+ * If the server ignores `stream` and answers plain JSON, the whole body goes to [onBody].
+ * Retries (as [postJson] does) only while nothing has been delivered yet, so text is never duplicated.
+ */
+internal suspend fun OkHttpClient.streamSse(
+    url: String,
+    headers: Map<String, String>,
+    body: JsonObject,
+    onData: (String) -> Unit,
+    onBody: (String) -> Unit,
+) {
+    var attempt = 0
+    while (true) {
+        var delivered = false
+        try {
+            streamSseOnce(url, headers, body, { delivered = true; onData(it) }, { delivered = true; onBody(it) })
+            return
+        } catch (e: LlmException) {
+            if (delivered || e.statusCode !in RETRYABLE || attempt >= RETRY_DELAYS_MS.size) throw e
+            kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
+        }
+    }
+}
+
+private suspend fun OkHttpClient.streamSseOnce(
+    url: String,
+    headers: Map<String, String>,
+    body: JsonObject,
+    onData: (String) -> Unit,
+    onBody: (String) -> Unit,
+) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val builder = Request.Builder().url(url).header("Accept", "text/event-stream").post(body.toString().toRequestBody(JSON_MEDIA))
+    headers.forEach { (k, v) -> builder.header(k, v) }
+    val call = newCall(builder.build())
+    // Reads block on the socket, so cancelling the coroutine has to cancel the call itself.
+    val handle = coroutineContext[kotlinx.coroutines.Job]!!.invokeOnCompletion { if (it != null) call.cancel() }
+    try {
+        val response = try {
+            call.execute()
+        } catch (e: IOException) {
+            if (call.isCanceled()) throw kotlinx.coroutines.CancellationException("cancelado")
+            throw LlmException("Falha de rede: ${e.message}")
+        }
+        response.use { res ->
+            if (!res.isSuccessful) throw LlmException("HTTP ${res.code}: ${res.body?.string().orEmpty().take(500)}", res.code)
+            val source = res.body?.source() ?: throw LlmException("Resposta vazia do provedor")
+            if (res.header("Content-Type").orEmpty().contains("text/event-stream").not()) {
+                onBody(source.readUtf8())
+                return@use
+            }
+            while (true) {
+                ensureActive()
+                val line = try {
+                    source.readUtf8Line()
+                } catch (e: IOException) {
+                    if (call.isCanceled()) throw kotlinx.coroutines.CancellationException("cancelado")
+                    throw LlmException("Conexão interrompida: ${e.message}")
+                } ?: break
+                if (line.startsWith("data:")) onData(line.removePrefix("data:").trim())
+            }
+        }
+    } finally {
+        handle.dispose()
+    }
+}
 
 private suspend fun OkHttpClient.postJsonOnce(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
     val builder = Request.Builder().url(url).post(body.toString().toRequestBody(JSON_MEDIA))

@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonObject
 fun phoneExtraTools(context: Context): List<Tool> = listOf(
     FindAndTap, WaitForText, Clipboard(context), Flashlight(context), Volume(context), Media(context),
     OpenSettings(context), SetAlarm(context), SetTimer(context), ShareText(context),
-)
+) + appControlTools(context)
 
 private fun launcher(context: Context): Context = HarnessAccessibilityService.instance ?: context
 

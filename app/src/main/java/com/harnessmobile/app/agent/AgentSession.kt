@@ -184,7 +184,7 @@ class AgentSession(private val app: HarnessApp) {
                     systemPrompt = SystemPrompt.build(
                         settings.extraInstructions, now,
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
-                        app.memory.facts.value, _todos.value,
+                        app.memory.facts.value, _todos.value, com.harnessmobile.app.tools.navigationMode(app),
                     ),
                     maxSteps = settings.maxSteps,
                     requireApproval = settings.confirmSensitive,
@@ -270,10 +270,31 @@ class AgentSession(private val app: HarnessApp) {
         cloud()?.let { client -> scope.launch { runCatching { client.delete(id) } } }
     }
 
+    private var streamingId: Long? = null
+
     private fun onEvent(event: AgentEvent) {
         when (event) {
-            is AgentEvent.Thinking -> _status.value = "Pensando (passo ${event.step})…"
-            is AgentEvent.AssistantText -> add(UiItem.Assistant(nextId(), event.text))
+            is AgentEvent.Thinking -> {
+                streamingId = null
+                _status.value = "Pensando (passo ${event.step})…"
+            }
+            is AgentEvent.AssistantDelta -> {
+                val id = streamingId
+                if (id == null) {
+                    val created = nextId()
+                    streamingId = created
+                    add(UiItem.Assistant(created, event.text))
+                } else {
+                    _items.update { list -> list.map { if (it is UiItem.Assistant && it.id == id) it.copy(text = it.text + event.text) else it } }
+                }
+            }
+            is AgentEvent.AssistantText -> {
+                val id = streamingId
+                streamingId = null
+                // The stream already put this text on screen; the final text just makes it exact.
+                if (id != null) _items.update { list -> list.map { if (it is UiItem.Assistant && it.id == id) it.copy(text = event.text) else it } }
+                else add(UiItem.Assistant(nextId(), event.text))
+            }
             is AgentEvent.ToolStarted -> {
                 _status.value = "Executando ${event.call.name}…"
                 add(UiItem.Tool(nextId(), event.call.id, event.call.name, event.call.arguments.toString()))

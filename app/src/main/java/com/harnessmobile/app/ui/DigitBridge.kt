@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import android.text.TextUtils
@@ -305,7 +306,7 @@ class DigitBridge(
             putJsonObject("permissions") {
                 put("accessibility", isAccessibilityEnabled())
                 put("accessibilityConnected", HarnessAccessibilityService.instance != null)
-                put("notifications", activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                put("notifications", notificationsAllowed())
             }
             put("version", BuildConfig.VERSION_NAME)
             putJsonArray("memory") {
@@ -323,6 +324,13 @@ class DigitBridge(
             }
             put("workspace", session.workspace.absolutePath)
         }
+    }
+
+    /** Before Android 13 notifications need no runtime permission; the user can still mute the app in system settings. */
+    private fun notificationsAllowed(): Boolean {
+        val permitted = Build.VERSION.SDK_INT < 33 ||
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return permitted && activity.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
     }
 
     private fun isAccessibilityEnabled(): Boolean {

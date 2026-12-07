@@ -1,0 +1,108 @@
+// Scripted OpenAI-compatible server for testing Digit's agent loop on a real phone without a real model.
+//   node tools/mock-llm.mjs [port]      then:  adb reverse tcp:8799 tcp:8799
+// In Digit: provider "Personalizado", URL http://127.0.0.1:8799/v1, any model, no key.
+// The first user message picks the scenario by keyword; each request returns the next step.
+import http from 'node:http';
+
+const port = Number(process.argv[2] ?? 8799);
+
+const call = (name, args) => ({ id: `call_${Math.random().toString(36).slice(2, 8)}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+
+const scenarios = {
+  config: [
+    { tools: [call('todo', { action: 'add', text: 'Abrir as Configurações' }), call('todo', { action: 'add', text: 'Ler a versão do Android' })] },
+    { tools: [call('open_settings', { page: 'settings' })] },
+    { tools: [call('read_screen', {})] },
+    { tools: [call('find_and_tap', { text: 'Sobre o telefone' })] },
+    { tools: [call('wait', { seconds: 1 }), call('read_screen', {})] },
+    { text: 'Abri as Configurações e entrei em **Sobre o telefone**. Veja os detalhes do aparelho na tela.' },
+  ],
+  web: [
+    { tools: [call('web_search', { query: 'preço do dólar hoje', limit: 3 })] },
+    { tools: [call('browser_open', { url: 'https://example.com' })] },
+    { tools: [call('device_info', {})] },
+    { text: 'Pesquisei na web, abri o **example.com** no navegador interno e li as informações do aparelho.' },
+  ],
+  pergunta: [
+    { tools: [call('ask_user', { question: 'Qual conversa devo abrir?', options: ['Maria', 'João'] })] },
+    { text: 'Certo, anotei a sua escolha.' },
+  ],
+  memoria: [
+    { tools: [call('memory_save', { text: 'O usuário prefere respostas curtas' })] },
+    { text: 'Guardei isso na memória.' },
+  ],
+  lanterna: [
+    { tools: [call('flashlight', { on: true }), call('wait', { seconds: 2 }), call('flashlight', { on: false })] },
+    { text: 'Liguei e desliguei a lanterna.' },
+  ],
+  fechar: [
+    { tools: [call('open_app', { app: 'Calculadora' })] },
+    { tools: [call('press_key', { key: 'home' })] },
+    { tools: [call('close_app', { app: 'Calculadora' })] },
+    { tools: [call('close_app', { app: 'Configurações' })] },
+    { tools: [call('read_screen', {})] },
+    { text: 'Fechei a Calculadora e as Configurações.' },
+  ],
+  limpar: [
+    { tools: [call('press_key', { key: 'recents' })] },
+    { tools: [call('read_screen', {})] },
+    { tools: [call('close_all_apps', {})] },
+    { tools: [call('read_screen', {})] },
+    { text: 'Limpei os recentes.' },
+  ],
+  longo: Array.from({ length: 6 }, () => ({ tools: [call('device_info', {})] })).concat([{ text: 'Terminei os 6 passos.' }]),
+  lento: [{ delay: 25000, text: 'Resposta lenta de teste.' }],
+  erro503: [{ status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } }],
+  default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503.' }],
+};
+
+function pick(messages) {
+  const firstUser = messages.find((m) => m.role === 'user');
+  const text = typeof firstUser?.content === 'string' ? firstUser.content : (firstUser?.content ?? []).map((p) => p.text ?? '').join(' ');
+  const key = Object.keys(scenarios).find((k) => k !== 'default' && text.toLowerCase().includes(k));
+  return { key: key ?? 'default', steps: scenarios[key ?? 'default'] };
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url.endsWith('/models')) {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ data: [{ id: 'mock-fast' }, { id: 'mock-slow' }] }));
+  }
+  if (req.method !== 'POST' || !req.url.endsWith('/chat/completions')) { res.statusCode = 404; return res.end('{}'); }
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  const payload = JSON.parse(body);
+  const { key, steps } = pick(payload.messages);
+  // Each tool round adds one assistant tool_calls message; that count is the step we are on.
+  const round = payload.messages.filter((m) => m.role === 'assistant' && m.tool_calls?.length).length;
+  const step = steps[Math.min(round, steps.length - 1)];
+  console.log(`[${new Date().toLocaleTimeString()}] ${key} passo ${round} stream=${!!payload.stream} msgs=${payload.messages.length}`);
+
+  if (step.delay) await new Promise((r) => setTimeout(r, step.delay));
+  if (step.status) { res.statusCode = step.status; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(step.body)); }
+
+  const message = { role: 'assistant', content: step.text ?? null, ...(step.tools ? { tool_calls: step.tools } : {}) };
+  if (!payload.stream) {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ choices: [{ message, finish_reason: step.tools ? 'tool_calls' : 'stop' }] }));
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+  if (step.text) {
+    send({ role: 'assistant', content: '' });
+    for (const word of step.text.split(/(?<= )/)) { send({ content: word }); await new Promise((r) => setTimeout(r, 60)); }
+  }
+  step.tools?.forEach((t, i) => {
+    // Arguments arrive split across chunks, like real providers do.
+    const args = t.function.arguments;
+    const half = Math.ceil(args.length / 2);
+    send({ tool_calls: [{ index: i, id: t.id, type: 'function', function: { name: t.function.name, arguments: '' } }] });
+    send({ tool_calls: [{ index: i, function: { arguments: args.slice(0, half) } }] });
+    send({ tool_calls: [{ index: i, function: { arguments: args.slice(half) } }] });
+  });
+  send({}, step.tools ? 'tool_calls' : 'stop');
+  res.write('data: [DONE]\n\n');
+  res.end();
+});
+
+server.listen(port, '127.0.0.1', () => console.log(`mock LLM em http://127.0.0.1:${port}/v1`));

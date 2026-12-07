@@ -34,31 +34,59 @@ class OpenAiCompatibleClient(
     @Volatile
     private var sendReasoning = reasoningEffort != null
 
-    override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply {
-        val headers = buildMap {
-            if (apiKey.isNotBlank()) put("Authorization", "Bearer $apiKey")
-            putAll(extraHeaders)
-        }
-        val url = "${baseUrl.trimEnd('/')}/chat/completions"
-        val response = try {
-            http.postJson(url, headers, buildRequest(system, messages, tools))
+    private fun authHeaders() = buildMap {
+        if (apiKey.isNotBlank()) put("Authorization", "Bearer $apiKey")
+        putAll(extraHeaders)
+    }
+
+    private val chatUrl get() = "${baseUrl.trimEnd('/')}/chat/completions"
+
+    /** Runs [block]; if the provider rejects `reasoning_effort`, drops it for good and runs [block] again. */
+    private suspend fun <T> withReasoningFallback(block: suspend () -> T): T = try {
+        block()
+    } catch (e: LlmException) {
+        if (!sendReasoning || e.statusCode != 400 || e.message?.contains("reasoning", ignoreCase = true) != true) throw e
+        sendReasoning = false
+        block()
+    }
+
+    override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply =
+        parseResponse(withReasoningFallback { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools)) })
+
+    override suspend fun completeStreaming(
+        system: String,
+        messages: List<ChatMessage>,
+        tools: List<ToolSpec>,
+        onText: (String) -> Unit,
+    ): LlmReply {
+        val stream = OpenAiStream(onText)
+        var plain: JsonObject? = null
+        try {
+            withReasoningFallback {
+                http.streamSse(
+                    chatUrl, authHeaders(), JsonObject(buildRequest(system, messages, tools) + ("stream" to JsonPrimitive(true))),
+                    onData = stream::feed,
+                    onBody = { plain = runCatching { LlmJson.parseToJsonElement(it).jsonObject }.getOrNull() },
+                )
+            }
         } catch (e: LlmException) {
-            if (!sendReasoning || e.statusCode != 400 || e.message?.contains("reasoning", ignoreCase = true) != true) throw e
-            sendReasoning = false
-            http.postJson(url, headers, buildRequest(system, messages, tools))
+            // A provider that does not support streaming for this model: use the normal request.
+            if (e.statusCode in NO_STREAM && !stream.started) return complete(system, messages, tools).also { r -> r.text?.let(onText) }
+            throw e
         }
-        return parseResponse(response)
+        plain?.let { return parseResponse(it).also { r -> r.text?.let(onText) } }
+        return stream.result()
     }
 
     override suspend fun listModels(): List<String> {
-        val headers = buildMap {
-            if (apiKey.isNotBlank()) put("Authorization", "Bearer $apiKey")
-            putAll(extraHeaders)
-        }
         val base = baseUrl.trimEnd('/')
         // GitHub Models lists its catalog at a separate path.
         val url = if (base.contains("models.github.ai")) "https://models.github.ai/catalog/models" else "$base/models"
-        return parseModelIds(http.getJson(url, headers))
+        return parseModelIds(http.getJson(url, authHeaders()))
+    }
+
+    private companion object {
+        val NO_STREAM = setOf(400, 404, 405, 415, 422, 501)
     }
 
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {

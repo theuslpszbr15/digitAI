@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.R
@@ -32,7 +33,10 @@ class AgentService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels(this)
-        startForeground(NOTIF_PROGRESS, progressNotification("Iniciando…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        val notification = progressNotification("Iniciando…")
+        // The special-use type only exists from Android 14; earlier versions reject an undeclared type.
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF_PROGRESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(NOTIF_PROGRESS, notification)
         val session = (application as HarnessApp).session
         val nm = getSystemService(NotificationManager::class.java)
         scope.launch {

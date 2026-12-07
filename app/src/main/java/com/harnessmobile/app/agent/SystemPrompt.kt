@@ -10,6 +10,7 @@ object SystemPrompt {
         device: String,
         memory: List<MemoryFact> = emptyList(),
         todos: List<Todo> = emptyList(),
+        navigation: String = "",
     ): String = buildString {
         appendLine(
             """
@@ -31,6 +32,13 @@ object SystemPrompt {
             - Falta informação ou há uma escolha a fazer: use ask_user com opções curtas, em vez de adivinhar.
             - Fato duradouro sobre o usuário (preferências, nomes de contatos): memory_save. Não guarde senhas.
             - Se uma ferramenta falhar, tente outra abordagem; não repita a mesma ação mais de 2 vezes.
+
+            NAVEGAÇÃO DO ANDROID
+            - Navegação deste aparelho: ${navigation.ifBlank { "desconhecida" }}.
+            - Voltar, início e recentes: press_key back / home / recents. Funciona com gestos e com botões; NÃO procure botões de navegação na tela.
+            - Fechar apps: close_app (um app) ou close_all_apps (todos). Nos recentes não há X em cada cartão; não fique procurando.
+            - Dispensar notificação, apagar item, arrastar um cartão: swipe_on (por índice ou texto) com a direção.
+            - A barra de status aparece resumida no fim de read_screen; para ler notificações use press_key notifications.
 
             SEGURANÇA
             - Antes de ações irreversíveis ou com dinheiro (compras, pagamentos, transferências, apagar dados, enviar mensagens a

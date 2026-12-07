@@ -41,6 +41,17 @@ class LlmException(message: String, val statusCode: Int? = null) : Exception(mes
 interface LlmClient {
     suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply
 
+    /**
+     * Same as [complete] but reports text as it arrives. Clients that cannot stream
+     * (or fakes in tests) fall back to emitting the finished text once.
+     */
+    suspend fun completeStreaming(
+        system: String,
+        messages: List<ChatMessage>,
+        tools: List<ToolSpec>,
+        onText: (String) -> Unit,
+    ): LlmReply = complete(system, messages, tools).also { reply -> reply.text?.let(onText) }
+
     /** Model ids the key can use, straight from the provider. */
     suspend fun listModels(): List<String> = emptyList()
 }

@@ -9,6 +9,8 @@ import kotlinx.coroutines.CancellationException
 
 sealed interface AgentEvent {
     data class Thinking(val step: Int) : AgentEvent
+    /** A chunk of the answer as it streams in; the finished text still arrives as [AssistantText]. */
+    data class AssistantDelta(val text: String) : AgentEvent
     data class AssistantText(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
     data class ToolFinished(val call: ToolCall, val output: String, val hasImage: Boolean, val isError: Boolean) : AgentEvent
@@ -40,7 +42,7 @@ class AgentLoop(
             history.clear()
             history.addAll(trimmed)
 
-            val reply = client.complete(systemPrompt, history, specs)
+            val reply = client.completeStreaming(systemPrompt, history, specs) { onEvent(AgentEvent.AssistantDelta(it)) }
             history += ChatMessage.Assistant(reply.text, reply.toolCalls)
             reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
 

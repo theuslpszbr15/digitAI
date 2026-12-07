@@ -37,6 +37,32 @@ class AnthropicClient(
     override suspend fun listModels(): List<String> =
         parseModelIds(http.getJson("${baseUrl.trimEnd('/')}/v1/models?limit=100", mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")))
 
+    override suspend fun completeStreaming(
+        system: String,
+        messages: List<ChatMessage>,
+        tools: List<ToolSpec>,
+        onText: (String) -> Unit,
+    ): LlmReply {
+        val stream = AnthropicStream(onText)
+        var plain: JsonObject? = null
+        val headers = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
+        try {
+            http.streamSse(
+                "${baseUrl.trimEnd('/')}/v1/messages", headers,
+                JsonObject(buildRequest(system, messages, tools) + ("stream" to JsonPrimitive(true))),
+                onData = stream::feed,
+                onBody = { plain = runCatching { LlmJson.parseToJsonElement(it).jsonObject }.getOrNull() },
+            )
+        } catch (e: LlmException) {
+            if (e.statusCode in setOf(400, 404, 405, 415, 422, 501) && !stream.started) {
+                return complete(system, messages, tools).also { r -> r.text?.let(onText) }
+            }
+            throw e
+        }
+        plain?.let { return parseResponse(it).also { r -> r.text?.let(onText) } }
+        return stream.result()
+    }
+
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {
         put("model", model)
         put("max_tokens", maxTokens)

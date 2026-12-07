@@ -120,6 +120,8 @@ function summarize(name: string, args: string): string {
       case 'swipe': return `${a.x1},${a.y1} → ${a.x2},${a.y2}`;
       case 'scroll': return { up: 'para cima', down: 'para baixo', left: 'à esquerda', right: 'à direita' }[a.direction as string] ?? a.direction;
       case 'press_key': return a.key;
+      case 'close_app': return a.app;
+      case 'swipe_on': return `${a.text ?? '#' + a.index} ${{ up: '↑', down: '↓', left: '←', right: '→' }[a.direction as string] ?? ''}`;
       case 'shell': return a.command;
       case 'http_request': return `${a.method ?? 'GET'} ${a.url}`;
       case 'write_file': case 'read_file': return a.path;

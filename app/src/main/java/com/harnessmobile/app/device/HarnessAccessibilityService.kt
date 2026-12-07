@@ -58,11 +58,13 @@ class HarnessAccessibilityService : AccessibilityService() {
         val sb = StringBuilder()
         val (w, h) = screenSize()
         sb.append("Tela ${w}x$h\n")
-        val roots = windows.orEmpty()
+        val all = windows.orEmpty()
             .sortedByDescending { it.layer }
             .mapNotNull { win -> win.root?.let { win to it } }
             .ifEmpty { listOfNotNull(rootInActiveWindow?.let { null to it }) }
-        for ((window, root) in roots) {
+        // The status bar is mostly dozens of notification icons; summarise it and read the real content first.
+        val (bars, content) = all.partition { (_, root) -> isStatusBar(root, h) }
+        for ((window, root) in content) {
             val type = when (window?.type) {
                 AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "teclado"
                 AccessibilityWindowInfo.TYPE_SYSTEM -> "sistema"
@@ -72,9 +74,35 @@ class HarnessAccessibilityService : AccessibilityService() {
             sb.append("== Janela [$type] pacote=${root.packageName}${window?.title?.let { " título=\"$it\"" } ?: ""}\n")
             walk(root, 0, nodes, sb)
         }
+        bars.firstOrNull()?.let { (_, root) -> sb.append(summarizeStatusBar(root)) }
         lastIndex = nodes
         if (nodes.isEmpty()) sb.append("(nenhum elemento legível — use screenshot)\n")
         return sb.toString()
+    }
+
+    private fun isStatusBar(root: AccessibilityNodeInfo, screenHeight: Int): Boolean {
+        if (root.packageName?.toString() != "com.android.systemui") return false
+        val r = Rect().also { root.getBoundsInScreen(it) }
+        return r.height() < screenHeight / 6
+    }
+
+    private fun summarizeStatusBar(root: AccessibilityNodeInfo): String {
+        var notifications = 0
+        val info = mutableListOf<String>()
+        fun visit(node: AccessibilityNodeInfo) {
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val text = node.text?.toString()?.trim().orEmpty()
+            when {
+                desc.startsWith("Notificação do") || desc.startsWith("Notification from") -> notifications++
+                node.viewIdResourceName?.endsWith("/clock") == true && text.isNotEmpty() -> info.add(0, text)
+                desc.startsWith("Bateria") || desc.startsWith("Battery") -> info += desc.trimEnd('.')
+                desc.contains("Wi-Fi") && info.none { it.contains("Wi-Fi") } -> info += desc.trimEnd('.')
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        visit(root)
+        val tail = if (notifications > 0) " · $notifications notificações (para ler: press_key notifications)" else ""
+        return "== Barra de status: ${info.joinToString(" · ")}$tail\n"
     }
 
     private fun walk(node: AccessibilityNodeInfo, depth: Int, out: MutableList<IndexedNode>, sb: StringBuilder) {
@@ -102,6 +130,7 @@ class HarnessAccessibilityService : AccessibilityService() {
                     if (node.isClickable) add("clicável")
                     if (node.isEditable) add("editável")
                     if (node.isScrollable) add("rolável")
+                    if (node.actionList.any { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id }) add("descartável")
                     if (node.isCheckable) add(if (node.isChecked) "marcado" else "desmarcado")
                     if (node.isFocused) add("focado")
                     if (!node.isEnabled) add("desabilitado")
@@ -117,6 +146,48 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     private fun nodeAt(index: Int): IndexedNode =
         lastIndex.getOrNull(index) ?: throw ToolException("Índice $index inválido; chame read_screen novamente.")
+
+    fun boundsOf(index: Int): Rect = nodeAt(index).bounds
+
+    /** Live nodes whose text or description matches [matches]; callers must not cache them across screens. */
+    fun findNodes(matches: (text: String, desc: String, id: String) -> Boolean): List<AccessibilityNodeInfo> {
+        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val hits = mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser) return
+            if (matches(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) hits += node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        roots.forEach { visit(it) }
+        return hits
+    }
+
+    fun foregroundPackage(): String? =
+        windows.orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }?.root?.packageName?.toString()
+            ?: rootInActiveWindow?.packageName?.toString()
+
+    /** Asks the view itself to dismiss (what a swipe-away does), trying the node and a few parents. */
+    fun dismiss(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        repeat(4) {
+            val n = current ?: return false
+            if (n.actionList.any { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id } &&
+                n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id)
+            ) return true
+            current = n.parent
+        }
+        return false
+    }
+
+    fun click(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        repeat(4) {
+            val n = current ?: return false
+            if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            current = n.parent
+        }
+        return false
+    }
 
     /** Visible nodes whose text or description contains [text] (case-insensitive), top to bottom. */
     fun findText(text: String): List<Rect> {

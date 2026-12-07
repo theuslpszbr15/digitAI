@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.provider.Settings
 import com.harnessmobile.app.device.HarnessAccessibilityService
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
@@ -17,12 +18,19 @@ import java.util.Locale
 fun systemTools(context: Context): List<Tool> =
     listOf(ListApps(context), OpenApp(context), OpenUrl(context), DeviceInfo(context), Wait)
 
-private data class AppEntry(val label: String, val packageName: String)
+internal data class AppEntry(val label: String, val packageName: String)
 
-private fun launchableApps(context: Context): List<AppEntry> {
+internal fun launchableApps(context: Context): List<AppEntry> {
     val pm = context.packageManager
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    // ResolveInfoFlags only exists from Android 13; Android 11 and 12 take a plain int.
+    val resolved = if (Build.VERSION.SDK_INT >= 33) {
+        pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(intent, 0)
+    }
+    return resolved
         .map { AppEntry(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
         .distinctBy { it.packageName }
         .sortedBy { it.label.lowercase() }
@@ -94,7 +102,7 @@ private class DeviceInfo(private val context: Context) : Tool {
         val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
         return ToolOutput(
             "Agora: $now\nAparelho: ${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-                "Bateria: $level%${if (battery.isCharging) " (carregando)" else ""}\nTela: $screen",
+                "Bateria: $level%${if (battery.isCharging) " (carregando)" else ""}\nTela: $screen\nNavegação: ${navigationMode(context)}",
         )
     }
 }
@@ -108,4 +116,11 @@ private object Wait : Tool {
         delay(seconds * 1000L)
         return ToolOutput("Esperou ${seconds}s.")
     }
+}
+
+/** Gesture navigation hides the back/home/recents buttons, so the agent must be told which mode is active. */
+fun navigationMode(context: Context): String = when (Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0)) {
+    2 -> "por gestos (sem botões na tela; use press_key back/home/recents)"
+    1 -> "2 botões"
+    else -> "3 botões"
 }

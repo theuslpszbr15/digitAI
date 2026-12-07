@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -51,7 +53,14 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        webView = WebView(this).apply {
+        // Some phones ship with the system WebView disabled or mid-update; explain it instead of crashing.
+        val created = try {
+            WebView(this)
+        } catch (e: Throwable) {
+            showWebViewProblem(e)
+            return
+        }
+        webView = created.apply {
             setBackgroundColor(Color.parseColor("#161616"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -169,7 +178,43 @@ class MainActivity : ComponentActivity() {
         runOnUiThread { webView.evaluateJavascript(script, null) }
     }
 
-    fun requestNotificationPermission() = notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    /** Before Android 13 there is no runtime prompt, so send the user to the app's notification settings instead. */
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        }
+    }
+
+    private fun showWebViewProblem(error: Throwable) {
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val column = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad * 3, pad, pad)
+            setBackgroundColor(Color.parseColor("#161616"))
+        }
+        column.addView(android.widget.TextView(this).apply {
+            text = "O Digit precisa do \"Android System WebView\""
+            setTextColor(Color.WHITE)
+            textSize = 20f
+        })
+        column.addView(android.widget.TextView(this).apply {
+            text = "Ele está desativado ou desatualizado neste aparelho. Ative-o em Configurações › Apps, ou atualize-o na Play Store, e abra o Digit de novo.\n\n${error.message.orEmpty().take(200)}"
+            setTextColor(Color.parseColor("#A3A3A3"))
+            setPadding(0, pad / 2, 0, pad)
+        })
+        column.addView(android.widget.Button(this).apply {
+            text = "Abrir na Play Store"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")))
+            }
+        })
+        setContentView(column)
+    }
 
     override fun onDestroy() {
         webView.destroy()
