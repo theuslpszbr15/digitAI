@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call, onNative, type CatalogModel, type CatalogProvider, type Provider, type Settings } from '../bridge';
 import { Icon } from './Icons';
-import { Field, Group, Toggle } from './ui';
+import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
@@ -95,6 +95,9 @@ function ModelPicker({ draft, models, onPick, onFav, autoFetch }: { draft: Draft
   }, [draft.apiKey, draft.baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const live = state && state !== 'loading' ? state.models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase())) : [];
+  // Once the provider has listed what the key can use, catalog entries it no longer serves (retired models) are dropped.
+  const served = state && state !== 'loading' && state.models.length > 0 ? new Set(state.models) : null;
+  const shown = served ? models.filter((m) => served.has(m.id)) : models;
 
   return (
     <div className="field">
@@ -104,18 +107,22 @@ function ModelPicker({ draft, models, onPick, onFav, autoFetch }: { draft: Draft
         <button className="btn sm" disabled={!draft.baseUrl || state === 'loading'} onClick={fetchModels}>{state === 'loading' ? 'Buscando…' : 'Buscar modelos'}</button>
       </div>
       <span className="field-hint">O de cima é o modelo em uso. Marque os que quer ter à mão no chat ({favs.length} marcado{favs.length === 1 ? '' : 's'})</span>
-      {models.length > 0 && (
+      {shown.length > 0 && (
         <>
-          <span className="field-hint">Do catálogo ({models.length})</span>
+          <span className="field-hint">{served ? `Do catálogo, disponíveis agora (${shown.length})` : `Do catálogo (${models.length})`}</span>
           <div className="model-cards">
-            {models.map((m) => (
+            {shown.map((m) => (
               <div key={m.id} className={`model-card ${m.id === draft.model ? 'on' : ''}`}>
                 <button className="model-card-main" onClick={() => onPick(m.id, m)}>
                   <span className="mono">{m.id}</span>
                   <small>{[m.contextWindow ? `${fmtTokens(m.contextWindow)} de contexto` : '', m.vision ? 'visão' : '', m.reasoning ? 'raciocínio' : ''].filter(Boolean).join(' · ')}</small>
                 </button>
                 <button className={`star ${favs.includes(m.id) ? 'on' : ''}`} onClick={() => onFav(m.id)} aria-pressed={favs.includes(m.id)} aria-label={`Acesso rápido: ${m.id}`}>
-                  <Icon.check width={16} height={16} />
+                  <span className="box">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} />
+                    </svg>
+                  </span>
                 </button>
               </div>
             ))}
@@ -224,11 +231,7 @@ export function Models({ settings }: { settings: Settings }) {
         <button className="back" onClick={() => setDraft(null)}><Icon.chevron width={16} height={16} /> Modelos</button>
         <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Protocolo" group>
-          <div className="seg">
-            {(['OPENAI_COMPATIBLE', 'ANTHROPIC'] as const).map((k) => (
-              <button key={k} className={draft.kind === k ? 'on' : ''} onClick={() => set({ kind: k })}>{k === 'ANTHROPIC' ? 'Anthropic' : 'Compatível com OpenAI'}</button>
-            ))}
-          </div>
+          <Tabs value={draft.kind} options={[{ key: 'OPENAI_COMPATIBLE', label: 'Compatível com OpenAI' }, { key: 'ANTHROPIC', label: 'Anthropic' }]} onChange={(k) => set({ kind: k })} />
         </Field>
         <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
         <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
@@ -303,7 +306,7 @@ export function Models({ settings }: { settings: Settings }) {
                   )}
                 </div>
                 <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setDraft(toDraft(p)); }} aria-label="Editar"><Icon.edit width={18} height={18} /></button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); call('deleteProvider', { id: p.id }); }} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
+                <HoldButton label="Remover" onConfirm={() => call('deleteProvider', { id: p.id })}><Icon.trash width={18} height={18} /></HoldButton>
               </div>
             );
           })}
@@ -311,10 +314,7 @@ export function Models({ settings }: { settings: Settings }) {
       )}
       <Group title="Adicionar provedor">
         <div className="pad">
-          <div className="seg">
-            <button className={addTab === 'list' ? 'on' : ''} onClick={() => setAddTab('list')}>Da lista{catalog.length ? ` (${catalog.length})` : ''}</button>
-            <button className={addTab === 'custom' ? 'on' : ''} onClick={() => setAddTab('custom')}>Personalizado</button>
-          </div>
+          <Tabs value={addTab} options={[{ key: 'list', label: `Da lista${catalog.length ? ` (${catalog.length})` : ''}` }, { key: 'custom', label: 'Personalizado' }]} onChange={setAddTab} />
           {addTab === 'list' && <input className="search" value={query} placeholder="Buscar provedor" autoCapitalize="off" onChange={(e) => setQuery(e.target.value)} />}
           {addTab === 'custom' && (
             <>

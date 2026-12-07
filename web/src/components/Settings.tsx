@@ -5,7 +5,7 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 import { Models } from './Models';
-import { Field, Group, Toggle } from './ui';
+import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
 export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
 
@@ -39,13 +39,7 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
           <h2>Configurações</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon.close width={18} height={18} /></button>
         </header>
-        <nav className="seg tabs" aria-label="Seções">
-          {tabs.map((t) => (
-            <button key={t.key} className={tab === t.key ? 'on' : ''} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        <Tabs className="tabs" label="Seções" value={tab} options={tabs} onChange={setTab} />
         <div className="sheet-body">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12, ease }}>
@@ -184,7 +178,7 @@ function Integrations({ settings }: { settings: Settings }) {
             <div key={n} className="row">
               <span className="ring done" />
               <div className="row-main"><span className="mono">{n}</span></div>
-              <button className="icon-btn" onClick={() => call('deleteIntegration', { name: n })} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
+              <HoldButton label="Remover" onConfirm={() => call('deleteIntegration', { name: n })}><Icon.trash width={18} height={18} /></HoldButton>
             </div>
           ))}
         </Group>
@@ -275,9 +269,7 @@ function Schedule({ settings }: { settings: Settings }) {
           <Field label="O que o Digit deve fazer" group>
             <textarea rows={3} value={draft.prompt} placeholder="Veja a previsão do tempo de hoje e me avise se for chover" onChange={(e) => set({ prompt: e.target.value })} />
           </Field>
-          <div className="seg">
-            {repeats.map((r) => <button key={r.key} className={draft.repeat === r.key ? 'on' : ''} onClick={() => set({ repeat: r.key })}>{r.label}</button>)}
-          </div>
+          <Tabs value={draft.repeat} options={repeats} onChange={(r) => set({ repeat: r })} />
           {draft.repeat === 'interval' ? (
             <Field label="A cada" hint={`${draft.intervalMinutes} minutos (mínimo 15)`}>
               <input type="range" min={15} max={720} step={15} value={draft.intervalMinutes} onChange={(e) => set({ intervalMinutes: Number(e.target.value) })} />
@@ -307,11 +299,7 @@ function Agent({ settings }: { settings: Settings }) {
     <div className="stack">
       <Group title="Aparência">
         <div className="pad">
-          <div className="seg">
-            {themeModes.map((m) => (
-              <button key={m.key} className={settings.theme === m.key ? 'on' : ''} onClick={() => call('updateAgent', { theme: m.key })}>{m.label}</button>
-            ))}
-          </div>
+          <Tabs value={settings.theme as (typeof themeModes)[number]['key']} options={themeModes} onChange={(m) => call('updateAgent', { theme: m })} />
         </div>
       </Group>
       <Group title="Comportamento">
@@ -410,10 +398,7 @@ function Account({ settings }: { settings: Settings }) {
       <p className="muted">
         Use o servidor de sincronização do Digit na sua conta Cloudflare (pasta <code>cloud/</code> do projeto). Assim suas conversas aparecem em outros aparelhos.
       </p>
-      <div className="seg">
-        <button className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>Entrar</button>
-        <button className={mode === 'create' ? 'on' : ''} onClick={() => setMode('create')}>Criar conta</button>
-      </div>
+      <Tabs value={mode} options={[{ key: 'login', label: 'Entrar' }, { key: 'create', label: 'Criar conta' }]} onChange={setMode} />
       <Field label="Servidor" hint="Ex.: https://digit-sync.seu-usuario.workers.dev">
         <input className="mono" value={url} inputMode="url" autoCapitalize="off" spellCheck={false} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
       </Field>

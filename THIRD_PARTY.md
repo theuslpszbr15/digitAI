@@ -14,3 +14,9 @@ Alteração em `libproot.so`: o nome da dependência `libtalloc.so.2` foi trocad
 O código-fonte dessas versões está nos repositórios acima. Quem quiser, pode substituir os arquivos por builds próprios.
 
 O sistema de arquivos do Linux (Alpine 3.25.0, [alpinelinux.org](https://alpinelinux.org)) não vem no APK: é baixado de `dl-cdn.alpinelinux.org` e verificado por SHA-256.
+
+## Interface
+
+Pacotes npm usados pela interface em React (`web/`): [motion](https://motion.dev) (MIT), [thinking-orbs](https://libraries.dev) e [border-beam](https://libraries.dev/beam.html) (MIT, [Libraries.dev](https://libraries.dev)). O brilho do campo de mensagem usa o `border-beam` em escala de cinza e só liga em WebViews que suportam `CSS.registerProperty`.
+
+Padrões de animação reescritos para o Digit a partir de ideias de [Transitions.dev](https://transitions.dev) (troca de texto com desfoque, abas deslizantes, caixa de seleção que se desenha, interruptor com salto duplo) e [MicroKit](https://microkit.co) (abas com pílula deslizante, botão de segurar para apagar). Nenhum código foi copiado: as implementações são próprias.

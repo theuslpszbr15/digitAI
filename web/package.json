@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "border-beam": "^1.4.1",
     "motion": "^11.15.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

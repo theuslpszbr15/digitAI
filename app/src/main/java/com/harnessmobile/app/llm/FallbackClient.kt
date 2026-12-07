@@ -95,7 +95,7 @@ class FallbackClient(
             null -> true
             401, 403 -> false
             400, 413, 422 -> false
-            else -> code == 404 || code == 408 || code == 429 || code >= 500
+            else -> code == 404 || code == 408 || code == 410 || code == 429 || code >= 500
         }
     }
 }

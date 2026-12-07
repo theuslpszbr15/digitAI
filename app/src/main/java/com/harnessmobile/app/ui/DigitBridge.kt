@@ -307,9 +307,15 @@ class DigitBridge(
             val started = System.currentTimeMillis()
             fun elapsed() = "%.1f s".format(java.util.Locale("pt", "BR"), (System.currentTimeMillis() - started) / 1000.0)
             val payload = try {
-                val reply = provider.createClient(app.settings.apiKey(id))
-                    .complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList())
+                val client = provider.createClient(app.settings.apiKey(id))
+                val reply = withTimeout(45_000) { client.complete("Responda apenas: OK", listOf(ChatMessage.User("ping")), emptyList()) }
                 buildJsonObject { put("id", id); put("ok", true); put("message", "Conectado em ${elapsed()} · resposta: ${reply.text?.take(80) ?: "(vazia)"}") }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                // A key that lists models but whose model stays silent is a slow or queued model, not a bad key.
+                val keyOk = runCatching { withTimeout(10_000) { provider.createClient(app.settings.apiKey(id)).listModels() }.isNotEmpty() }.getOrDefault(false)
+                val why = if (keyOk) "A chave funciona, mas este modelo não respondeu em 45 s (fila ou plano gratuito lento). Escolha outro na faixa do chat ou em Editar."
+                else "O provedor não respondeu em 45 s. Confira a internet e a URL."
+                buildJsonObject { put("id", id); put("ok", false); put("message", why) }
             } catch (e: Exception) {
                 val hint = if ((e as? com.harnessmobile.app.llm.LlmException)?.statusCode in listOf(401, 403)) {
                     "\nO provedor recusou a chave. Confira se ela é deste provedor e se foi copiada inteira."

@@ -1,3 +1,4 @@
+import { motion } from 'motion/react';
 import { useMemo } from 'react';
 import { call, type CatalogProvider, type Provider, type Settings } from '../bridge';
 import { Icon } from './Icons';
@@ -51,8 +52,9 @@ export function ModelSwitcher({ settings, disabled, onAdd }: { settings: Setting
             title={`${p.name} · ${model}`}
             onClick={() => !on && call('selectModel', { id: p.id, model, ...patchFor(p, model) })}
           >
-            {short(model)}
-            {several && <small>{p.name}</small>}
+            {on && <motion.span layoutId="model-pill" className="pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+            <span className="seg-label">{short(model)}</span>
+            {several && <small className="seg-label">{p.name}</small>}
           </button>
         );
       })}

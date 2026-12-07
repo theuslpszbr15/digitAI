@@ -13,7 +13,7 @@ object ErrorHints {
         return when {
             "sem responder" in m -> "Os modelos de raciocínio e os planos gratuitos podem demorar para começar. Aumente \"Esperar o modelo\" em Agente, ou escolha um modelo mais rápido."
             status == 401 || status == 403 -> "A chave foi recusada. Confira o provedor e a chave em Modelos › Editar (use Testar)."
-            status == 404 && "model" in m -> "O modelo não existe nesse provedor, ou foi aposentado. Use Buscar modelos e escolha outro."
+            (status == 404 || status == 410) && ("model" in m || "end of life" in m) -> "O modelo não existe nesse provedor, ou foi aposentado. Use Buscar modelos e escolha outro."
             (status == 400 || status == 422) && ("tool" in m || "function" in m) &&
                 ("not support" in m || "unsupported" in m || "does not support" in m || "invalid" in m) ->
                 "Este modelo parece não aceitar ferramentas, e o Digit precisa delas para controlar o celular. Escolha um modelo com suporte a function calling."

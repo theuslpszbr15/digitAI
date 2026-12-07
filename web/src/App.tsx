@@ -5,6 +5,7 @@ import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachm
 import { Drawer } from './components/Drawer';
 import { Icon } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
+import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { ModelSwitcher } from './components/ModelSwitcher';
 import { SettingsSheet, type Tab } from './components/Settings';
 import { applyTheme } from './theme';
@@ -174,7 +175,18 @@ export default function App() {
             {state.running && !waitingTool && !state.approval && !state.question && (
               <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
                 <ThinkingOrb state="solving" size={20} />
-                <span>{state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}</span>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}
+                    className="thinking-text shimmer"
+                    initial={{ opacity: 0, y: 4, filter: 'blur(4px)' }}
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: -4, filter: 'blur(4px)' }}
+                    transition={{ duration: 0.2, ease }}
+                  >
+                    {state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}
+                  </motion.span>
+                </AnimatePresence>
               </motion.div>
             )}
 
@@ -222,7 +234,11 @@ export default function App() {
           </div>
         )}
         {state.todos.length > 0 && !empty && <Steps todos={state.todos} />}
-        {notice && <p className="note note-error" role="status"><Icon.alert width={16} height={16} /><span>{notice}</span></p>}
+        {notice && (
+          <motion.p className="note note-error" role="status" initial={{ opacity: 0, y: 8, scale: 0.98, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.22, ease }}>
+            <Icon.alert width={16} height={16} /><span>{notice}</span>
+          </motion.p>
+        )}
         {!needsProvider && <ModelSwitcher settings={settings} disabled={state.running} onAdd={() => setSheet({ tab: 'models' })} />}
         {attachments.length > 0 && (
           <div className="attach-strip">
@@ -235,6 +251,7 @@ export default function App() {
             {!provider?.vision && <span className="thumb-note">Modelo sem visão</span>}
           </div>
         )}
+        <BeamWhenBusy busy={state.running} light={settings.theme === 'claro' || (settings.theme === 'sistema' && settings.systemDark === false)}>
         <div className="composer">
           {!state.question && attachments.length < 4 && (
             <button className="ghost" onClick={() => call('pickImage')} aria-label="Anexar imagem"><Icon.attach width={20} height={20} /></button>
@@ -258,6 +275,7 @@ export default function App() {
             <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><Icon.up width={18} height={18} /></button>
           )}
         </div>
+        </BeamWhenBusy>
         <p className="foot">O Digit pode errar. Ações sensíveis pedem a sua aprovação.</p>
       </footer>
 
