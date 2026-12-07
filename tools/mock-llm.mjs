@@ -53,13 +53,26 @@ const scenarios = {
   longo: Array.from({ length: 6 }, () => ({ tools: [call('device_info', {})] })).concat([{ text: 'Terminei os 6 passos.' }]),
   lento: [{ delay: 25000, text: 'Resposta lenta de teste.' }],
   erro503: [{ status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } }],
+  enorme: Array.from({ length: 6 }, () => ({ tools: [call('list_apps', {})] })).concat([{ text: 'Terminei de listar os apps seis vezes.' }]),
   default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503.' }],
 };
 
 function pick(messages) {
   const firstUser = messages.find((m) => m.role === 'user');
   const text = typeof firstUser?.content === 'string' ? firstUser.content : (firstUser?.content ?? []).map((p) => p.text ?? '').join(' ');
-  const key = Object.keys(scenarios).find((k) => k !== 'default' && text.toLowerCase().includes(k));
+  const key = text.toLowerCase().includes('agendar') ? 'agendar' : Object.keys(scenarios).find((k) => k !== 'default' && text.toLowerCase().includes(k));
+  if (key === 'agendar') {
+    // Schedules a one-off task two minutes from now, so the alarm path can be watched end to end.
+    const when = new Date(Date.now() + 2 * 60_000);
+    const hhmm = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+    return {
+      key,
+      steps: [
+        { tools: [call('schedule_task', { action: 'create', title: 'Teste agendado', prompt: 'memoria guarde que a tarefa agendada rodou', repeat: 'once', time: hhmm })] },
+        { text: `Agendei para ${hhmm}.` },
+      ],
+    };
+  }
   return { key: key ?? 'default', steps: scenarios[key ?? 'default'] };
 }
 
@@ -72,11 +85,27 @@ const server = http.createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
   const payload = JSON.parse(body);
+  // Model names select a behaviour, so primary/fallback logic can be tested with one server.
+  if (payload.model === 'mock-down') {
+    console.log(`[${new Date().toLocaleTimeString()}] mock-down -> 503`);
+    res.statusCode = 503; res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ error: { message: 'down' } }));
+  }
+  if (payload.model === 'mock-stall') {
+    console.log(`[${new Date().toLocaleTimeString()}] mock-stall -> sem resposta`);
+    return; // never answers; the client's watchdog has to give up
+  }
+  if (String(payload.messages[0]?.content).includes('Você resume conversas')) {
+    console.log(`[${new Date().toLocaleTimeString()}] resumo pedido`);
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'O usuário pediu para listar os apps várias vezes.' }, finish_reason: 'stop' }] }));
+  }
   const { key, steps } = pick(payload.messages);
   // Each tool round adds one assistant tool_calls message; that count is the step we are on.
   const round = payload.messages.filter((m) => m.role === 'assistant' && m.tool_calls?.length).length;
   const step = steps[Math.min(round, steps.length - 1)];
-  console.log(`[${new Date().toLocaleTimeString()}] ${key} passo ${round} stream=${!!payload.stream} msgs=${payload.messages.length}`);
+  const images = payload.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url').length : 0), 0);
+  console.log(`[${new Date().toLocaleTimeString()}] ${key} passo ${round} stream=${!!payload.stream} msgs=${payload.messages.length} imagens=${images}`);
 
   if (step.delay) await new Promise((r) => setTimeout(r, step.delay));
   if (step.status) { res.statusCode = step.status; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(step.body)); }

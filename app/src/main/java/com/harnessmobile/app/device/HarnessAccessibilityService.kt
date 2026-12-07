@@ -32,6 +32,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        com.harnessmobile.app.compat.AccessibilityGuard.markConnected(this)
     }
 
     override fun onDestroy() {

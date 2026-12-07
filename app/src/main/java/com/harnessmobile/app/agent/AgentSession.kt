@@ -178,7 +178,7 @@ class AgentSession(private val app: HarnessApp) {
     }
 
     private var unattended = false
-
+    private var compactionNoted = false
     /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
     fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null) {
         if (_running.value || (text.isBlank() && images.isEmpty())) return
@@ -203,6 +203,7 @@ class AgentSession(private val app: HarnessApp) {
         persist(title = title ?: if (isFirst) Conversation.titleFrom(prompt) else null)
         _running.value = true
         this.unattended = unattended
+        compactionNoted = false
         _status.value = "Iniciando…"
         app.startForegroundService(Intent(app, AgentService::class.java))
 
@@ -358,7 +359,10 @@ class AgentSession(private val app: HarnessApp) {
                 }
             }
             is AgentEvent.Finished -> event.reason?.let { add(UiItem.Info(nextId(), it)) }
-            is AgentEvent.Compacted -> add(UiItem.Info(nextId(), "Conversa longa: ${event.what}."))
+            is AgentEvent.Compacted -> if (!compactionNoted) {
+                compactionNoted = true
+                add(UiItem.Info(nextId(), "Conversa longa: ${event.what}."))
+            }
         }
     }
 

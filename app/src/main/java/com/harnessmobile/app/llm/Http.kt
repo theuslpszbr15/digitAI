@@ -1,6 +1,7 @@
 package com.harnessmobile.app.llm
 
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -81,8 +82,16 @@ private suspend fun OkHttpClient.streamSseOnce(
     val builder = Request.Builder().url(url).header("Accept", "text/event-stream").post(body.toString().toRequestBody(JSON_MEDIA))
     headers.forEach { (k, v) -> builder.header(k, v) }
     val call = newCall(builder.build())
-    // Reads block on the socket, so cancelling the coroutine has to cancel the call itself.
-    val handle = coroutineContext[kotlinx.coroutines.Job]!!.invokeOnCompletion { if (it != null) call.cancel() }
+    // Reads block a thread on the socket, so cancelling the coroutine is not enough: a child coroutine watches for the
+    // cancellation and cancels the call, which unblocks the read at once (Stop button, watchdog, fallback).
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    val watcher = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            if (!finished.get()) call.cancel()
+        }
+    }
     try {
         val response = try {
             call.execute()
@@ -112,7 +121,8 @@ private suspend fun OkHttpClient.streamSseOnce(
             }
         }
     } finally {
-        handle.dispose()
+        finished.set(true)
+        watcher.cancel()
     }
 }
 

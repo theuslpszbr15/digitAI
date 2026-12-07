@@ -61,7 +61,7 @@ body {
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
 input, textarea { font: inherit; color: var(--txt); user-select: text; -webkit-user-select: text; }
-:where(button, input, textarea):focus-visible { outline: 2px solid var(--sub); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--sub); outline-offset: 2px; }
 .mono { font-family: var(--mono); font-size: 0.875em; }
 .muted { color: var(--sub); font-size: 14px; }
 .small { font-size: 12px; }

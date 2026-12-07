@@ -1,5 +1,7 @@
 package com.harnessmobile.app.llm
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -38,6 +40,21 @@ class StreamingTest {
             assertEquals(listOf("open_app", "wait"), reply.toolCalls.map { it.name })
             assertEquals("Maps", reply.toolCalls[0].arguments["app"].toString().trim('"'))
             assertTrue(server.takeRequest().body.readUtf8().contains("\"stream\":true"))
+        }
+    }
+
+    @Test
+    fun `cancelling a request that is waiting for the server returns promptly`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false)
+            val started = System.currentTimeMillis()
+            kotlinx.coroutines.runBlocking {
+                val job = launch(kotlinx.coroutines.Dispatchers.Default) { client.completeStreaming("s", ping, emptyList()) {} }
+                kotlinx.coroutines.delay(400)
+                kotlinx.coroutines.withTimeout(5_000) { job.cancelAndJoin() }
+            }
+            assertTrue("cancel levou ${System.currentTimeMillis() - started} ms", System.currentTimeMillis() - started < 5_000)
         }
     }
 
