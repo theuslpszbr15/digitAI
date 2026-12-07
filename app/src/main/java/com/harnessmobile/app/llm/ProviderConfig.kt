@@ -13,38 +13,29 @@ data class ProviderConfig(
     val baseUrl: String,
     val model: String,
     val vision: Boolean,
+    /** Catalog entry this was created from (see assets/providers.json); lets the editor offer that provider's model list. */
+    val preset: String = "",
+    /** Extra HTTP headers sent on every request (gateways, routing hints). The API key never goes here. */
+    val headers: Map<String, String> = emptyMap(),
+    /** Context window of [model] in tokens; 0 = unknown. Drives the conversation-compaction budget. */
+    val contextWindow: Int = 0,
+    /** Output cap in tokens; 0 = leave it to the provider (Anthropic always sends one). */
+    val maxTokens: Int = 0,
+    /** Chosen thinking level: "" = provider default (nothing sent), "off", "minimal", "low", "medium", "high", "xhigh", "max". */
+    val reasoning: String = "",
+    /** How the thinking level travels on the wire; "" = auto (plain `reasoning_effort`). */
+    val thinkingFormat: String = "",
+    /** Request field that caps the output ("max_tokens" or "max_completion_tokens"); "" = not sent. */
+    val maxTokensField: String = "",
+    /** Role of the system prompt: "system" or "developer". */
+    val systemRole: String = "system",
+    /** Echo the model's reasoning back on assistant messages (`reasoning_content`), which DeepSeek-style thinking models require. */
+    val replayReasoning: Boolean = false,
+    /** Wire spelling for a level, when a gateway names them differently (e.g. max → ultra). */
+    val effortMap: Map<String, String> = emptyMap(),
+    /** Automatic retries on 429/5xx, 0 to 5. */
+    val retries: Int = 3,
 )
-
-data class ProviderPreset(
-    val name: String,
-    val kind: ProviderKind,
-    val baseUrl: String,
-    val model: String,
-    val vision: Boolean,
-    val keyHint: String,
-)
-
-/** Model names are suggestions; every field remains editable in Settings. */
-object ProviderPresets {
-    val all = listOf(
-        ProviderPreset("DeepSeek", ProviderKind.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-chat", false, "platform.deepseek.com → API keys"),
-        ProviderPreset("OpenAI", ProviderKind.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-4o-mini", true, "platform.openai.com → API keys"),
-        ProviderPreset("Anthropic (Claude)", ProviderKind.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4-5", true, "console.anthropic.com → API keys"),
-        ProviderPreset("Groq", ProviderKind.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", false, "console.groq.com → API keys"),
-        ProviderPreset("GitHub Models", ProviderKind.OPENAI_COMPATIBLE, "https://models.github.ai/inference", "openai/gpt-4.1-mini", true, "Token GitHub com escopo models:read"),
-        ProviderPreset("OpenRouter", ProviderKind.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true, "openrouter.ai → Keys"),
-        ProviderPreset("Google Gemini", ProviderKind.OPENAI_COMPATIBLE, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", true, "aistudio.google.com → API key (AIza… ou AQ.…)"),
-        ProviderPreset(
-            "Cloudflare Workers AI", ProviderKind.OPENAI_COMPATIBLE,
-            "https://api.cloudflare.com/client/v4/accounts/SEU_ACCOUNT_ID/ai/v1", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", false,
-            "Troque SEU_ACCOUNT_ID na URL. Token em dash.cloudflare.com › Perfil › API Tokens (Workers AI)",
-        ),
-        ProviderPreset("Ollama / LM Studio (rede local)", ProviderKind.OPENAI_COMPATIBLE, "http://192.168.0.10:11434/v1", "qwen2.5:7b", false, "Normalmente sem chave"),
-        ProviderPreset("Personalizado (compatível OpenAI)", ProviderKind.OPENAI_COMPATIBLE, "https://", "", false, "Chave do seu provedor"),
-    )
-
-    fun find(name: String) = all.firstOrNull { it.name == name }
-}
 
 fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
     ProviderKind.OPENAI_COMPATIBLE -> OpenAiCompatibleClient(
@@ -52,9 +43,21 @@ fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
         apiKey = apiKey,
         model = model,
         supportsVision = vision,
-        extraHeaders = if (baseUrl.contains("openrouter.ai")) mapOf("X-Title" to "Digit") else emptyMap(),
+        extraHeaders = (if (baseUrl.contains("openrouter.ai")) mapOf("X-Title" to "Digit") else emptyMap()) + headers,
         // Gemini 3.x thinks at length by default; an agent step needs speed more than depth.
-        reasoningEffort = if (baseUrl.contains("generativelanguage.googleapis.com")) "low" else null,
+        reasoningEffort = reasoning.ifBlank { if (baseUrl.contains("generativelanguage.googleapis.com")) "low" else null },
+        tuning = OpenAiTuning(
+            thinkingFormat = thinkingFormat.ifBlank { "openai" },
+            effortMap = effortMap,
+            maxTokens = maxTokens,
+            maxTokensField = maxTokensField,
+            systemRole = systemRole.ifBlank { "system" },
+            replayReasoning = replayReasoning,
+            retries = retries.coerceIn(0, 5),
+        ),
     )
-    ProviderKind.ANTHROPIC -> AnthropicClient(baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = vision)
+    ProviderKind.ANTHROPIC -> AnthropicClient(
+        baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = vision,
+        maxTokens = maxTokens.takeIf { it > 0 } ?: 4096, extraHeaders = headers, retries = retries.coerceIn(0, 5),
+    )
 }

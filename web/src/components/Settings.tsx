@@ -1,11 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ReactNode, useEffect, useState } from 'react';
-import { call, onNative, type Diagnostics, type Preset, type Provider, type Settings } from '../bridge';
+import { useEffect, useState } from 'react';
+import { call, onNative, type Diagnostics, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
+import { Models } from './Models';
+import { Field, Group, Toggle } from './ui';
 
 export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
+
+type TestResult = { ok: boolean; message: string } | 'pending';
 
 const tabs: { key: Tab; label: string }[] = [
   { key: 'models', label: 'Modelos' },
@@ -57,155 +61,6 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
         </div>
       </motion.section>
     </motion.div>
-  );
-}
-
-/* ---------- Modelos ---------- */
-
-type Draft = Omit<Provider, 'hasKey'> & { apiKey: string; keyHint?: string; autoFetch?: boolean };
-type TestResult = { ok: boolean; message: string } | 'pending';
-
-/** Model field plus a list fetched live from the provider, so retired default models are easy to replace. */
-function ModelPicker({ draft, onPick, autoFetch }: { draft: Draft; onPick: (model: string) => void; autoFetch: boolean }) {
-  const [state, setState] = useState<{ models: string[]; message?: string } | 'loading' | null>(null);
-  const [filter, setFilter] = useState('');
-
-  useEffect(
-    () =>
-      onNative((type, p) => {
-        if (type === 'models') setState({ models: p.models ?? [], message: p.ok ? p.message : p.message ?? 'Falhou' });
-      }),
-    [],
-  );
-
-  const fetchModels = () => {
-    setState('loading');
-    call('listModels', { id: draft.id, kind: draft.kind, baseUrl: draft.baseUrl, apiKey: draft.apiKey });
-  };
-
-  useEffect(() => { if (autoFetch) fetchModels(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const visible = state && state !== 'loading'
-    ? state.models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase()))
-    : [];
-
-  return (
-    <div className="field">
-      <span className="field-label">Modelo</span>
-      <div className="model-row">
-        <input className="mono" value={draft.model} autoCapitalize="off" spellCheck={false} onChange={(e) => onPick(e.target.value)} />
-        <button className="btn sm" disabled={!draft.baseUrl || state === 'loading'} onClick={fetchModels}>
-          {state === 'loading' ? 'Buscando…' : 'Buscar modelos'}
-        </button>
-      </div>
-      {state && state !== 'loading' && (
-        <>
-          {state.message && <span className={`field-hint ${state.models.length ? '' : 'test bad'}`}>{state.message}</span>}
-          {state.models.length > 8 && (
-            <input className="mono" value={filter} placeholder="Filtrar modelos" autoCapitalize="off" onChange={(e) => setFilter(e.target.value)} />
-          )}
-          {state.models.length > 0 && (
-            <div className="model-list">
-              {visible.map((m) => (
-                <button key={m} className={`chip ${m === draft.model ? 'on' : ''}`} onClick={() => onPick(m)}>{m}</button>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {!state && <span className="field-hint">Use Buscar modelos para ver os que a sua chave pode usar</span>}
-    </div>
-  );
-}
-
-function Models({ settings }: { settings: Settings }) {
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [tests, setTests] = useState<Record<string, TestResult>>({});
-
-  useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [p.id]: p }))), []);
-
-  const fromPreset = (p: Preset) =>
-    setDraft({ id: '', name: p.name, kind: p.kind, baseUrl: p.baseUrl, model: p.model, vision: p.vision, apiKey: '', keyHint: p.keyHint });
-
-  const save = () => {
-    if (!draft) return;
-    const { apiKey, keyHint: _hint, autoFetch: _auto, ...provider } = draft;
-    const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
-    setDraft(null);
-    setTests((t) => ({ ...t, [id]: 'pending' }));
-    call('testProvider', { id });
-  };
-
-  if (draft) {
-    const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
-    return (
-      <div className="form">
-        <button className="back" onClick={() => setDraft(null)}><Icon.chevron width={16} height={16} /> Modelos</button>
-        <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-        <Field label="Protocolo" group>
-          <div className="seg">
-            {(['OPENAI_COMPATIBLE', 'ANTHROPIC'] as const).map((k) => (
-              <button key={k} className={draft.kind === k ? 'on' : ''} onClick={() => set({ kind: k })}>
-                {k === 'ANTHROPIC' ? 'Anthropic' : 'Compatível com OpenAI'}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
-        <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
-          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
-        </Field>
-        <ModelPicker draft={draft} onPick={(model) => set({ model })} autoFetch={!!draft.autoFetch} />
-        <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela" value={draft.vision} onChange={(v) => set({ vision: v })} />
-        <button className="btn primary" disabled={!draft.baseUrl || !draft.model} onClick={save}>Salvar e testar</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="stack">
-      {settings.providers.length > 0 && (
-        <Group title="Seus modelos">
-          {settings.providers.map((p) => {
-            const active = p.id === settings.activeProviderId;
-            const test = tests[p.id];
-            return (
-              <div key={p.id} className="row" onClick={() => call('setActiveProvider', { id: p.id })}>
-                <span className={`ring ${active ? 'done' : ''}`} aria-label={active ? 'Em uso' : 'Usar este'} />
-                <div className="row-main">
-                  <span>{p.name}</span>
-                  <small className="mono">{p.model}{p.hasKey ? '' : ' · sem chave'}</small>
-                  {p.keyPreview && <small className="mono">chave {p.keyPreview}</small>}
-                  {test && (
-                    <small className={`test ${test === 'pending' ? '' : test.ok ? 'ok' : 'bad'}`}>
-                      {test === 'pending' ? 'Testando conexão…' : test.message}
-                    </small>
-                  )}
-                  {test && test !== 'pending' && !test.ok && (
-                    <button className="btn sm fix" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '', autoFetch: true }); }}>
-                      Trocar modelo
-                    </button>
-                  )}
-                </div>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); setDraft({ ...p, apiKey: '' }); }} aria-label="Editar"><Icon.edit width={18} height={18} /></button>
-                <button className="icon-btn" onClick={(e) => { e.stopPropagation(); call('deleteProvider', { id: p.id }); }} aria-label="Remover"><Icon.trash width={18} height={18} /></button>
-              </div>
-            );
-          })}
-        </Group>
-      )}
-      <Group title="Adicionar">
-        {settings.presets.map((p) => (
-          <button key={p.name} className="row" onClick={() => fromPreset(p)}>
-            <div className="row-main">
-              <span>{p.name}</span>
-              {p.model && <small className="mono">{p.model}</small>}
-            </div>
-            <Icon.plus className="row-end" width={18} height={18} />
-          </button>
-        ))}
-      </Group>
-    </div>
   );
 }
 
@@ -646,39 +501,5 @@ function PermRow({ ok, title, text, action, onAction }: { ok: boolean; title: st
       </div>
       {!ok && <button className="btn sm" onClick={onAction}>{action}</button>}
     </div>
-  );
-}
-
-/* ---------- shared ---------- */
-
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <section className="group">
-      {title && <h3>{title}</h3>}
-      <div className="group-body">{children}</div>
-    </section>
-  );
-}
-
-function Field({ label, hint, children, group }: { label: string; hint?: string; children: ReactNode; group?: boolean }) {
-  const Tag = group ? 'div' : 'label';
-  return (
-    <Tag className="field">
-      <span className="field-label">{label}</span>
-      {children}
-      {hint && <span className="field-hint">{hint}</span>}
-    </Tag>
-  );
-}
-
-function Toggle({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button className="toggle" role="switch" aria-checked={value} onClick={() => onChange(!value)}>
-      <span className="toggle-text">
-        <span className="field-label">{label}</span>
-        {hint && <span className="field-hint">{hint}</span>}
-      </span>
-      <span className={`switch ${value ? 'on' : ''}`}><span className="knob" /></span>
-    </button>
   );
 }

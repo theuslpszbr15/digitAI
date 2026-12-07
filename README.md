@@ -17,21 +17,40 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.5.1.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.6.0.apk`.
 
 O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma chave própria e troque o `signingConfig` em `app/build.gradle.kts`.
 
 ## Modelos e provedores
 
-| Provedor | Chave | Observação |
-|---|---|---|
-| Groq | começa com `gsk_` (console.groq.com) | Grátis e costuma responder em 1 a 2 s. Boa primeira escolha para o agente. |
-| Google Gemini | `AIza…` ou `AQ.…` (aistudio.google.com) | Os nomes de modelo mudam rápido; use **Buscar modelos**. Modelos novos podem ficar sobrecarregados. |
-| OpenAI | `sk-…` | Aceita imagens (marque *Enxerga imagens*). |
-| Anthropic (Claude) | `sk-ant-…` | API nativa. |
-| DeepSeek, OpenRouter, GitHub Models | a do próprio serviço | GitHub Models usa um token do GitHub com escopo `models:read`. |
-| Cloudflare Workers AI | token da Cloudflare | Troque `SEU_ACCOUNT_ID` na URL pelo id da sua conta. |
-| Ollama / LM Studio | normalmente nenhuma | Use o IP do PC na rede local. |
+O catálogo traz **33 provedores e mais de 300 modelos**: DeepSeek, OpenAI, Anthropic, Google Gemini, Groq, xAI, Mistral, OpenRouter, Together, Fireworks, Cerebras, NVIDIA NIM, Hugging Face, Moonshot (Kimi), Z.AI (GLM), MiniMax, Qwen, Xiaomi MiMo, Baseten, OpenCode Zen, Vercel AI Gateway, Cloudflare Workers AI, GitHub Models, Ollama/LM Studio e dois "Personalizado" (compatível OpenAI e compatível Anthropic). Em **Configurações › Modelos** há busca, e cada provedor já vem com endereço, modelos, janela de contexto, visão e níveis de raciocínio.
+
+O catálogo foi extraído do DeepSeek Harness, que usa o catálogo do [pi-ai](https://pi.dev); `tools/gen-provider-catalog.mjs` o regenera.
+
+**Tudo é ajustável** (Avançado, dentro de cada provedor), no mesmo espírito do harness do DeepSeek:
+
+| Ajuste | Para quê |
+|---|---|
+| URL base e protocolo | Qualquer gateway compatível com OpenAI ou com a Anthropic |
+| Modelo | Lista do catálogo e lista ao vivo (**Buscar modelos**) com a sua chave |
+| Raciocínio | Desligado, mínimo, baixo, médio, alto, muito alto ou máximo, só os níveis que o modelo aceita |
+| Formato do raciocínio | OpenAI, DeepSeek, Z.AI, Qwen, OpenRouter, Together, campo `thinking` ou Ant Ling |
+| Nomes dos níveis | Para gateways que chamam `max` de outra coisa (`max=ultra`) |
+| Devolver o raciocínio | Modelos de raciocínio estilo DeepSeek exigem receber o `reasoning_content` de volta |
+| Janela de contexto e limite de resposta | O Digit resume a conversa antes de estourar a janela do modelo |
+| Campo do limite e papel do sistema | `max_tokens` ou `max_completion_tokens`; `system` ou `developer` |
+| Cabeçalhos HTTP | Um por linha. A chave de API nunca vai aqui |
+| Novas tentativas | De 0 a 5 em caso de 429 ou erro do servidor |
+
+Dá para **copiar a configuração de um provedor como JSON (sem a chave)** e **colar em outro aparelho** em *Importar*.
+
+| Dica | |
+|---|---|
+| Groq | Grátis e costuma responder em 1 a 2 s. Boa primeira escolha para o agente. |
+| Google Gemini | Os nomes de modelo mudam rápido; use **Buscar modelos**. |
+| GitHub Models | Usa um token do GitHub com escopo `models:read`. |
+| Cloudflare Workers AI | Troque `SEU_ACCOUNT_ID` na URL pelo id da sua conta. |
+| Ollama / LM Studio | Normalmente sem chave. Use o IP do PC na rede local. |
 
 **Velocidade.** O agente faz várias chamadas por pedido, então um modelo que leva 20 s por resposta deixa tudo lento. Prefira modelos rápidos ("flash", "mini", Groq). No Gemini o app já pede pouco raciocínio, e em erros de sobrecarga (429, 500, 502, 503, 504) tenta de novo sozinho depois de 2, 5 e 10 s.
 
@@ -104,7 +123,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (62 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (72 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ## Primeiro uso (no celular)

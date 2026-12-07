@@ -99,6 +99,16 @@ const server = http.createServer(async (req, res) => {
     console.log(`[${new Date().toLocaleTimeString()}] mock-stall -> sem resposta`);
     return; // never answers; the client's watchdog has to give up
   }
+  if (payload.model === 'mock-think') {
+    // Behaves like a DeepSeek thinking model: the reasoning must come back on every assistant message.
+    console.log(`[${new Date().toLocaleTimeString()}] mock-think campos: thinking=${JSON.stringify(payload.thinking)} effort=${payload.reasoning_effort} max_tokens=${payload.max_tokens} sysrole=${payload.messages[0]?.role} extra=${JSON.stringify(req.headers['x-teste'] ?? null)}`);
+    const missing = payload.messages.some((m) => m.role === 'assistant' && !('reasoning_content' in m));
+    if (missing) {
+      res.statusCode = 400; res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ error: { message: 'The reasoning_content in the thinking mode must be passed back to the API.' } }));
+    }
+    payload.__think = true;
+  }
   if (String(payload.messages[0]?.content).includes('Você resume conversas')) {
     console.log(`[${new Date().toLocaleTimeString()}] resumo pedido`);
     res.setHeader('Content-Type', 'application/json');
@@ -114,13 +124,14 @@ const server = http.createServer(async (req, res) => {
   if (step.delay) await new Promise((r) => setTimeout(r, step.delay));
   if (step.status) { res.statusCode = step.status; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(step.body)); }
 
-  const message = { role: 'assistant', content: step.text ?? null, ...(step.tools ? { tool_calls: step.tools } : {}) };
+  const message = { role: 'assistant', content: step.text ?? null, ...(payload.__think ? { reasoning_content: 'pensei um pouco' } : {}), ...(step.tools ? { tool_calls: step.tools } : {}) };
   if (!payload.stream) {
     res.setHeader('Content-Type', 'application/json');
     return res.end(JSON.stringify({ choices: [{ message, finish_reason: step.tools ? 'tool_calls' : 'stop' }] }));
   }
   res.setHeader('Content-Type', 'text/event-stream');
   const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+  if (payload.__think) { send({ reasoning_content: 'pensei ' }); send({ reasoning_content: 'um pouco' }); }
   if (step.text) {
     send({ role: 'assistant', content: '' });
     for (const word of step.text.split(/(?<= )/)) { send({ content: word }); await new Promise((r) => setTimeout(r, 60)); }

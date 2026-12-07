@@ -15,8 +15,9 @@ private fun errorMessage(obj: JsonObject): String? {
 }
 
 /** Assembles an OpenAI-style `chat.completion.chunk` stream (text deltas and fragmented tool calls) into one reply. */
-internal class OpenAiStream(private val onText: (String) -> Unit) {
+internal class OpenAiStream(private val onText: (String) -> Unit, private val keepReasoning: Boolean = false) {
     private val text = StringBuilder()
+    private val reasoning = StringBuilder()
     private val calls = linkedMapOf<Int, PartialCall>()
     private var lastIndex = -1
 
@@ -29,6 +30,7 @@ internal class OpenAiStream(private val onText: (String) -> Unit) {
         val obj = runCatching { LlmJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
         errorMessage(obj)?.let { throw LlmException("Erro do provedor: $it") }
         val delta = ((obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("delta") as? JsonObject ?: return
+        if (keepReasoning) Reasoning.textOf(delta)?.let { reasoning.append(it) }
         (delta["content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
             started = true
             text.append(it)
@@ -59,6 +61,7 @@ internal class OpenAiStream(private val onText: (String) -> Unit) {
         calls.entries.filter { it.value.name.isNotEmpty() }.map { (i, p) ->
             ToolCall(p.id ?: "call_$i", p.name, parseArguments(p.args.toString()))
         },
+        reasoning.toString().takeIf { keepReasoning && it.isNotEmpty() },
     )
 }
 

@@ -31,10 +31,36 @@ export interface Provider {
   vision: boolean;
   hasKey?: boolean;
   keyPreview?: string | null;
+  preset?: string;
+  headers?: Record<string, string>;
+  contextWindow?: number;
+  maxTokens?: number;
+  reasoning?: string;
+  thinkingFormat?: string;
+  maxTokensField?: string;
+  systemRole?: string;
+  replayReasoning?: boolean;
+  effortMap?: Record<string, string>;
+  retries?: number;
 }
 
-export interface Preset extends Omit<Provider, 'id' | 'hasKey'> {
+export interface CatalogModel { id: string; name: string; contextWindow: number; maxTokens: number; vision: boolean; reasoning: boolean; levels: string[] }
+
+export interface CatalogProvider {
+  id: string;
+  name: string;
+  kind: Provider['kind'];
+  baseUrl: string;
   keyHint: string;
+  note?: string;
+  defaultModel: string;
+  vision: boolean;
+  thinkingFormat: string;
+  maxTokensField: string;
+  systemRole: string;
+  replayReasoning: boolean;
+  headers?: Record<string, string>;
+  models: CatalogModel[];
 }
 
 export interface Settings {
@@ -50,7 +76,6 @@ export interface Settings {
   stallSeconds: number;
   contextBudgetTokens: number;
   linux: { supported: boolean; installed: boolean; busy: boolean; message: string | null; version: string };
-  presets: Preset[];
   permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
   version: string;
   voiceAvailable?: boolean;
@@ -133,16 +158,18 @@ export function call<T = unknown>(method: string, args: Record<string, unknown> 
 }
 
 /* ---------- Browser mock so the UI can be developed with `npm run dev` ---------- */
-const presets: Preset[] = [
-  { name: 'DeepSeek', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', vision: false, keyHint: 'platform.deepseek.com' },
-  { name: 'Groq', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', vision: false, keyHint: 'console.groq.com' },
-  { name: 'Anthropic (Claude)', kind: 'ANTHROPIC', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', vision: true, keyHint: 'console.anthropic.com' },
+const mockCatalog: CatalogProvider[] = [
+  { id: 'deepseek', name: 'DeepSeek', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.deepseek.com/v1', keyHint: 'platform.deepseek.com', defaultModel: 'deepseek-flash', vision: true, thinkingFormat: 'deepseek', maxTokensField: 'max_tokens', systemRole: 'system', replayReasoning: true,
+    models: [{ id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxTokens: 384000, vision: true, reasoning: true, levels: ['off', 'low', 'high', 'max'] }, { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 1000000, maxTokens: 384000, vision: false, reasoning: true, levels: ['off', 'high', 'max'] }] },
+  { id: 'groq', name: 'Groq', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.groq.com/openai/v1', keyHint: 'console.groq.com', defaultModel: 'llama-3.1-8b-instant', vision: false, thinkingFormat: '', maxTokensField: '', systemRole: 'system', replayReasoning: false,
+    models: [{ id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', contextWindow: 131072, maxTokens: 8192, vision: false, reasoning: false, levels: [] }] },
+  { id: 'custom', name: 'Personalizado (compatível OpenAI)', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://', keyHint: 'Chave do seu provedor', defaultModel: '', vision: false, thinkingFormat: '', maxTokensField: '', systemRole: 'system', replayReasoning: false, models: [] },
 ];
 const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
   fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
-  theme: 'escuro', presets, permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
+  theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
   version: 'dev', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
@@ -165,6 +192,7 @@ const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t,
 function mock(method: string, a: any): unknown {
   switch (method) {
     case 'snapshot': return { state: mockState, settings: mockSettings };
+    case 'catalog': return mockCatalog;
     case 'saveProvider': {
       const id = a.provider.id || String(seq++);
       mockSettings.providers = [...mockSettings.providers.filter((p) => p.id !== id), { ...a.provider, id, hasKey: !!a.apiKey }];

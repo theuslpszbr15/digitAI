@@ -18,7 +18,7 @@ object Compaction {
 
     private fun chars(m: ChatMessage): Int = when (m) {
         is ChatMessage.User -> m.text.length
-        is ChatMessage.Assistant -> (m.text?.length ?: 0) + m.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
+        is ChatMessage.Assistant -> (m.text?.length ?: 0) + (m.reasoning?.length ?: 0) + m.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
         is ChatMessage.ToolResult -> m.content.length + m.name.length
     }
 

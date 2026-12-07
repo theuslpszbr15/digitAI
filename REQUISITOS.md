@@ -67,6 +67,10 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF36 | Buscar a lista de modelos que a chave pode usar, direto do provedor, com filtro | ✅ |
 | RF37 | Repetir sozinho em erros temporários do provedor (429, 500, 502, 503, 504) | ✅ |
 | RF38 | Limpar a chave colada (espaços, quebras de linha, aspas, `Bearer`, caracteres invisíveis) e mostrar uma prévia da chave salva | ✅ |
+| RF38b | Catálogo de 33 provedores e 300+ modelos com busca, endereço, janela de contexto, visão e níveis de raciocínio | ✅ |
+| RF38c | Ajuste fino por provedor: protocolo, URL, cabeçalhos, nível e formato do raciocínio, nomes dos níveis, devolver `reasoning_content`, contexto, limite de resposta, papel do sistema, tentativas | ✅ |
+| RF38d | Copiar a configuração de um provedor como JSON (sem chave) e importar em outro aparelho | ✅ |
+| RF38e | A janela de contexto do modelo limita o orçamento de compactação da conversa | ✅ |
 
 ### Conta e sincronização (Cloudflare)
 | ID | Requisito | Status |

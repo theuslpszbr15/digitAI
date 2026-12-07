@@ -19,7 +19,7 @@ sealed interface ChatMessage {
 
     @Serializable
     @SerialName("assistant")
-    data class Assistant(val text: String?, val toolCalls: List<ToolCall> = emptyList()) : ChatMessage
+    data class Assistant(val text: String?, val toolCalls: List<ToolCall> = emptyList(), val reasoning: String? = null) : ChatMessage
 
     @Serializable
     @SerialName("tool")
@@ -34,7 +34,7 @@ sealed interface ChatMessage {
 
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
 
-data class LlmReply(val text: String?, val toolCalls: List<ToolCall>)
+data class LlmReply(val text: String?, val toolCalls: List<ToolCall>, val reasoning: String? = null)
 
 class LlmException(message: String, val statusCode: Int? = null) : Exception(message)
 

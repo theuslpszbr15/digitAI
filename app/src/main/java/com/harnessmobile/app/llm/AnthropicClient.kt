@@ -22,20 +22,20 @@ class AnthropicClient(
     private val model: String,
     private val supportsVision: Boolean = true,
     private val maxTokens: Int = 4096,
+    private val extraHeaders: Map<String, String> = emptyMap(),
+    private val retries: Int = 3,
     private val http: OkHttpClient = defaultHttpClient,
 ) : LlmClient {
 
+    private val headers get() = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01") + extraHeaders
+
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply {
-        val headers = mapOf(
-            "x-api-key" to apiKey,
-            "anthropic-version" to "2023-06-01",
-        )
-        val response = http.postJson("${baseUrl.trimEnd('/')}/v1/messages", headers, buildRequest(system, messages, tools))
+        val response = http.postJson("${baseUrl.trimEnd('/')}/v1/messages", headers, buildRequest(system, messages, tools), retries)
         return parseResponse(response)
     }
 
     override suspend fun listModels(): List<String> =
-        parseModelIds(http.getJson("${baseUrl.trimEnd('/')}/v1/models?limit=100", mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")))
+        parseModelIds(http.getJson("${baseUrl.trimEnd('/')}/v1/models?limit=100", headers))
 
     override suspend fun completeStreaming(
         system: String,
@@ -45,13 +45,13 @@ class AnthropicClient(
     ): LlmReply {
         val stream = AnthropicStream(onText)
         var plain: JsonObject? = null
-        val headers = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
         try {
             http.streamSse(
                 "${baseUrl.trimEnd('/')}/v1/messages", headers,
                 JsonObject(buildRequest(system, messages, tools) + ("stream" to JsonPrimitive(true))),
                 onData = stream::feed,
                 onBody = { plain = runCatching { LlmJson.parseToJsonElement(it).jsonObject }.getOrNull() },
+                maxRetries = retries,
             )
         } catch (e: LlmException) {
             if (e.statusCode in setOf(400, 404, 405, 415, 422, 501) && !stream.started) {

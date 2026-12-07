@@ -31,14 +31,15 @@ internal val defaultHttpClient: OkHttpClient by lazy {
 private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
 /** POSTs JSON and returns the parsed object; cancelling the coroutine cancels the HTTP call. */
-internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
+internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, String>, body: JsonObject, maxRetries: Int = Int.MAX_VALUE): JsonObject {
     // Providers return 429/5xx during demand spikes; a short backoff usually clears it.
     var attempt = 0
+    val limit = minOf(RETRY_DELAYS_MS.size, maxRetries)
     while (true) {
         try {
             return postJsonOnce(url, headers, body)
         } catch (e: LlmException) {
-            if (e.statusCode !in RETRYABLE || attempt >= RETRY_DELAYS_MS.size) throw e
+            if (e.statusCode !in RETRYABLE || attempt >= limit) throw e
             kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
         }
     }
@@ -58,15 +59,17 @@ internal suspend fun OkHttpClient.streamSse(
     body: JsonObject,
     onData: (String) -> Unit,
     onBody: (String) -> Unit,
+    maxRetries: Int = Int.MAX_VALUE,
 ) {
     var attempt = 0
+    val limit = minOf(RETRY_DELAYS_MS.size, maxRetries)
     while (true) {
         var delivered = false
         try {
             streamSseOnce(url, headers, body, { delivered = true; onData(it) }, { delivered = true; onBody(it) })
             return
         } catch (e: LlmException) {
-            if (delivered || e.statusCode !in RETRYABLE || attempt >= RETRY_DELAYS_MS.size) throw e
+            if (delivered || e.statusCode !in RETRYABLE || attempt >= limit) throw e
             kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
         }
     }

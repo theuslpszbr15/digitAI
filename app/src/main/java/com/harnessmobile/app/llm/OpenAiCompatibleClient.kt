@@ -16,6 +16,17 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
 
+/** Per-provider wire tweaks; the defaults reproduce plain OpenAI Chat Completions. */
+data class OpenAiTuning(
+    val thinkingFormat: String = "openai",
+    val effortMap: Map<String, String> = emptyMap(),
+    val maxTokens: Int = 0,
+    val maxTokensField: String = "",
+    val systemRole: String = "system",
+    val replayReasoning: Boolean = false,
+    val retries: Int = 3,
+)
+
 /**
  * Chat Completions client for every OpenAI-compatible API:
  * OpenAI, DeepSeek, Groq, GitHub Models, OpenRouter, Gemini (OpenAI endpoint), Ollama, LM Studio...
@@ -26,9 +37,10 @@ class OpenAiCompatibleClient(
     private val model: String,
     private val supportsVision: Boolean,
     private val extraHeaders: Map<String, String> = emptyMap(),
-    /** Sent as `reasoning_effort` when set; dropped automatically if the provider rejects it. */
+    /** Thinking level to send (see [Reasoning]); dropped automatically if the provider rejects it. */
     private val reasoningEffort: String? = null,
     private val http: OkHttpClient = defaultHttpClient,
+    private val tuning: OpenAiTuning = OpenAiTuning(),
 ) : LlmClient {
 
     @Volatile
@@ -41,17 +53,19 @@ class OpenAiCompatibleClient(
 
     private val chatUrl get() = "${baseUrl.trimEnd('/')}/chat/completions"
 
-    /** Runs [block]; if the provider rejects `reasoning_effort`, drops it for good and runs [block] again. */
+    /** Runs [block]; if the provider rejects the thinking fields, drops them for good and runs [block] again. */
     private suspend fun <T> withReasoningFallback(block: suspend () -> T): T = try {
         block()
     } catch (e: LlmException) {
-        if (!sendReasoning || e.statusCode != 400 || e.message?.contains("reasoning", ignoreCase = true) != true) throw e
+        val msg = e.message.orEmpty()
+        val rejected = listOf("reasoning", "thinking", "effort").any { msg.contains(it, ignoreCase = true) }
+        if (!sendReasoning || e.statusCode != 400 || !rejected) throw e
         sendReasoning = false
         block()
     }
 
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply =
-        parseResponse(withReasoningFallback { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools)) })
+        parseResponse(withReasoningFallback { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools), tuning.retries) })
 
     override suspend fun completeStreaming(
         system: String,
@@ -59,7 +73,7 @@ class OpenAiCompatibleClient(
         tools: List<ToolSpec>,
         onText: (String) -> Unit,
     ): LlmReply {
-        val stream = OpenAiStream(onText)
+        val stream = OpenAiStream(onText, tuning.replayReasoning)
         var plain: JsonObject? = null
         try {
             withReasoningFallback {
@@ -67,6 +81,7 @@ class OpenAiCompatibleClient(
                     chatUrl, authHeaders(), JsonObject(buildRequest(system, messages, tools) + ("stream" to JsonPrimitive(true))),
                     onData = stream::feed,
                     onBody = { plain = runCatching { LlmJson.parseToJsonElement(it).jsonObject }.getOrNull() },
+                    maxRetries = tuning.retries,
                 )
             }
         } catch (e: LlmException) {
@@ -91,7 +106,8 @@ class OpenAiCompatibleClient(
 
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {
         put("model", model)
-        if (sendReasoning) put("reasoning_effort", reasoningEffort)
+        if (sendReasoning) Reasoning.params(tuning.thinkingFormat, reasoningEffort, tuning.effortMap).forEach { (k, v) -> put(k, v) }
+        if (tuning.maxTokens > 0 && tuning.maxTokensField.isNotBlank()) put(tuning.maxTokensField, tuning.maxTokens)
         put("messages", buildMessages(system, messages))
         if (tools.isNotEmpty()) {
             putJsonArray("tools") {
@@ -111,7 +127,7 @@ class OpenAiCompatibleClient(
     }
 
     private fun buildMessages(system: String, messages: List<ChatMessage>): JsonArray = buildJsonArray {
-        addJsonObject { put("role", "system"); put("content", system) }
+        addJsonObject { put("role", tuning.systemRole); put("content", system) }
         // Tool messages cannot carry images in this API, so screenshots are forwarded in a user message after the tool batch.
         val pendingImages = mutableListOf<ImageData>()
         fun flushImages() {
@@ -143,6 +159,8 @@ class OpenAiCompatibleClient(
                 is ChatMessage.Assistant -> addJsonObject {
                     put("role", "assistant")
                     if (message.text.isNullOrEmpty()) put("content", JsonNull) else put("content", message.text)
+                    // Thinking models that demand their reasoning back reject a history without the field, so send "" when it is missing.
+                    if (tuning.replayReasoning) put("reasoning_content", message.reasoning.orEmpty())
                     if (message.toolCalls.isNotEmpty()) {
                         putJsonArray("tool_calls") {
                             message.toolCalls.forEach { call ->
@@ -196,6 +214,9 @@ class OpenAiCompatibleClient(
                 },
             )
         }.orEmpty()
-        return LlmReply(text?.takeIf { it.isNotBlank() }, toolCalls)
+        return LlmReply(
+            text?.takeIf { it.isNotBlank() }, toolCalls,
+            if (tuning.replayReasoning) Reasoning.textOf(message) else null,
+        )
     }
 }

@@ -46,7 +46,7 @@ class AgentLoop(
             Compaction.compact(client, systemPrompt, history, contextBudgetTokens)?.let { onEvent(AgentEvent.Compacted(it)) }
 
             val reply = client.completeStreaming(systemPrompt, history, specs) { onEvent(AgentEvent.AssistantDelta(it)) }
-            history += ChatMessage.Assistant(reply.text, reply.toolCalls)
+            history += ChatMessage.Assistant(reply.text, reply.toolCalls, reply.reasoning)
             reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
 
             if (reply.toolCalls.isEmpty()) {

@@ -228,7 +228,9 @@ class AgentSession(private val app: HarnessApp) {
                     maxSteps = settings.maxSteps,
                     requireApproval = settings.confirmSensitive,
                     approver = ::requestApproval,
-                    contextBudgetTokens = settings.contextBudgetTokens,
+                    // A small model cannot take the slider's budget: never plan for more than 60% of its real window.
+                    contextBudgetTokens = provider.contextWindow.takeIf { it > 0 }
+                        ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens,
                     onEvent = ::onEvent,
                 )
                 loop.run(history)

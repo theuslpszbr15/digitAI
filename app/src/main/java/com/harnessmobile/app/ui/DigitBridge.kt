@@ -25,13 +25,13 @@ import com.harnessmobile.app.device.HarnessAccessibilityService
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.ProviderConfig
 import com.harnessmobile.app.llm.ProviderKind
-import com.harnessmobile.app.llm.ProviderPresets
 import com.harnessmobile.app.llm.createClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -140,19 +140,24 @@ class DigitBridge(
             "testMcp" -> app.settings.settings.value.mcpServers.firstOrNull { it.name == a.s("name") }?.let { testMcp(it) }
             "approve" -> session.resolveApproval(a.l("id") ?: 0, a.b("allow") == true)
             "saveProvider" -> {
-                val p = a["provider"]!!.jsonObject
-                val config = ProviderConfig(
-                    id = p.s("id")?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
-                    name = p.s("name").orEmpty().ifBlank { "Provedor" },
-                    kind = ProviderKind.valueOf(p.s("kind") ?: ProviderKind.OPENAI_COMPATIBLE.name),
-                    baseUrl = p.s("baseUrl").orEmpty().trim(),
-                    model = p.s("model").orEmpty().trim(),
-                    vision = p.b("vision") == true,
+                val raw = a["provider"]!!.jsonObject
+                val decoded = com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(ProviderConfig.serializer(), raw)
+                val config = decoded.copy(
+                    id = decoded.id.ifBlank { UUID.randomUUID().toString() },
+                    name = decoded.name.ifBlank { "Provedor" },
+                    baseUrl = decoded.baseUrl.trim(),
+                    model = decoded.model.trim(),
+                    headers = decoded.headers.filterKeys { it.isNotBlank() }.mapKeys { it.key.trim() }.mapValues { it.value.trim() },
+                    contextWindow = decoded.contextWindow.coerceAtLeast(0),
+                    maxTokens = decoded.maxTokens.coerceAtLeast(0),
+                    retries = decoded.retries.coerceIn(0, 5),
+                    systemRole = decoded.systemRole.takeIf { it in setOf("system", "developer") } ?: "system",
                 )
                 // null apiKey = keep the stored one; empty string = remove it.
                 app.settings.saveProvider(config, a.s("apiKey"))
                 return JsonPrimitive(config.id)
             }
+            "catalog" -> return catalog
             "deleteProvider" -> app.settings.deleteProvider(a.s("id").orEmpty())
             "setActiveProvider" -> app.settings.update { it.copy(activeProviderId = a.s("id")) }
             "testProvider" -> testProvider(a.s("id").orEmpty())
@@ -259,6 +264,7 @@ class DigitBridge(
             baseUrl = a.s("baseUrl").orEmpty().trim(),
             model = "",
             vision = false,
+            headers = (a["headers"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty(),
         )
         scope.launch {
             val payload = try {
@@ -381,16 +387,27 @@ class DigitBridge(
         },
     )
 
+    /** Provider catalog (assets/providers.json, built by tools/gen-provider-catalog.mjs); sent once on demand, not with every settings push. */
+    private val catalog: JsonElement by lazy {
+        runCatching {
+            val text = activity.assets.open("providers.json").bufferedReader().use { it.readText() }
+            Json.parseToJsonElement(text).jsonObject["providers"]!!
+        }.getOrElse { JsonArray(emptyList()) }
+    }
+
     fun settingsJson(): JsonObject {
         val s = app.settings.settings.value
         return buildJsonObject {
             putJsonArray("providers") {
                 s.providers.forEach { p ->
-                    addJsonObject {
-                        put("id", p.id); put("name", p.name); put("kind", p.kind.name); put("baseUrl", p.baseUrl)
-                        put("model", p.model); put("vision", p.vision); put("hasKey", app.settings.hasApiKey(p.id))
-                        put("keyPreview", keyPreview(app.settings.apiKey(p.id)))
-                    }
+                    add(
+                        JsonObject(
+                            com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(ProviderConfig.serializer(), p).jsonObject + mapOf(
+                                "hasKey" to JsonPrimitive(app.settings.hasApiKey(p.id)),
+                                "keyPreview" to (keyPreview(app.settings.apiKey(p.id))?.let { JsonPrimitive(it) } ?: JsonNull),
+                            ),
+                        ),
+                    )
                 }
             }
             put("activeProviderId", s.activeProvider?.id)
@@ -403,14 +420,6 @@ class DigitBridge(
             put("extraInstructions", s.extraInstructions)
             put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")
             put("systemDark", activity.isSystemDark())
-            putJsonArray("presets") {
-                ProviderPresets.all.forEach { p ->
-                    addJsonObject {
-                        put("name", p.name); put("kind", p.kind.name); put("baseUrl", p.baseUrl)
-                        put("model", p.model); put("vision", p.vision); put("keyHint", p.keyHint)
-                    }
-                }
-            }
             putJsonObject("permissions") {
                 put("accessibility", isAccessibilityEnabled())
                 put("accessibilityConnected", HarnessAccessibilityService.instance != null)
