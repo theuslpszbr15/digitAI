@@ -195,7 +195,7 @@ class AgentSession(private val app: HarnessApp) {
             } catch (e: CancellationException) {
                 add(UiItem.Info(nextId(), "Interrompido."))
             } catch (e: Exception) {
-                add(UiItem.Info(nextId(), e.message ?: e.toString(), isError = true))
+                add(UiItem.Info(nextId(), com.harnessmobile.app.llm.ErrorHints.explain(e), isError = true))
             } finally {
                 val repaired = AgentLoop.repairHistory(history)
                 history.clear()

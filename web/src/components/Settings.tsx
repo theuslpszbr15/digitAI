@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ReactNode, useEffect, useState } from 'react';
-import { call, onNative, type Preset, type Provider, type Settings } from '../bridge';
+import { call, onNative, type Diagnostics, type Preset, type Provider, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
@@ -13,7 +13,7 @@ const tabs: { key: Tab; label: string }[] = [
   { key: 'integrations', label: 'APIs' },
   { key: 'agent', label: 'Agente' },
   { key: 'account', label: 'Conta' },
-  { key: 'perms', label: 'Permissões' },
+  { key: 'perms', label: 'Aparelho' },
 ];
 
 export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
@@ -442,19 +442,56 @@ function Account({ settings }: { settings: Settings }) {
 /* ---------- Permissões ---------- */
 
 function Perms({ settings }: { settings: Settings }) {
-  const p = settings.permissions;
-  const a11y = p.accessibility && p.accessibilityConnected;
+  const [diag, setDiag] = useState<Diagnostics | null>(null);
+  const [copied, setCopied] = useState(false);
+  const refresh = () => { try { setDiag(call<Diagnostics>('diagnostics')); } catch { /* keep the previous snapshot */ } };
+  // Permissions are granted on other screens, so look again whenever the user comes back.
+  useEffect(() => {
+    refresh();
+    const onShow = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', refresh);
+    return () => { document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', refresh); };
+  }, [settings.permissions.accessibility, settings.permissions.accessibilityConnected, settings.permissions.notifications]);
+
+  const copyReport = () => {
+    if (!diag) return;
+    call('copy', { text: diag.report });
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
   return (
     <div className="stack">
-      <Group>
-        <PermRow ok={a11y} title="Controle da tela" text="Acessibilidade › Apps instalados › Digit — agente" action="Abrir" onAction={() => call('openAccessibility')} />
-        <PermRow ok={p.notifications} title="Notificações" text="Progresso e Permitir/Negar fora do app" action="Permitir" onAction={() => call('requestNotifications')} />
-      </Group>
+      {diag && (
+        <Group title="Verificação">
+          {diag.checks.map((c) => (
+            <PermRow key={c.id} ok={c.ok} title={c.title} text={c.detail} action="Abrir" onAction={() => c.action && call(c.action)} />
+          ))}
+        </Group>
+      )}
+      {diag && (
+        <Group title={`Para não ser encerrado · ${diag.oem.family}`}>
+          <ol className="oem-steps small">
+            {diag.oem.steps.map((s) => <li key={s}>{s}</li>)}
+          </ol>
+          <button className="btn sm" onClick={() => call('openBatterySettings')}>
+            {diag.oem.canOpen ? 'Abrir tela do fabricante' : 'Abrir ajustes de bateria'}
+          </button>
+        </Group>
+      )}
       <p className="muted small">
         Se o Android disser que a configuração é restrita, abra a info do app, toque em ⋮ e escolha Permitir configurações restritas.
       </p>
-      <button className="btn" onClick={() => call('openAppInfo')}>Info do app</button>
-      <p className="muted small mono">Digit {settings.version}</p>
+      <div className="row-actions">
+        <button className="btn" onClick={() => call('openAppInfo')}>Info do app</button>
+        <button className="btn" onClick={copyReport} disabled={!diag}>{copied ? 'Copiado' : 'Copiar relatório'}</button>
+      </div>
+      {diag && (
+        <dl className="profile small mono">
+          {Object.entries(diag.profile).map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{v}</dd></div>))}
+        </dl>
+      )}
     </div>
   );
 }

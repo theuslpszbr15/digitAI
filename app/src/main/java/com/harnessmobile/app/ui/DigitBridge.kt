@@ -134,6 +134,8 @@ class DigitBridge(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             "requestNotifications" -> activity.runOnUiThread { activity.requestNotificationPermission() }
+            "diagnostics" -> return com.harnessmobile.app.compat.Diagnostics.json(activity, isAccessibilityEnabled(), notificationsAllowed())
+            "openBatterySettings" -> activity.runOnUiThread { com.harnessmobile.app.compat.Diagnostics.openBatterySettings(activity) }
             "openUrl" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.s("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)

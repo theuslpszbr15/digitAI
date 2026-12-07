@@ -39,11 +39,11 @@ O APK é de **debug**, assinado com a chave de debug. Para distribuir, gere uma 
 
 ## Ferramentas
 
-46 ferramentas nativas, mais as dos servidores MCP, em grupos que você liga e desliga em **Configurações › Ferramentas**. Várias foram inspiradas no núcleo e nos pacotes do [Pi](https://pi.dev).
+Dezenas de ferramentas nativas, mais as dos servidores MCP, em grupos que você liga e desliga em **Configurações › Ferramentas**. Várias foram inspiradas no núcleo e nos pacotes do [Pi](https://pi.dev).
 
 | Grupo | Ferramentas |
 |---|---|
-| Controle do celular | `read_screen`, `screenshot`, `tap_element`, `tap`, `find_and_tap`, `type_text`, `swipe`, `scroll`, `press_key`, `wait_for_text`, `open_app`, `list_apps`, `open_url`, `open_settings`, `device_info`, `wait`, `clipboard`, `flashlight`, `volume`, `media_control`, `set_alarm`, `set_timer`, `share_text` |
+| Controle do celular | `read_screen`, `screenshot`, `tap_element`, `tap`, `find_and_tap`, `type_text`, `swipe`, `swipe_on`, `scroll`, `press_key`, `wait_for_text`, `open_app`, `close_app`, `close_all_apps`, `list_apps`, `open_url`, `open_settings`, `device_info`, `wait`, `clipboard`, `flashlight`, `volume`, `media_control`, `set_alarm`, `set_timer`, `share_text` |
 | Navegador do agente (estilo Playwright) | `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`, `browser_eval`, `browser_screenshot` |
 | Web e APIs | `web_search` (DuckDuckGo, sem chave), `fetch_url`, `http_request` |
 | Arquivos e terminal | `list_files`, `read_file`, `write_file`, `edit_file`, `find_files`, `grep`, `shell` |
@@ -54,6 +54,18 @@ O navegador do agente é uma WebView fora da tela: ele navega, preenche e lê si
 
 A lista completa de requisitos e o status de cada um estão em [REQUISITOS.md](REQUISITOS.md).
 
+## Funciona em qualquer celular?
+
+O Digit foi feito para rodar em vários aparelhos (Android 11+, qualquer marca, qualquer idioma) e com qualquer modelo de IA. O que isso significa na prática:
+
+- **Navegação por gestos ou por botões.** O agente usa `press_key` (voltar, início, recentes), que o Android entende nos dois modos. O modo é detectado e dito ao modelo no prompt.
+- **Fechar apps.** Não existe um botão X em todo aparelho. `close_app` encerra o processo do app e tenta remover o cartão dos recentes; `close_all_apps` procura o botão de limpar tudo por **texto em vários idiomas** e por **id**, rolando os recentes se ele estiver escondido, e diz com honestidade quando o aparelho não deixa fechar o cartão por gesto. `swipe_on` desliza sobre um elemento para dispensar notificações e itens.
+- **Aba Aparelho** (Configurações): verificação de acessibilidade, notificações, bateria e WebView; guia de bateria/início automático para Xiaomi, Samsung, Huawei/Honor, OPPO/Realme/OnePlus, vivo, Motorola, Tecno/Infinix, ASUS e Pixel; botão que abre a tela do fabricante; e **Copiar relatório** (modelo, versão do Android, navegação, WebView, sem chaves nem conversas), útil para reportar um problema.
+- **Modelos de IA.** Respostas em streaming, nova tentativa em 429/5xx, queda automática para a requisição sem streaming em provedores que não suportam, e mensagens de erro com dica (chave recusada, modelo aposentado, modelo sem suporte a ferramentas, conversa maior que a janela).
+- **Sem WebView ativo** o app explica como resolver em vez de fechar.
+
+**O que foi testado de verdade:** POCO X6 Pro (HyperOS 3, Android 16, gestos). As regras de Samsung, Pixel, Motorola, OPPO, vivo e Huawei estão cobertas por testes unitários com os textos conhecidos, mas **não foram testadas nesses aparelhos**. Se algo falhar no seu, abra a aba Aparelho, toque em *Copiar relatório* e abra uma issue com ele.
+
 ## Estrutura
 
 | Pasta | O que é |
@@ -61,7 +73,8 @@ A lista completa de requisitos e o status de cada um estão em [REQUISITOS.md](R
 | `web/` | Interface **React + Vite + motion**. O build vai para `app/src/main/assets/web` e roda numa WebView. |
 | `app/.../llm/` | Clientes compatível com OpenAI e Anthropic, mais os presets de provedores. |
 | `app/.../agent/` | `AgentLoop` (o harness), `AgentSession` (estado, conversas, sincronização), `ConversationStore`, serviço em primeiro plano, prompt. |
-| `app/.../tools/` | Ferramentas de tela, sistema, navegador, web, arquivos e organização. |
+| `app/.../tools/` | Ferramentas de tela, sistema, navegador, web, arquivos e organização. `RecentsHeuristics` guarda as regras (puras e testadas) para achar o "limpar tudo" em qualquer fabricante. |
+| `app/.../compat/` | Diagnóstico do aparelho e guias de bateria/início automático por fabricante. |
 | `app/.../mcp/` | Cliente MCP (Streamable HTTP). |
 | `app/.../device/` | `HarnessAccessibilityService` (os olhos e as mãos do agente) e `HeadlessBrowser` (navegador interno). |
 | `app/.../data/` | Configurações, `SecureStore` (Keystore) e `CloudClient` (sincronização). |
@@ -80,13 +93,13 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (22 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (40 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ## Primeiro uso (no celular)
 
 1. **Configurações › Modelos**: toque no **+** do provedor, cole a chave e toque em *Salvar e testar*. Se o teste falhar por modelo inexistente, edite o provedor e use **Buscar modelos**.
-2. **Configurações › Permissões**: ative *Digit — agente* em Acessibilidade. Em Xiaomi/HyperOS, se aparecer "configuração restrita", vá em Info do app › ⋮ › *Permitir configurações restritas*.
+2. **Configurações › Aparelho**: ative *Digit — agente* em Acessibilidade e siga o guia de bateria da sua marca. Em Xiaomi/HyperOS, se aparecer "configuração restrita", vá em Info do app › ⋮ › *Permitir configurações restritas*.
 3. Permita notificações: é por elas que você acompanha e aprova ações enquanto o agente está em outro app.
 4. Opcional, **APIs**: cadastre tokens (ex.: `github`). O agente usa `http_request` com `secret: "github"` e nunca vê o token.
 5. Opcional, **Conta**: publique o [backend](cloud/README.md) e entre para sincronizar.

@@ -55,6 +55,13 @@ export interface Settings {
   disabledToolGroups: string[];
 }
 
+export interface Diagnostics {
+  profile: Record<string, string>;
+  checks: { id: string; title: string; ok: boolean; detail: string; action?: string }[];
+  oem: { family: string; steps: string[]; canOpen: boolean };
+  report: string;
+}
+
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
 
 type Listener = (type: string, payload: any) => void;
@@ -143,6 +150,16 @@ function mock(method: string, a: any): unknown {
     case 'saveIntegration': mockSettings.integrations = [...new Set([...mockSettings.integrations, a.name])]; emit('settings', mockSettings); return null;
     case 'deleteIntegration': mockSettings.integrations = mockSettings.integrations.filter((n) => n !== a.name); emit('settings', mockSettings); return null;
     case 'updateAgent': Object.assign(mockSettings, Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined))); emit('settings', mockSettings); return null;
+    case 'diagnostics': return {
+      profile: { App: 'Digit dev', Aparelho: 'Navegador (simulado)', Android: '—' },
+      checks: [
+        { id: 'accessibility', title: 'Controle da tela', ok: mockSettings.permissions.accessibilityConnected, detail: 'Acessibilidade › Apps instalados › Digit', action: 'openAccessibility' },
+        { id: 'battery', title: 'Bateria sem restrição', ok: false, detail: 'O sistema pode congelar o Digit com a tela apagada', action: 'openBatterySettings' },
+      ],
+      oem: { family: 'Android', steps: ['Configurações › Apps › Digit › Bateria › Sem restrições.'], canOpen: false },
+      report: 'Relatório simulado',
+    };
+    case 'openBatterySettings': return null;
     case 'openAccessibility': mockSettings.permissions.accessibility = true; mockSettings.permissions.accessibilityConnected = true; emit('settings', mockSettings); return null;
     case 'testProvider': setTimeout(() => emit('providerTest', { id: a.id, ok: true, message: 'Conectado! (simulado)' }), 900); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;
