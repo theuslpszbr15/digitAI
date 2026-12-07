@@ -54,6 +54,10 @@ const scenarios = {
   lento: [{ delay: 25000, text: 'Resposta lenta de teste.' }],
   erro503: [{ status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } }],
   enorme: Array.from({ length: 6 }, () => ({ tools: [call('list_apps', {})] })).concat([{ text: 'Terminei de listar os apps seis vezes.' }]),
+  linux: [
+    { tools: [call('linux', { command: 'apk add --no-cache python3 >/dev/null 2>&1; python3 -c "print(6*7)"; echo "workspace:"; ls /workspace | head -3', timeout_seconds: 240 })] },
+    { text: 'Rodei no Linux embutido.' },
+  ],
   default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503.' }],
 };
 
