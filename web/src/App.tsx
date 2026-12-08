@@ -7,7 +7,7 @@ import { Icon } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { ModelChip } from './components/ModelSwitcher';
-import { SettingsSheet, type Tab } from './components/Settings';
+import { SettingsSheet, sheetNav, type Tab } from './components/Settings';
 import { Sandbox } from './components/Sandbox';
 import { applyTheme } from './theme';
 
@@ -83,7 +83,7 @@ export default function App() {
 
   useEffect(() => {
     setBackHandler(() => {
-      if (sheet) { setSheet(null); return true; }
+      if (sheet) { if (!sheetNav.back?.()) setSheet(null); return true; }
       if (drawer) { setDrawer(false); return true; }
       return false;
     });
@@ -155,7 +155,7 @@ export default function App() {
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
         <div className="brand"><span className="mark" aria-hidden /><span className="wordmark">Digit</span></div>
         <div className="top-actions">
-          <button className="sb-enter" onClick={() => call('sandboxEnable', { on: true })} disabled={state.running} aria-label="Entrar na sandbox (apps falsos)">Sandbox</button>
+          <button className="sb-enter" onClick={() => call('sandboxEnable', { on: true })} disabled={state.running} aria-label="Entrar na sandbox (apps falsos)"><span className="sb-dot-mark" />Sandbox</button>
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
           <button className="icon-btn" onClick={() => setSheet({})} aria-label="Configurações"><Icon.settings /></button>
         </div>
@@ -299,7 +299,7 @@ export default function App() {
               <button className="ghost" onClick={() => call('pickImage')} disabled={attachments.length >= 4} aria-label="Anexar imagem"><Icon.plus width={20} height={20} /></button>
             )}
             {needsProvider
-              ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><span className="status bad" /><span className="mchip-name">Conectar modelo</span></button>
+              ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><span className="status bad" /><span className="mchip-name plain">Conectar modelo</span></button>
               : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
             {!needsProvider && !state.question && (
               <button className={`plan-chip ${planFirst ? 'on' : ''}`} aria-pressed={planFirst} onClick={() => setPlanFirst((v) => !v)} disabled={state.running} title="Mostra o plano antes de tocar em qualquer coisa">

@@ -323,10 +323,7 @@ export function Models({ settings }: { settings: Settings }) {
 
   return (
     <div className="stack">
-      <header className="sec-head">
-        <h3>Modelos</h3>
-        <p className="muted">Cole a chave de um provedor. Os modelos vêm da própria API dele.</p>
-      </header>
+      <p className="muted sec-lead">Cole a chave de um provedor. Os modelos vêm da própria API dele.</p>
 
       {settings.providers.length > 0 && (
         <div className="pcards">

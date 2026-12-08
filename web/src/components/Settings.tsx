@@ -12,18 +12,28 @@ export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | '
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
-const tabs: { key: Tab; label: string }[] = [
-  { key: 'models', label: 'Modelos' },
-  { key: 'tools', label: 'Ferramentas' },
-  { key: 'integrations', label: 'APIs' },
-  { key: 'agent', label: 'Agente' },
-  { key: 'schedule', label: 'Agenda' },
-  { key: 'account', label: 'Conta' },
-  { key: 'perms', label: 'Aparelho' },
+type IconName = keyof typeof Icon;
+const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
+  { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
+  { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
+  { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
+  { key: 'integrations', label: 'APIs', icon: 'plug', sub: (s) => (s.integrations.length ? `${s.integrations.length} token${s.integrations.length > 1 ? 's' : ''} salvo${s.integrations.length > 1 ? 's' : ''}` : 'GitHub, Notion e outras com o seu token') },
+  { key: 'schedule', label: 'Agenda', icon: 'clock', sub: (s) => (s.schedule.length ? `${s.schedule.length} tarefa${s.schedule.length > 1 ? 's' : ''} agendada${s.schedule.length > 1 ? 's' : ''}` : 'Tarefas em horário marcado') },
+  { key: 'account', label: 'Conta', icon: 'cloud', sub: (s) => s.cloud.email ?? 'Sincronizar conversas pela Cloudflare' },
+  { key: 'perms', label: 'Aparelho', icon: 'phone', sub: (s) => `Permissões, privacidade e versão ${s.version}` },
 ];
 
-export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+/** Lets the Android back button leave a section before closing the sheet. */
+export const sheetNav: { back: (() => boolean) | null } = { back: null };
+
+export function SettingsSheet({ settings, onClose, initialTab }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab | null>(initialTab ?? null);
+  useEffect(() => {
+    sheetNav.back = () => { if (!tab) return false; setTab(null); return true; };
+    return () => { sheetNav.back = null; };
+  }, [tab]);
+  const current = sections.find((s) => s.key === tab);
+  const updateReady = settings.update.status === 'available';
   return (
     <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }} onClick={onClose}>
       <motion.section
@@ -37,13 +47,36 @@ export function SettingsSheet({ settings, onClose, initialTab = 'models' }: { se
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sheet-head">
-          <h2>Configurações</h2>
+          {current
+            ? <button className="icon-btn back-btn" onClick={() => setTab(null)} aria-label="Voltar"><Icon.chevron width={18} height={18} /></button>
+            : null}
+          <h2>{current ? current.label : 'Configurações'}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon.close width={18} height={18} /></button>
         </header>
-        <Tabs className="tabs" label="Seções" value={tab} options={tabs} onChange={setTab} />
         <div className="sheet-body">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12, ease }}>
+            <motion.div
+              key={tab ?? 'home'}
+              initial={{ opacity: 0, x: tab ? 16 : -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: tab ? -16 : 16 }}
+              transition={{ duration: 0.18, ease }}
+            >
+              {!tab && (
+                <nav className="set-list" aria-label="Seções">
+                  {sections.map((s) => {
+                    const I = Icon[s.icon] as (p: React.SVGProps<SVGSVGElement>) => JSX.Element;
+                    return (
+                      <button key={s.key} className="set-row" onClick={() => setTab(s.key)}>
+                        <span className="set-icon"><I width={18} height={18} /></span>
+                        <span className="set-main"><span>{s.label}</span><small>{s.sub(settings)}</small></span>
+                        {s.key === 'perms' && updateReady && <span className="tag accent">Atualização</span>}
+                        <Icon.chevron className="set-chev" width={16} height={16} />
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
               {tab === 'models' && <Models settings={settings} />}
               {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}

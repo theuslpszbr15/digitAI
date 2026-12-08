@@ -4,6 +4,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.8.1] — 2026-12-08
+
+### Interface
+- Configurações viram uma tela inicial com as seções (Modelos, Agente, Ferramentas, APIs, Agenda, Conta, Aparelho), cada uma com um resumo; a seção abre em tela cheia com botão de voltar, e o voltar do Android sai da seção antes de fechar.
+- Grupos e listas com o mesmo contorno dos cartões de provedor; botão Sandbox discreto no topo.
+- Sandbox: a tela falsa parece um celular, e cenários e opções usam a fonte da interface em vez da de código.
+
 ## [0.8.0] — 2026-12-08
 
 ### Interface
