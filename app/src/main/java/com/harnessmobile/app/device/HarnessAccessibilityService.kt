@@ -30,20 +30,38 @@ class HarnessAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastIndex: List<IndexedNode> = emptyList()
 
+    /** The floating bubble shown over other apps while the agent works; null until the service connects. */
+    private var bubble: AgentBubble? = null
+
     override fun onServiceConnected() {
         instance = this
         com.harnessmobile.app.compat.AccessibilityGuard.markConnected(this)
+        bubble = runCatching { AgentBubble(this, (application as com.harnessmobile.app.HarnessApp).session).also { it.start() } }
+            .onFailure { android.util.Log.w("AgentBubble", "não iniciou", it) }.getOrNull()
     }
 
     override fun onDestroy() {
+        bubble?.stop(); bubble = null
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        bubble?.stop(); bubble = null
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
+
+    /**
+     * Every window except Digit's own overlay (the bubble). The agent must never read, find or tap the bubble:
+     * otherwise a model could press its own "Permitir".
+     */
+    private fun contentWindows(): List<AccessibilityWindowInfo> = windows.orEmpty().filterNot {
+        it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.root?.packageName?.toString() == packageName
+    }
+
+    private fun contentRoots(): List<AccessibilityNodeInfo> =
+        contentWindows().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
@@ -59,7 +77,7 @@ class HarnessAccessibilityService : AccessibilityService() {
         val sb = StringBuilder()
         val (w, h) = screenSize()
         sb.append("Tela ${w}x$h\n")
-        val all = windows.orEmpty()
+        val all = contentWindows()
             .sortedByDescending { it.layer }
             .mapNotNull { win -> win.root?.let { win to it } }
             .ifEmpty { listOfNotNull(rootInActiveWindow?.let { null to it }) }
@@ -183,7 +201,7 @@ class HarnessAccessibilityService : AccessibilityService() {
     fun labelsForIndex(index: Int): List<String> = labelsAround(nodeAt(index).node)
 
     fun labelsForPoint(x: Int, y: Int): List<String> {
-        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val roots = contentRoots()
         val hits = mutableListOf<Pair<AccessibilityNodeInfo, Int>>()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser) return
@@ -202,7 +220,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     /** The visible text fields and what they hold, so the user sees what is about to be submitted. Passwords are masked. */
     fun formSnapshot(maxFields: Int = 12): String {
-        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val roots = contentRoots()
         val lines = mutableListOf<String>()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser || lines.size >= maxFields) return
@@ -226,7 +244,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     /** Live nodes whose text or description matches [matches]; callers must not cache them across screens. */
     fun findNodes(matches: (text: String, desc: String, id: String) -> Boolean): List<AccessibilityNodeInfo> {
-        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val roots = contentRoots()
         val hits = mutableListOf<AccessibilityNodeInfo>()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser) return
@@ -268,7 +286,7 @@ class HarnessAccessibilityService : AccessibilityService() {
     fun findText(text: String): List<Rect> {
         val needle = text.trim().lowercase()
         if (needle.isEmpty()) return emptyList()
-        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val roots = contentRoots()
         val hits = mutableListOf<Rect>()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser) return
@@ -313,7 +331,8 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     private suspend fun dispatch(stroke: GestureDescription.StrokeDescription) {
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        val ok = withContext(Dispatchers.Main) {
+        // Touches pass through the bubble while the gesture runs, so it never blocks what the agent taps.
+        val ok = bubble.passThrough(stroke.duration) { withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
                 val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -326,7 +345,7 @@ class HarnessAccessibilityService : AccessibilityService() {
                 }, null)
                 if (!accepted && cont.isActive) cont.resume(false)
             }
-        }
+        } }
         if (!ok) throw ToolException("O sistema cancelou o gesto.")
     }
 
@@ -345,7 +364,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     private fun findFocusedInput(): AccessibilityNodeInfo? =
         rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: windows.orEmpty().firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+            ?: contentRoots().firstNotNullOfOrNull { it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
 
     fun pressEnter(): String {
         val node = findFocusedInput() ?: throw ToolException("Nenhum campo focado.")
@@ -377,7 +396,7 @@ class HarnessAccessibilityService : AccessibilityService() {
      */
     private fun maskSensitive(source: Bitmap): Bitmap {
         val rects = mutableListOf<Rect>()
-        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val roots = contentRoots()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser) return
             val text = node.text?.toString().orEmpty()
@@ -397,7 +416,8 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
     suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {
-        val bitmap = suspendCancellableCoroutine<Bitmap> { cont ->
+        // The bubble steps aside for the capture: the model and the approval card see only the real screen.
+        val bitmap = bubble.hiddenWhile { suspendCancellableCoroutine<Bitmap> { cont ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
                     val buffer = result.hardwareBuffer
@@ -412,7 +432,7 @@ class HarnessAccessibilityService : AccessibilityService() {
                     cont.cancel(ToolException("Captura recusada pelo sistema (código $errorCode). Aguarde 1s e tente de novo."))
                 }
             })
-        }
+        } }
         return withContext(Dispatchers.Default) {
             val masked = maskSensitive(bitmap)
             val scale = minOf(1f, maxSide.toFloat() / maxOf(masked.width, masked.height))

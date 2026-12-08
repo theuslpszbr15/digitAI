@@ -30,6 +30,10 @@ Cada pedido feito no chat vira um registro local (trace) com o pedido, o modelo,
 
 O Digit não tem apps falsos nem dados de exemplo: tudo o que ele faz é no seu celular. Até a 0.8.1 havia uma sandbox de treino; a partir da 0.9.0 ela foi removida e os dados dela são apagados do aparelho na primeira abertura.
 
+## Bolha flutuante
+
+Quando o agente sai do Digit para agir em outro app (WhatsApp, Configurações…), aparece uma bolha com o ícone do Digit na borda da tela: contorno verde enquanto ele trabalha, âmbar quando precisa de você. Aprovações, perguntas e o plano abrem ali mesmo, com **Permitir/Negar** ou as opções, sem voltar ao app. Tocar na bolha mostra o que ele está fazendo, com **Parar** e **Abrir Digit**; dá para arrastar para cima e para baixo. Ela usa o serviço de Acessibilidade (não pede permissão extra), some das capturas enviadas ao modelo, deixa passar os toques do agente e fica invisível para ele: o modelo não consegue ler nem tocar no próprio *Permitir*.
+
 ## Políticas de aprovação
 
 Antes de cada ferramenta, o `PolicyEngine` decide: roda sozinho, pergunta ou bloqueia.
@@ -45,9 +49,9 @@ Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) 
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.9.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.10.0.apk`.
 
-**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.9.0.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
+**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.10.0.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
 
 **Se você instalou uma versão 0.4.0 ou anterior:** o Android recusa a atualização por cima (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), porque a chave mudou. Desinstale o Digit uma vez e instale a atual. Isso apaga os dados do aparelho (chaves de API, configurações, conversas locais); as conversas voltam se você usa a conta na nuvem. Depois disso, todas as atualizações (inclusive as feitas dentro do app) funcionam normalmente.
 

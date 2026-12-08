@@ -4,6 +4,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.10.0] — 2026-12-08
+
+### Adicionado
+- **Bolha flutuante** com o ícone do Digit enquanto o agente age em outros apps: aprovar, negar, responder perguntas e aprovar o plano direto nela, sem voltar ao Digit. Verde trabalhando, âmbar esperando você; toque para ver o status, Parar ou Abrir Digit; arraste pela borda. O agente não enxerga nem toca a bolha, e ela some das capturas de tela.
+
 ## [0.9.0] — 2026-12-08
 
 ### Removido

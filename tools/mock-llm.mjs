@@ -78,7 +78,18 @@ const scenarios = {
     { tools: [call('linux', { command: 'apk add --no-cache python3 >/dev/null 2>&1; python3 -c "print(6*7)"; echo "workspace:"; ls /workspace | head -3', timeout_seconds: 240 })] },
     { text: 'Rodei no Linux embutido.' },
   ],
-  default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503.' }],
+  // Floating bubble: approval and question answered from the bubble over another app; the last tap looks for the
+  // bubble's own "Parar" button and must NOT find it (the agent cannot see Digit's overlay).
+  bolha: [
+    { tools: [call('open_settings', { page: 'settings' })] },
+    { tools: [call('wait', { seconds: 2 })] },
+    { tools: [call('shell', { command: 'echo oi' })] },
+    { tools: [call('ask_user', { question: 'Continuo?', options: ['Sim', 'Não'] })] },
+    { tools: [call('wait', { seconds: 6 })] },
+    { tools: [call('find_and_tap', { text: 'Parar' })] },
+    { text: 'Fim do teste da bolha.' },
+  ],
+  default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503, bolha.' }],
 };
 
 function pick(messages) {

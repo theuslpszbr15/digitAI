@@ -1,0 +1,353 @@
+package com.harnessmobile.app.device
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.PathInterpolator
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.harnessmobile.app.agent.AgentSession
+import com.harnessmobile.app.agent.ApprovalRequest
+import com.harnessmobile.app.agent.PlanRequest
+import com.harnessmobile.app.agent.QuestionRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The bubble that follows the agent into other apps: a touch ring at the edge of the screen and, when the agent needs
+ * the user, a card with the decision right there (Permitir/Negar, the question's options, the plan), so nobody has to
+ * go back to Digit mid-task. It is an accessibility overlay, so it needs no extra permission, and the service hides it
+ * from the agent: the model can neither read nor tap it.
+ */
+class AgentBubble(private val service: HarnessAccessibilityService, private val session: AgentSession) {
+    private data class Snapshot(
+        val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?, val plan: PlanRequest?,
+    )
+
+    private val wm = service.getSystemService(WindowManager::class.java)
+    private val scope = MainScope()
+    private val density = service.resources.displayMetrics.density
+    private fun dp(v: Int) = (v * density).toInt()
+    private val foreground = MutableStateFlow<String?>(null)
+
+    private var root: LinearLayout? = null
+    private var card: LinearLayout? = null
+    private var ring: RingView? = null
+    private var expanded = false
+    private var lastAttention: Long? = null
+    private var state: Snapshot? = null
+    private val params = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.END
+        x = dp(8)
+        y = (service.resources.displayMetrics.heightPixels * 0.32f).toInt()
+    }
+
+    val isShowing get() = root != null
+
+    fun start() {
+        scope.launch {
+            combine(session.running, session.status, session.pendingApproval, session.question, session.plan) { r, s, a, q, p -> Snapshot(r, s, a, q, p) }
+                .combine(foreground) { v, fg -> v to fg }
+                .collect { (v, fg) -> render(v, fg) }
+        }
+        // Which app is in front decides whether the bubble shows: never on top of Digit itself.
+        scope.launch {
+            session.running.collect { running ->
+                while (running && isActive && session.running.value) {
+                    foreground.value = runCatching { service.foregroundPackage() }.getOrNull()
+                    delay(600)
+                }
+                if (!running) foreground.value = null
+            }
+        }
+    }
+
+    fun stop() {
+        scope.cancel()
+        remove()
+    }
+
+    /** Runs [block] with the bubble invisible (screenshots must show only the real screen). */
+    suspend fun <T> hidden(block: suspend () -> T): T {
+        val view = root ?: return block()
+        withContext(Dispatchers.Main) { view.visibility = View.INVISIBLE }
+        delay(60)
+        return try { block() } finally { withContext(Dispatchers.Main) { root?.visibility = View.VISIBLE } }
+    }
+
+    /** Runs [block] with touches passing through the bubble, so a gesture under it reaches the app below. */
+    suspend fun <T> untouchable(block: suspend () -> T): T {
+        val view = root ?: return block()
+        withContext(Dispatchers.Main) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+        return try {
+            block()
+        } finally {
+            withContext(Dispatchers.Main) {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                root?.let { runCatching { wm.updateViewLayout(it, params) } }
+            }
+        }
+    }
+
+    private fun render(v: Snapshot, fg: String?) {
+        state = v
+        val show = v.running && fg != null && fg != service.packageName
+        if (!show) { remove(); expanded = false; return }
+        if (root == null) add()
+        val attentionId = v.approval?.id ?: v.question?.id ?: v.plan?.id
+        if (attentionId != null && attentionId != lastAttention) root?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        lastAttention = attentionId
+        ring?.attention = attentionId != null
+        fillCard(v, attentionId != null || expanded)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun add() {
+        val ctx: Context = service
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val c = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(CARD, dp(16), stroke = LINE)
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+        }
+        val r = RingView(ctx).apply { elevation = dp(8).toFloat() }
+        box.addView(c, LinearLayout.LayoutParams(dp(252), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        box.addView(r, LinearLayout.LayoutParams(dp(60), dp(60)))
+
+        // Tap the ring to open or close the card; drag it up and down along the edge.
+        var downY = 0f
+        var startY = 0
+        var dragged = false
+        r.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { downY = e.rawY; startY = params.y; dragged = false; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - downY
+                    if (dragged || kotlin.math.abs(dy) > dp(8)) {
+                        dragged = true
+                        params.y = (startY + dy).toInt().coerceAtLeast(dp(24))
+                        runCatching { wm.updateViewLayout(box, params) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragged) { expanded = !expanded; state?.let { fillCard(it, it.approval != null || it.question != null || it.plan != null || expanded) } }
+                    true
+                }
+                else -> false
+            }
+        }
+        runCatching { wm.addView(box, params) }.onFailure { android.util.Log.w(TAG, "addView falhou", it); return }
+        root = box; card = c; ring = r
+        box.alpha = 0f; box.translationX = dp(24).toFloat()
+        box.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(EASE).start()
+    }
+
+    private fun remove() {
+        root?.let { runCatching { wm.removeView(it) } }
+        ring?.stopPulse()
+        root = null; card = null; ring = null; lastAttention = null
+    }
+
+    private fun fillCard(v: Snapshot, open: Boolean) {
+        val c = card ?: return
+        // The window does not grow by itself from the ball to ball + card: size it explicitly.
+        val width = if (open) dp(252 + 8 + 60) else WindowManager.LayoutParams.WRAP_CONTENT
+        if (params.width != width) { params.width = width; root?.let { runCatching { wm.updateViewLayout(it, params) } } }
+        if (!open) { c.visibility = View.GONE; return }
+        c.removeAllViews()
+        when {
+            v.approval != null -> {
+                val a = v.approval
+                c.addView(title(if (a.risk == "HIGH") "Ação sensível" else "Permitir esta ação?"))
+                c.addView(detail(a.summary.ifBlank { a.toolName }, 5))
+                c.addView(buttons(
+                    "Negar" to { session.resolveApproval(a.id, false) },
+                    "Permitir" to { session.resolveApproval(a.id, true) },
+                ))
+            }
+            v.question != null -> {
+                val q = v.question
+                c.addView(title("O Digit pergunta"))
+                c.addView(detail(q.question, 4))
+                if (q.options.isEmpty()) c.addView(buttons("Responder no Digit" to ::openApp))
+                else q.options.take(4).chunked(2).forEach { row ->
+                    c.addView(buttons(*row.map { opt -> opt to { session.answerQuestion(q.id, opt) } }.toTypedArray(), primaryLast = false))
+                }
+            }
+            v.plan != null -> {
+                val p = v.plan
+                c.addView(title("Plano com ${p.steps.size} passos"))
+                c.addView(detail(p.steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"), 5))
+                c.addView(buttons(
+                    "Cancelar" to { session.decidePlan(p.id, "cancel") },
+                    "Aprovar" to { session.decidePlan(p.id, "all") },
+                ))
+            }
+            else -> {
+                c.addView(title(humanStatus(v.status)))
+                c.addView(detail("O Digit está agindo neste app. Toque no anel para esconder.", 2))
+                c.addView(buttons("Abrir Digit" to ::openApp, "Parar" to { session.stop() }))
+            }
+        }
+        if (c.visibility != View.VISIBLE) {
+            c.visibility = View.VISIBLE
+            c.alpha = 0f; c.scaleX = 0.96f; c.scaleY = 0.96f; c.pivotX = c.width.toFloat()
+            c.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(EASE).start()
+        }
+    }
+
+    private fun openApp() {
+        service.packageManager.getLaunchIntentForPackage(service.packageName)?.let {
+            service.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+    }
+
+    private fun title(text: String) = TextView(service).apply {
+        this.text = text
+        setTextColor(TXT); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun detail(text: String, lines: Int) = TextView(service).apply {
+        this.text = text
+        setTextColor(SUB); textSize = 13f; maxLines = lines; ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(4), 0, dp(10))
+    }
+
+    private fun buttons(vararg items: Pair<String, () -> Unit>, primaryLast: Boolean = true) = LinearLayout(service).apply {
+        orientation = LinearLayout.HORIZONTAL
+        items.forEachIndexed { i, (label, action) ->
+            val primary = primaryLast && i == items.lastIndex && items.size > 1
+            val b = TextView(service).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (primary) BG else TXT)
+                background = if (primary) rounded(TXT, dp(10)) else rounded(Color.TRANSPARENT, dp(10), stroke = LINE)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); action() }
+                setOnTouchListener { view, e ->
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    }
+                    false
+                }
+            }
+            addView(b, LinearLayout.LayoutParams(0, dp(36), 1f).apply { if (i > 0) marginStart = dp(8) })
+        }
+        setPadding(0, dp(2), 0, dp(2))
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color); cornerRadius = radius.toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun humanStatus(s: String): String = when {
+        s.isBlank() || s.startsWith("Pensando") -> "Pensando"
+        s.startsWith("Executando ") -> TOOL_LABELS[s.removePrefix("Executando ").substringBefore('…').trim()] ?: "Agindo"
+        else -> s.removeSuffix("…")
+    }
+
+    /** Digit's app icon in a round badge, with a ring spreading around it: green while it acts, amber when it needs you. */
+    private inner class RingView(ctx: Context) : View(ctx) {
+        private val icon = runCatching { ctx.packageManager.getApplicationIcon(ctx.packageName) }.getOrNull()
+        private val clip = android.graphics.Path()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
+        private var phase = 0f
+        private val pulse = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1400; repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+        }
+        var attention = false
+            set(value) { field = value; invalidate() }
+
+        init { pulse.start(); contentDescription = "Digit trabalhando" }
+
+        fun stopPulse() = pulse.cancel()
+
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f; val cy = height / 2f
+            val accent = if (attention) AMBER else LIVE
+            // A wave spreads from the badge's edge, like a finger on glass.
+            val badge = width / 2f - 6 * density
+            wave.color = accent; wave.alpha = ((1f - phase) * 220).toInt()
+            canvas.drawCircle(cx, cy, badge + phase * 5 * density, wave)
+            canvas.drawCircle(cx, cy, badge, fill)
+            if (icon != null) {
+                clip.reset(); clip.addCircle(cx, cy, badge, android.graphics.Path.Direction.CW)
+                canvas.save(); canvas.clipPath(clip)
+                icon.setBounds((cx - badge).toInt(), (cy - badge).toInt(), (cx + badge).toInt(), (cy + badge).toInt())
+                icon.draw(canvas)
+                canvas.restore()
+            }
+            stroke.color = accent
+            canvas.drawCircle(cx, cy, badge, stroke)
+            // Small status dot on the badge: green working, amber waiting for you.
+            dot.color = accent
+            canvas.drawCircle(cx + badge * 0.7f, cy - badge * 0.7f, 5 * density, fill)
+            canvas.drawCircle(cx + badge * 0.7f, cy - badge * 0.7f, 3.5f * density, dot)
+        }
+    }
+
+    private companion object {
+        val BG = Color.parseColor("#131315")
+        val CARD = Color.parseColor("#1C1C1F")
+        val TXT = Color.parseColor("#EDEDEF")
+        val SUB = Color.parseColor("#A1A1A8")
+        val LINE = Color.argb(36, 255, 255, 255)
+        val LIVE = Color.parseColor("#3FB950")
+        val AMBER = Color.parseColor("#E0A33A")
+        val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
+        const val TAG = "AgentBubble"
+        val TOOL_LABELS = mapOf(
+            "read_screen" to "Lendo a tela", "screenshot" to "Olhando a tela", "tap_element" to "Tocando", "tap" to "Tocando",
+            "find_and_tap" to "Tocando", "type_text" to "Digitando", "swipe" to "Deslizando", "scroll" to "Rolando",
+            "open_app" to "Abrindo app", "press_key" to "Botão do sistema", "wait" to "Aguardando", "wait_for_text" to "Esperando",
+        )
+    }
+}
+
+suspend fun <T> AgentBubble?.hiddenWhile(block: suspend () -> T): T = this?.hidden(block) ?: block()
+suspend fun <T> AgentBubble?.passThrough(@Suppress("UNUSED_PARAMETER") millis: Long, block: suspend () -> T): T = this?.untouchable(block) ?: block()
