@@ -20,6 +20,7 @@ class ErrorHintsTest {
     fun `keeps the original message and stays quiet for unknown errors`() {
         val e = LlmException("HTTP 401: nope", 401)
         assertTrue(ErrorHints.explain(e).endsWith("HTTP 401: nope"))
-        assertNull(ErrorHints.hintFor(400, "bad request: temperature out of range"))
+        assertNull(ErrorHints.hintFor(418, "short and stout"))
+        assertTrue(ErrorHints.hintFor(400, "bad request: temperature out of range")!!.contains("recusou"))
     }
 }

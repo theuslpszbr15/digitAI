@@ -109,14 +109,23 @@ const server = http.createServer(async (req, res) => {
     }
     payload.__think = true;
   }
+  if (payload.model === 'mock-strict') {
+    // Like Gemma/Llama templates on NIM/vLLM: no `tool` role, no tool_calls in history, roles must alternate.
+    const bad = payload.messages.some((m) => m.role === 'tool' || m.tool_calls);
+    console.log(`[${new Date().toLocaleTimeString()}] mock-strict ${bad ? '-> 400 (papel tool)' : 'ok (historico em texto)'}`);
+    if (bad) {
+      res.statusCode = 400; res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ error: { message: 'Conversation roles must alternate user/assistant/user/assistant/...' } }));
+    }
+  }
   if (String(payload.messages[0]?.content).includes('Você resume conversas')) {
     console.log(`[${new Date().toLocaleTimeString()}] resumo pedido`);
     res.setHeader('Content-Type', 'application/json');
     return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'O usuário pediu para listar os apps várias vezes.' }, finish_reason: 'stop' }] }));
   }
   const { key, steps } = pick(payload.messages);
-  // Each tool round adds one assistant tool_calls message; that count is the step we are on.
-  const round = payload.messages.filter((m) => m.role === 'assistant' && m.tool_calls?.length).length;
+  // Each tool round adds one assistant tool_calls message (or, for flattened history, one "[ferramenta ...]" message).
+  const round = payload.messages.filter((m) => m.role === 'assistant' && (m.tool_calls?.length || String(m.content).includes('[ferramenta '))).length;
   const step = steps[Math.min(round, steps.length - 1)];
   const images = payload.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url').length : 0), 0);
   console.log(`[${new Date().toLocaleTimeString()}] ${key} passo ${round} stream=${!!payload.stream} msgs=${payload.messages.length} imagens=${images}`);

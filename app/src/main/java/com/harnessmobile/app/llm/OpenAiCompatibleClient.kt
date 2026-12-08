@@ -53,19 +53,29 @@ class OpenAiCompatibleClient(
 
     private val chatUrl get() = "${baseUrl.trimEnd('/')}/chat/completions"
 
-    /** Runs [block]; if the provider rejects the thinking fields, drops them for good and runs [block] again. */
-    private suspend fun <T> withReasoningFallback(block: suspend () -> T): T = try {
+    /** Set once a provider refuses the `tool` role: the history is then sent as plain user/assistant text. */
+    @Volatile
+    private var flatTools = false
+
+    /**
+     * Runs [block]; if the provider rejects the thinking fields, or a history that has tool results (strict chat templates
+     * accept only alternating user/assistant turns), changes the request for good and runs [block] again.
+     */
+    private suspend fun <T> withCompatFallback(messages: List<ChatMessage>, block: suspend () -> T): T = try {
         block()
     } catch (e: LlmException) {
         val msg = e.message.orEmpty()
         val rejected = listOf("reasoning", "thinking", "effort").any { msg.contains(it, ignoreCase = true) }
-        if (!sendReasoning || e.statusCode != 400 || !rejected) throw e
-        sendReasoning = false
-        block()
+        val badRequest = e.statusCode == 400 || e.statusCode == 422
+        when {
+            sendReasoning && e.statusCode == 400 && rejected -> { sendReasoning = false; block() }
+            badRequest && !flatTools && messages.any { it is ChatMessage.ToolResult } -> { flatTools = true; block() }
+            else -> throw e
+        }
     }
 
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply =
-        parseResponse(withReasoningFallback { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools), tuning.retries) })
+        parseResponse(withCompatFallback(messages) { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools), tuning.retries) })
 
     override suspend fun completeStreaming(
         system: String,
@@ -76,7 +86,7 @@ class OpenAiCompatibleClient(
         val stream = OpenAiStream(onText, tuning.replayReasoning)
         var plain: JsonObject? = null
         try {
-            withReasoningFallback {
+            withCompatFallback(messages) {
                 http.streamSse(
                     chatUrl, authHeaders(), JsonObject(buildRequest(system, messages, tools) + ("stream" to JsonPrimitive(true))),
                     onData = stream::feed,
@@ -108,7 +118,7 @@ class OpenAiCompatibleClient(
         put("model", model)
         if (sendReasoning) Reasoning.params(tuning.thinkingFormat, reasoningEffort, tuning.effortMap).forEach { (k, v) -> put(k, v) }
         if (tuning.maxTokens > 0 && tuning.maxTokensField.isNotBlank()) put(tuning.maxTokensField, tuning.maxTokens)
-        put("messages", buildMessages(system, messages))
+        put("messages", buildMessages(system, if (flatTools) flattenTools(messages) else messages))
         if (tools.isNotEmpty()) {
             putJsonArray("tools") {
                 tools.forEach { tool ->
@@ -124,6 +134,33 @@ class OpenAiCompatibleClient(
             }
             put("tool_choice", "auto")
         }
+    }
+
+    /** Turns tool calls and results into ordinary turns, merging neighbours so roles keep alternating. */
+    private fun flattenTools(messages: List<ChatMessage>): List<ChatMessage> {
+        val out = mutableListOf<ChatMessage>()
+        val names = messages.filterIsInstance<ChatMessage.Assistant>().flatMap { it.toolCalls }.associate { it.id to it.name }
+        for (m in messages) {
+            val next: ChatMessage = when (m) {
+                is ChatMessage.Assistant -> {
+                    if (m.toolCalls.isEmpty()) m
+                    else {
+                        val calls = m.toolCalls.joinToString("\n") { "[ferramenta ${it.name} ${it.arguments}]" }
+                        ChatMessage.Assistant(listOfNotNull(m.text?.takeIf { it.isNotBlank() }, calls).joinToString("\n"), emptyList())
+                    }
+                }
+                is ChatMessage.ToolResult -> ChatMessage.User(
+                    "[resultado de ${names[m.callId] ?: m.name}] ${m.content.ifBlank { "(sem saída)" }}",
+                    if (m.image != null && supportsVision) listOf(m.image) else emptyList(),
+                )
+                is ChatMessage.User -> m
+            }
+            val last = out.lastOrNull()
+            if (last is ChatMessage.User && next is ChatMessage.User && last.images.isEmpty() && next.images.isEmpty()) {
+                out[out.lastIndex] = ChatMessage.User(last.text + "\n" + next.text)
+            } else out += next
+        }
+        return out
     }
 
     private fun buildMessages(system: String, messages: List<ChatMessage>): JsonArray = buildJsonArray {

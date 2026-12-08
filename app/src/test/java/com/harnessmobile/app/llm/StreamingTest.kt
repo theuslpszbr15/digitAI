@@ -44,6 +44,46 @@ class StreamingTest {
     }
 
     @Test
+    fun `a model that rejects the tool role gets the history as plain turns`() = runTest {
+        MockWebServer().use { server ->
+            val bodies = mutableListOf<String>()
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val body = request.body.readUtf8().also { bodies += it }
+                    return if ("\"role\":\"tool\"" in body || "\"tool_calls\"" in body)
+                        MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Conversation roles must alternate user/assistant"}}""")
+                    else MockResponse().setBody("""{"choices":[{"message":{"content":"lanterna apagada"}}]}""")
+                }
+            }
+            val call = ToolCall("c1", "flashlight", kotlinx.serialization.json.JsonObject(mapOf("on" to kotlinx.serialization.json.JsonPrimitive(true))))
+            val history = listOf(
+                ChatMessage.User("ligue e desligue a lanterna"),
+                ChatMessage.Assistant(null, listOf(call)),
+                ChatMessage.ToolResult("c1", "flashlight", "Lanterna ligada"),
+            )
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false)
+
+            assertEquals("lanterna apagada", client.complete("s", history, emptyList()).text)
+            val retry = bodies.last()
+            assertTrue(retry.contains("Lanterna ligada") && retry.contains("[ferramenta flashlight"))
+
+            val before = server.requestCount
+            client.complete("s", history, emptyList())
+            assertEquals("remembered: no second rejected attempt", before + 1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `a 400 without tool results is not retried`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400).setBody("bad"))
+            val error = runCatching { OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false).complete("s", ping, emptyList()) }.exceptionOrNull()
+            assertTrue(error is LlmException)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
     fun `cancelling a request that is waiting for the server returns promptly`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
