@@ -7,6 +7,7 @@ const riskLabel: Record<string, string> = { LOW: 'Baixo', MEDIUM: 'Médio', HIGH
 const decisionLabel: Record<string, string> = { auto: 'automático', aprovado: 'aprovado', negado: 'negado', bloqueado: 'bloqueado' };
 const statusLabel: Record<string, string> = { done: 'concluído', stopped: 'parado', cancelled: 'cancelado', error: 'erro', running: 'rodando' };
 
+const usd = (v?: number) => (v && v > 0 ? ` · US$ ${v.toFixed(v < 0.1 ? 4 : 2)}` : '');
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const when = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -43,7 +44,8 @@ function TraceMeta({ t }: { t: RunTrace }) {
   return (
     <div className="sb-meta small">
       <span>{t.provider} · <span className="mono">{t.model}</span></span>
-      <span className="mono">{t.steps.length} passos · {secs((t.endedAt || Date.now()) - t.startedAt)} · ≈{t.tokensIn + t.tokensOut} tokens (estimado) · {t.modelCalls} chamadas</span>
+      <span className="mono">{t.steps.length} passos · {secs((t.endedAt || Date.now()) - t.startedAt)} · ≈{t.tokensIn + t.tokensOut} tokens (estimado) · {t.modelCalls} chamadas{usd(t.costUsd)}</span>
+      {t.route && t.route !== 'ativo' && <span>{t.route}</span>}
       {t.stepwise && <span className="warn">passo a passo</span>}
     </div>
   );
@@ -142,7 +144,7 @@ function History({ runs, settings, fail, onClose }: { runs: RunSummary[]; settin
                 <span className={`sb-dot ${s.cls}`} />
                 <div className="row-main">
                   <span>{r.prompt}</span>
-                  <small className="mono">{r.model} · {r.steps} passos · {secs(r.durationMillis)} · ≈{r.tokens} tok</small>
+                  <small className="mono">{r.model} · {r.steps} passos · {secs(r.durationMillis)} · ≈{r.tokens} tok{usd(r.costUsd)}</small>
                   <small>{when(r.startedAt)} · {s.text}{r.stopReason ? ` · ${r.stopReason}` : ''}</small>
                 </div>
                 <Icon.chevron className="row-end" width={16} height={16} />
@@ -188,7 +190,7 @@ function Score({ runs }: { runs: RunSummary[] }) {
               <span className="mono">{r.successRate == null ? '—' : `${Math.round(r.successRate * 100)}% (${r.correct}/${r.verified})`}</span>
               <span className="mono">{r.avgSteps.toFixed(1)}</span>
               <span className="mono">{r.avgSeconds.toFixed(1)} s</span>
-              <span className="mono">≈{Math.round(r.avgTokens)}</span>
+              <span className="mono">≈{Math.round(r.avgTokens)}{usd(r.avgCostUsd)}</span>
             </div>
           ))}
         </div>

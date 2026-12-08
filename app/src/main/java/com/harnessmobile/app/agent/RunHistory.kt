@@ -37,6 +37,14 @@ class RunHistory(app: HarnessApp) {
 
     fun scoreboard(): List<ScoreRow> = Scoreboard.compute(runs)
 
+    /** Dollars spent today (local time) by finished runs, for the daily limit. */
+    fun spentToday(): Double {
+        val start = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return runs.filter { it.startedAt >= start }.sumOf { it.costUsd }
+    }
+
     fun refresh() { runs = store.list(); _version.value = _version.value + 1 }
 
     companion object {

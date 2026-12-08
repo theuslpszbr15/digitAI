@@ -37,6 +37,9 @@ data class ProviderConfig(
     val retries: Int = 3,
     /** Models the user ticked for quick access in the chat; [model] is the one in use and always counts as one. */
     val favorites: List<String> = emptyList(),
+    /** Price in US dollars per 1 million input / output tokens, set by the user; 0 = unknown (local models are free). */
+    val priceIn: Double = 0.0,
+    val priceOut: Double = 0.0,
 )
 
 fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {

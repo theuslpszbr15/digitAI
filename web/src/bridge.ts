@@ -10,8 +10,10 @@ export interface AgentState {
   paused?: boolean;
   tokens?: number;
   tokenLimit?: number;
+  cost?: number;
+  lastRun?: string | null;
   status: string;
-  approval: { id: number; tool: string; summary: string; risk?: string; reason?: string; image?: string | null } | null;
+  approval: { id: number; tool: string; summary: string; risk?: string; reason?: string; image?: string | null; app?: string | null; canAlways?: boolean } | null;
   plan?: { id: number; steps: string[] } | null;
   items: Item[];
   currentId: string | null;
@@ -48,6 +50,8 @@ export interface Provider {
   effortMap?: Record<string, string>;
   retries?: number;
   favorites?: string[];
+  priceIn?: number;
+  priceOut?: number;
 }
 
 export interface CatalogModel { id: string; name: string; contextWindow: number; maxTokens: number; vision: boolean; reasoning: boolean; levels: string[] }
@@ -102,6 +106,12 @@ export interface Settings {
   disabledToolGroups: string[];
   blockedApps?: string[];
   runTokenLimit?: number;
+  runCostLimitUsd?: number;
+  dailyCostLimitUsd?: number;
+  spentTodayUsd?: number;
+  bubbleEnabled?: boolean;
+  routerSimpleProviderId?: string | null;
+  trustedApps?: string[];
 }
 
 export interface Diagnostics {
@@ -119,13 +129,13 @@ export interface RunTrace {
   id: string; prompt: string; provider: string; model: string;
   startedAt: number; endedAt: number; maxSteps: number; maxMillis: number; maxTokens: number; stepwise: boolean;
   plan: string[]; steps: TraceStep[]; messages: string[]; notes: string[]; modelCalls: number; tokensIn: number; tokensOut: number;
-  answer?: string | null; stopReason?: string | null; error?: string | null; status: string; verdict?: 'ok' | 'wrong' | null;
+  answer?: string | null; stopReason?: string | null; error?: string | null; status: string; verdict?: 'ok' | 'wrong' | null; costUsd?: number; route?: string | null;
 }
 export interface RunSummary {
   id: string; prompt: string; provider: string; model: string;
-  startedAt: number; durationMillis: number; steps: number; tokens: number; status: string; stopReason?: string | null; verdict?: 'ok' | 'wrong' | null;
+  startedAt: number; durationMillis: number; steps: number; tokens: number; status: string; stopReason?: string | null; verdict?: 'ok' | 'wrong' | null; costUsd?: number;
 }
-export interface ScoreRow { provider: string; model: string; runs: number; verified: number; correct: number; unverified: number; successRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
+export interface ScoreRow { provider: string; model: string; runs: number; verified: number; correct: number; unverified: number; successRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[]; avgCostUsd?: number }
 export interface RunsState { runs: RunSummary[] }
 
 export interface Attachment { id: string; thumb: string }

@@ -58,6 +58,16 @@ class PolicyEngineTest {
     }
 
     @Test
+    fun `always in this app covers typing and tapping there, never sensitive actions or other apps`() {
+        var front = "com.whatsapp"
+        val p = PolicyEngine(confirmOptional = false, foregroundPackage = { front }, trustedApps = { setOf("com.whatsapp") })
+        assertEquals(Decision.Allow, p.decide(T("type_text", Risk.MEDIUM), none))
+        assertTrue(p.decide(T("tap_element", must = true), none) is Decision.Ask)
+        front = "com.nu.production"
+        assertTrue(p.decide(T("type_text", Risk.MEDIUM), none) is Decision.Ask)
+    }
+
+    @Test
     fun `blocked apps cannot be opened nor acted on`() {
         var front = "com.banco.real"
         val p = PolicyEngine(blockedApps = setOf("com.banco.real"), foregroundPackage = { front }, packageFor = { if (it == "Banco") "com.banco.real" else null })

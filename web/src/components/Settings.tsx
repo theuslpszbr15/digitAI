@@ -345,6 +345,12 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.confirmSensitive}
             onChange={(v) => call('updateAgent', { confirmSensitive: v })}
           />
+          <Toggle
+            label="Bolha flutuante"
+            hint="Quando o agente age em outro app, a bolha com o ícone do Digit mostra o que ele faz e deixa aprovar ali mesmo. Arraste para mudar de lugar; ela lembra onde você deixou"
+            value={settings.bubbleEnabled ?? true}
+            onChange={(v) => call('updateAgent', { bubbleEnabled: v })}
+          />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
@@ -365,10 +371,21 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
         <div className="pad">
           <ul className="policy-list small">
             <li><strong>Baixo risco</strong> roda sozinho: ler a tela, rolar, abrir um app, esperar.</li>
-            <li><strong>Médio</strong> pergunta na primeira vez de cada pedido: digitar e tocar em botões comuns.</li>
+            <li><strong>Médio</strong> pergunta na primeira vez de cada pedido: digitar e tocar em botões comuns. Com “Sempre permitir” no cartão, para de perguntar naquele app.</li>
             <li><strong>Alto</strong> pergunta sempre e não pode ser desligado: enviar, pagar, comprar, apagar, ligar, SMS, terminal, APIs que alteram dados, digitar CPF, cartão ou senha.</li>
             <li>Tarefas agendadas podem digitar e tocar, mas tudo que pediria aprovação é negado.</li>
           </ul>
+          {(settings.trustedApps ?? []).length > 0 && (
+            <Field label="Apps com digitar e tocar liberados" group hint="Escolhidos em “Sempre permitir”. Nesses apps o agente digita e toca sem perguntar; enviar, pagar e apagar continuam pedindo sempre">
+              <div className="chips">
+                {(settings.trustedApps ?? []).map((pkg) => (
+                  <button key={pkg} className="chip" onClick={() => call('updateAgent', { trustedApps: (settings.trustedApps ?? []).filter((x) => x !== pkg) })} aria-label={`Voltar a perguntar em ${pkg}`}>
+                    {pkg} <Icon.close width={12} height={12} />
+                  </button>
+                ))}
+              </div>
+            </Field>
+          )}
           <Field label="Apps proibidos para o agente" hint="Um pacote por linha (ex.: com.nu.production). Com um desses na frente, o agente não lê nem toca na tela, e não consegue abri-lo. Fica só neste aparelho">
             <textarea rows={3} className="mono" value={blocked} placeholder="com.nu.production" spellCheck={false} autoCapitalize="off"
               onChange={(e) => setBlocked(e.target.value)}
@@ -392,6 +409,15 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
               ))}
             </select>
           </Field>
+          <Field label="Roteador: modelo para pedidos simples" hint="Pedidos curtos de um passo (abrir app, ligar lanterna, ver a hora) vão para este modelo, mais barato, rápido ou local; o resto vai para o modelo em uso. Se ele falhar, o modelo em uso assume">
+            <select value={settings.routerSimpleProviderId ?? ''} onChange={(e) => call('updateAgent', { routerSimpleProviderId: e.target.value })}>
+              <option value="">Desligado</option>
+              {settings.providers.filter((p) => p.id !== settings.activeProviderId && p.hasKey).map((p) => (
+                <option key={p.id} value={p.id}>{p.name} · {p.model}</option>
+              ))}
+            </select>
+          </Field>
+          <MoneyLimits settings={settings} />
           <Field label="Esperar o modelo" hint={`Desiste depois de ${settings.stallSeconds} s sem dados no meio da resposta, e ${settings.stallSeconds * 3} s até a primeira palavra (modelos de raciocínio e planos gratuitos demoram)`}>
             <input type="range" min={15} max={300} step={15} value={settings.stallSeconds} onChange={(e) => call('updateAgent', { stallSeconds: Number(e.target.value) })} />
           </Field>
@@ -405,17 +431,49 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           <textarea rows={4} value={extra} placeholder="Meu nome é Ana. Prefira o Chrome." onChange={(e) => setExtra(e.target.value)} onBlur={() => call('updateAgent', { extraInstructions: extra })} />
         </div>
       </Group>
+      <Group title="Conversas">
+        <div className="pad">
+          <p className="muted small">Leva as conversas para outro aparelho num arquivo JSON. Chaves de API e tokens não vão junto; o que parecer chave no texto é apagado.</p>
+          <div className="row-actions">
+            <button className="btn" onClick={() => call('exportConversations')}>Exportar</button>
+            <button className="btn" onClick={() => call('importConversations')}>Importar</button>
+          </div>
+        </div>
+      </Group>
       <Group title="Memória">
-        {settings.memory.length === 0 && <p className="muted small pad">O agente guarda aqui o que aprender sobre você, como preferências e nomes de contatos.</p>}
+        {settings.memory.length === 0 && <p className="muted small pad">O agente guarda aqui o que aprender sobre você: preferências, endereços, e-mails e rotinas. Peça "lembre que…" no chat.</p>}
         {settings.memory.map((m) => (
           <div key={m.id} className="row">
             <div className="row-main"><span>{m.text}</span></div>
             <button className="icon-btn" aria-label="Esquecer" onClick={() => call('deleteMemory', { id: m.id })}><Icon.trash width={18} height={18} /></button>
           </div>
         ))}
+        {settings.memory.length > 1 && (
+          <div className="row">
+            <div className="row-main"><span>Apagar tudo o que ele lembra</span><small>Segure o botão</small></div>
+            <HoldButton label="Apagar toda a memória" onConfirm={() => call('clearMemory')}><Icon.trash width={18} height={18} /></HoldButton>
+          </div>
+        )}
       </Group>
       <p className="muted small mono">{settings.workspace}</p>
     </div>
+  );
+}
+
+/** Spending limits in dollars, from the price set on each provider (Modelos › Editar › Conexão e ajustes). */
+function MoneyLimits({ settings }: { settings: Settings }) {
+  const [run, setRun] = useState(String(settings.runCostLimitUsd ?? 0));
+  const [day, setDay] = useState(String(settings.dailyCostLimitUsd ?? 0));
+  const priced = settings.providers.some((p) => (p.priceIn ?? 0) > 0 || (p.priceOut ?? 0) > 0);
+  return (
+    <Field label="Gasto máximo (US$)" group hint={priced
+      ? `Para o pedido quando o custo estimado chega ao limite. 0 = sem limite. Hoje: US$ ${(settings.spentTodayUsd ?? 0).toFixed(3)}`
+      : 'Defina o preço por milhão de tokens em Modelos › Editar › Conexão e ajustes para o Digit calcular o custo'}>
+      <div className="limits">
+        <label><small>Por pedido</small><input inputMode="decimal" value={run} onChange={(e) => setRun(e.target.value)} onBlur={() => call('updateAgent', { runCostLimitUsd: run })} /></label>
+        <label><small>Por dia</small><input inputMode="decimal" value={day} onChange={(e) => setDay(e.target.value)} onBlur={() => call('updateAgent', { dailyCostLimitUsd: day })} /></label>
+      </div>
+    </Field>
   );
 }
 

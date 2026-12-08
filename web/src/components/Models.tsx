@@ -275,6 +275,12 @@ export function Models({ settings }: { settings: Settings }) {
             <Field label="ID do modelo" hint="Só se o provedor não listar os modelos">
               <input className="mono" value={draft.model} aria-label="Modelo em uso" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ model: e.target.value })} />
             </Field>
+            <Field label="Preço (US$ por 1 milhão de tokens)" group hint="Da página de preços do provedor. Serve para mostrar o custo de cada pedido e para o gasto máximo em Agente. 0 = não calcular (modelos locais são grátis)">
+              <div className="limits">
+                <label><small>Entrada</small><input inputMode="decimal" value={draft.priceIn ?? 0} onChange={(e) => set({ priceIn: Number(e.target.value.replace(',', '.')) || 0 })} /></label>
+                <label><small>Saída</small><input inputMode="decimal" value={draft.priceOut ?? 0} onChange={(e) => set({ priceOut: Number(e.target.value.replace(',', '.')) || 0 })} /></label>
+              </div>
+            </Field>
             <Toggle label="Enxerga imagens" hint="Deixa o agente usar capturas de tela e anexos" value={draft.vision} onChange={(v) => set({ vision: v })} />
             <Field label="Raciocínio" hint={draft.kind === 'ANTHROPIC' ? 'Não usado no protocolo Anthropic' : 'Quanto o modelo pensa antes de responder'}>
               <Select value={draft.reasoning ?? ''} onChange={(v) => set({ reasoning: v })} options={[{ key: '', label: 'Padrão do provedor' }, ...levels.map((l) => ({ key: l, label: levelLabel[l] ?? l }))]} />

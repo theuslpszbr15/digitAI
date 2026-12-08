@@ -40,7 +40,11 @@ import kotlinx.coroutines.withContext
  * go back to Digit mid-task. It is an accessibility overlay, so it needs no extra permission, and the service hides it
  * from the agent: the model can neither read nor tap it.
  */
-class AgentBubble(private val service: HarnessAccessibilityService, private val session: AgentSession) {
+class AgentBubble(
+    private val service: HarnessAccessibilityService,
+    private val session: AgentSession,
+    private val settings: com.harnessmobile.app.data.SettingsRepository,
+) {
     private data class Snapshot(
         val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?, val plan: PlanRequest?,
     )
@@ -66,7 +70,7 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
     ).apply {
         gravity = Gravity.TOP or Gravity.END
         x = dp(8)
-        y = (service.resources.displayMetrics.heightPixels * 0.32f).toInt()
+        y = (service.resources.displayMetrics.heightPixels * settings.settings.value.bubbleY.coerceIn(0.05f, 0.85f)).toInt()
     }
 
     val isShowing get() = root != null
@@ -75,7 +79,8 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
         scope.launch {
             combine(session.running, session.status, session.pendingApproval, session.question, session.plan) { r, s, a, q, p -> Snapshot(r, s, a, q, p) }
                 .combine(foreground) { v, fg -> v to fg }
-                .collect { (v, fg) -> render(v, fg) }
+                .combine(settings.settings) { (v, fg), s -> Triple(v, fg, s.bubbleEnabled) }
+                .collect { (v, fg, on) -> render(v, if (on) fg else null) }
         }
         // Which app is in front decides whether the bubble shows: never on top of Digit itself.
         scope.launch {
@@ -146,7 +151,7 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
             visibility = View.GONE
         }
         val r = RingView(ctx).apply { elevation = dp(8).toFloat() }
-        box.addView(c, LinearLayout.LayoutParams(dp(252), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        box.addView(c, LinearLayout.LayoutParams(dp(272), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         box.addView(r, LinearLayout.LayoutParams(dp(60), dp(60)))
 
         // Tap the ring to open or close the card; drag it up and down along the edge.
@@ -166,6 +171,11 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (dragged) {
+                        // Remember where the user left it, so it does not cover the same button next time.
+                        val frac = params.y.toFloat() / service.resources.displayMetrics.heightPixels
+                        settings.update { s -> s.copy(bubbleY = frac.coerceIn(0.05f, 0.85f)) }
+                    }
                     if (!dragged) { expanded = !expanded; state?.let { fillCard(it, it.approval != null || it.question != null || it.plan != null || expanded) } }
                     true
                 }
@@ -187,19 +197,22 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
     private fun fillCard(v: Snapshot, open: Boolean) {
         val c = card ?: return
         // The window does not grow by itself from the ball to ball + card: size it explicitly.
-        val width = if (open) dp(252 + 8 + 60) else WindowManager.LayoutParams.WRAP_CONTENT
+        val width = if (open) dp(272 + 8 + 60) else WindowManager.LayoutParams.WRAP_CONTENT
         if (params.width != width) { params.width = width; root?.let { runCatching { wm.updateViewLayout(it, params) } } }
         if (!open) { c.visibility = View.GONE; return }
         c.removeAllViews()
         when {
             v.approval != null -> {
                 val a = v.approval
-                c.addView(title(if (a.risk == "HIGH") "Ação sensível" else "Permitir esta ação?"))
-                c.addView(detail(a.summary.ifBlank { a.toolName }, 5))
+                c.addView(title(if (a.risk == "HIGH") "Ação sensível · ${a.toolName}" else "Permitir ${a.toolName}?"))
+                // Everything the in-app card shows: what will be sent or tapped, the form fields, and the masked screen.
+                c.addView(fullDetail(a.summary.ifBlank { a.toolName } + (if (a.reason.isNotBlank()) "\n\n${a.reason}" else "")))
+                screenshot(a.image)?.let { c.addView(it) }
                 c.addView(buttons(
                     "Negar" to { session.resolveApproval(a.id, false) },
                     "Permitir" to { session.resolveApproval(a.id, true) },
                 ))
+                if (a.canAlways) c.addView(buttons("Sempre neste app" to { session.resolveApproval(a.id, true, always = true) }, primaryLast = false))
             }
             v.question != null -> {
                 val q = v.question
@@ -235,6 +248,35 @@ class AgentBubble(private val service: HarnessAccessibilityService, private val 
     private fun openApp() {
         service.packageManager.getLaunchIntentForPackage(service.packageName)?.let {
             service.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+    }
+
+    /** The whole text, scrollable, never cut to a few lines: approving without seeing it must not be the default. */
+    private fun fullDetail(text: String) = android.widget.ScrollView(service).apply {
+        isVerticalScrollBarEnabled = true
+        addView(TextView(service).apply {
+            this.text = text
+            setTextColor(SUB); textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(4), 0, dp(10))
+        })
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        post { if (height > dp(180)) layoutParams = layoutParams.apply { height = dp(180) } }
+    }
+
+    /** The masked screen at the moment of asking (same capture as the in-app card), or null while it is not ready. */
+    private fun screenshot(dataUrl: String?): View? {
+        val b64 = dataUrl?.substringAfter("base64,", "")?.takeIf { it.isNotEmpty() } ?: return null
+        val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        return android.widget.ImageView(service).apply {
+            setImageBitmap(bmp)
+            adjustViewBounds = true
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Tela no momento do pedido (dados sensíveis tampados)"
+            clipToOutline = true
+            background = rounded(BG, dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)).apply { bottomMargin = dp(10) }
         }
     }
 

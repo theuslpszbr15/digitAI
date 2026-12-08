@@ -62,8 +62,8 @@ class Updater(private val context: Context) {
         )
     }
 
-    /** Looks once every [minIntervalMs] when the app comes to the front; the button always checks. */
-    fun checkIfStale(minIntervalMs: Long = 6 * 3_600_000L) {
+    /** Looks at most every [minIntervalMs] (30 min) when the app comes to the front; the button always checks. */
+    fun checkIfStale(minIntervalMs: Long = 30 * 60_000L) {
         if (System.currentTimeMillis() - _state.value.lastCheckAt < minIntervalMs) return
         check(silent = true)
     }

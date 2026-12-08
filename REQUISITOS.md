@@ -116,7 +116,7 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF63 | Tarefas agendadas (uma vez, todo dia, seg a sex, a cada N minutos) que rodam com o app fechado, sobrevivem ao reinício e avisam por notificação; sem supervisão as aprovações são negadas | ✅ |
 | RF63b | Criar e apagar tarefas agendadas pelo chat (ferramenta `schedule_task`, com aprovação) | ✅ |
 | RF64 | Ambiente Linux embutido (Alpine + PRoot, sem root), com instalação de pacotes e workspace compartilhado | 🟡 parcial: o autoteste (`apk add python3` e `print(6*7)`) passou num POCO X6 Pro (ARM64, HyperOS); não foi testado em outras marcas nem versões do Android, e emuladores x86 não servem |
-| RF65 | Exportar/importar conversas em arquivo | ⬜ não implementado |
+| RF65 | Exportar/importar conversas em arquivo | ✅ JSON sem chaves (JVM); 🟡 não testado em aparelho real |
 
 ### Distribuição
 | ID | Requisito | Status |
@@ -135,7 +135,7 @@ Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente, ❌ re
 | RF84 | Registro de ferramentas por pedido, com nível de risco; ferramenta fora do registro é bloqueada e registrada | ✅ |
 | RF86 | `shell` só no Linux embutido | ⬜ pendente: shell e linux existem, sempre com aprovação; o Linux embutido ainda é parcial (RF64) |
 | RF87 | Limites por pedido: passos, tempo e tokens, com motivo registrado | ✅ passos e tokens (Agente) e 15 min fixos (JVM: `FormFlowTest`); limite de custo em dinheiro continua pendente (RF88) |
-| RF88 | Limite de custo em dinheiro por pedido | ⬜ pendente: não há preços confiáveis; tokens são estimados (cerca de 4 caracteres por token) |
+| RF88 | Limite de custo em dinheiro por pedido | 🟡 preço por provedor informado pelo usuário, custo estimado por pedido e limite por pedido/dia; tokens continuam estimados |
 | RF89 | Pausar e parar sempre visíveis | ✅ Pausar/Retomar e Parar no campo de mensagem, Parar na notificação e na bolha (JVM: pausa segura o próximo passo); 🟡 não testado em aparelho real |
 | RF90 | Dry-run: o modelo planeja e nada roda até aprovar tudo, passo a passo ou cancelar | 🟡 implementado e testado na JVM e no navegador; não testado com modelo real |
 | RF91 | `PolicyEngine`: baixo roda sozinho, médio pergunta na 1ª vez do pedido, alto sempre e não pode ser relaxado; apps proibidos | ✅ (JVM + emulador) |
@@ -146,7 +146,7 @@ Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente, ❌ re
 | RF97 | Recuperação: mesma ação falhando 2 vezes para e devolve ao usuário; ferramentas de leitura têm 1 nova tentativa | ✅ (JVM) |
 | RF98 | Recuperação por seletor alternativo e "voltar" ao estado anterior | ⬜ pendente: no celular não há fallback automático nem como desfazer uma ação |
 | RF99 | Agendamento com WorkManager e gatilho por notificação | ⬜ pendente: o agendamento continua no AlarmManager (RF63); tarefas agendadas seguem a política e deixam trace |
-| RF100 | Roteador de modelos (barato para tarefa simples, forte para complexa, troca se falhar) | ⬜ pendente: existe só o modelo reserva; o placar guarda modelo, tempo e tokens por pedido |
+| RF100 | Roteador de modelos (barato para tarefa simples, forte para complexa, troca se falhar) | 🟡 regra simples por tamanho e palavras do pedido, com o modelo em uso de reserva (JVM); não testado em aparelho real |
 | RF101 | Proteção contra injeção: tela como dado no prompt, aviso ao modelo quando o resultado parece dar ordens, registro no trace | ✅ (JVM) — detecção por padrões, não pega tudo |
 | RF102 | Mascarar CPF, cartão e senha antes de enviar ao provedor (texto e capturas) e exigir confirmação para digitá-los | ✅ texto (JVM); 🟡 capturas: não testado em aparelho real |
 | RF103 | Usar modelo local automaticamente para dado sensível | ⬜ pendente: depende do roteador (RF100) |

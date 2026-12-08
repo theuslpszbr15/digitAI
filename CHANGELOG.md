@@ -4,6 +4,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.10.2] — 2026-12-08
+
+### Adicionado
+- **Sempre permitir neste app** no cartão de aprovação e na bolha, só para digitar e tocar em botões comuns (risco médio). Ações sensíveis continuam pedindo sempre. Lista em Agente, com um toque para desfazer.
+- **Bolha:** liga/desliga em Agente, lembra a posição para onde foi arrastada e mostra o contexto inteiro antes de aprovar (texto completo com rolagem, campos do formulário e a captura mascarada), não só 5 linhas.
+- **Fez certo?** com um toque ao fim de cada pedido; sem resposta fica "sem verificação".
+- **Custo em dinheiro:** preço por milhão de tokens em cada provedor, custo estimado por pedido (ao vivo, no histórico e no placar) e gasto máximo por pedido e por dia.
+- **Roteador de modelos:** pedidos simples vão para um modelo escolhido (barato, rápido ou local); o resto para o modelo em uso, que assume se o simples falhar.
+- **Exportar e importar conversas** em JSON, sem chaves; o que parecer chave no texto é apagado.
+- **Apagar toda a memória** com um botão de segurar; selo **LOCAL** quando o modelo roda na rede local.
+
+### Corrigido
+- O app verifica atualização a cada 30 minutos ao abrir (era 6 horas), então versões novas aparecem logo.
+- O agente sabe a própria versão e o endereço do repositório, em vez de inventar.
+
+### Pendente (não feito nesta versão)
+- Navegador visível estilo Playwright, subagentes, voz contínua, automação por notificação, trace em vídeo/GIF e um modo offline que bloqueie a nuvem por completo (hoje há só o selo LOCAL).
+
 ## [0.10.1] — 2026-12-08
 
 ### Segurança

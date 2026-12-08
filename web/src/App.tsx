@@ -60,7 +60,8 @@ export default function App() {
       if (pre.focus) setTimeout(() => { inputRef.current?.focus(); growInput(); }, 120);
     };
     const off = onOneOff((type, p) => {
-      if (type === 'attachment') setAttachments((a) => (a.some((x) => x.id === p.id) ? a : [...a, p]));
+      if (type === 'toast') setNotice(p.message);
+      else if (type === 'attachment') setAttachments((a) => (a.some((x) => x.id === p.id) ? a : [...a, p]));
       else if (type === 'attachmentError') setNotice(p.message);
       else if (type === 'voice') {
         if (p.error) setNotice(p.error);
@@ -140,7 +141,10 @@ export default function App() {
     <div className="app">
       <header className="top">
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
-        <div className="brand"><span className="mark" aria-hidden /><span className="wordmark">Digit</span></div>
+        <div className="brand">
+          <span className="mark" aria-hidden /><span className="wordmark">Digit</span>
+          {provider && isLocal(provider.baseUrl) && <span className="local-badge" title="O modelo roda na sua rede: texto e capturas não vão para a nuvem">LOCAL</span>}
+        </div>
         <div className="top-actions">
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
           <button className="icon-btn" onClick={() => setSheet({})} aria-label="Configurações"><Icon.settings /></button>
@@ -182,6 +186,17 @@ export default function App() {
                 <TextMorph className="thinking-text">{statusText(state.status)}</TextMorph>
               </motion.div>
             )}
+
+            <AnimatePresence>
+              {!state.running && state.lastRun && (
+                <motion.div key={`v${state.lastRun}`} className="verdict" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
+                  <span>Ele fez o que você pediu?</span>
+                  <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'ok' })}>Fez certo</button>
+                  <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'wrong' })}>Fez errado</button>
+                  <button className="icon-btn sm" aria-label="Agora não" onClick={() => call('dismissVerdict')}><Icon.close width={14} height={14} /></button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <AnimatePresence>
               {state.question && (
@@ -232,6 +247,11 @@ export default function App() {
                     <button className="btn" onClick={() => call('approve', { id: state.approval!.id, allow: false })}>Negar</button>
                     <button className="btn primary" onClick={() => call('approve', { id: state.approval!.id, allow: true })}>Permitir</button>
                   </div>
+                  {state.approval.canAlways && (
+                    <button className="link-btn always" onClick={() => call('approve', { id: state.approval!.id, allow: true, always: true })}>
+                      Sempre permitir digitar e tocar em {state.approval.app}
+                    </button>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -287,6 +307,7 @@ export default function App() {
                 {(state.tokens ?? 0) > 0 && (
                   <span className="tok-meter mono" title="Tokens estimados deste pedido">
                     <AnimatedNumber value={state.tokens ?? 0} format={fmtK} />{state.tokenLimit ? <>/{fmtK(state.tokenLimit)}</> : null}
+                    {(state.cost ?? 0) > 0 && <> · US$ <AnimatedNumber value={state.cost ?? 0} format={(n) => n.toFixed(n < 0.1 ? 3 : 2)} /></>}
                   </span>
                 )}
                 <button className={`plan-chip ${state.paused ? 'on' : ''}`} onClick={() => call('pause', { on: !state.paused })} aria-pressed={!!state.paused}>
@@ -400,6 +421,14 @@ function statusText(s: string) {
   const tool = /^Executando (\w+)/.exec(s)?.[1];
   if (tool) return toolMeta[tool]?.label ?? 'Agindo';
   return s.replace(/…$/, '');
+}
+
+/** A model on this phone or the home network (Ollama, LM Studio): nothing leaves for a cloud provider. */
+function isLocal(url: string) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return h === 'localhost' || h.endsWith('.local') || h.endsWith('.lan') || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(h);
+  } catch { return false; }
 }
 
 const fmtK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(Math.round(n)));

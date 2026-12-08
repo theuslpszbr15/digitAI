@@ -54,6 +54,10 @@ data class RunTrace(
      * Finishing without an error is not success: the model may have answered wrong or given up.
      */
     var verdict: String? = null,
+    /** Estimated cost in US dollars from the provider's prices (0 when no price is set). */
+    var costUsd: Double = 0.0,
+    /** Why this model was chosen: "ativo", "roteador: simples" or "reserva". */
+    var route: String? = null,
 ) {
     val durationMillis get() = (if (endedAt > 0) endedAt else System.currentTimeMillis()) - startedAt
 }
@@ -98,10 +102,11 @@ data class RunSummary(
     val id: String, val prompt: String, val provider: String, val model: String, val startedAt: Long,
     val durationMillis: Long, val steps: Int, val tokens: Int, val status: String, val stopReason: String?,
     val verdict: String? = null,
+    val costUsd: Double = 0.0,
 )
 
 fun RunTrace.summary() = RunSummary(
-    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error, verdict,
+    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error, verdict, costUsd,
 )
 
 /** Traces under [root]/<run-id>/trace.json. */
@@ -152,6 +157,7 @@ data class ScoreRow(
     /** correct / verified; null while nothing was checked. */
     val successRate: Double?,
     val avgSteps: Double, val avgSeconds: Double, val avgTokens: Double, val topFailures: List<String>,
+    val avgCostUsd: Double = 0.0,
 )
 
 object Scoreboard {
@@ -168,6 +174,7 @@ object Scoreboard {
                     if (checked.isEmpty()) null else correct.toDouble() / checked.size,
                     list.map { it.steps }.average(), list.map { it.durationMillis / 1000.0 }.average(), list.map { it.tokens }.average(),
                     failures.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { "${it.key} (${it.value}×)" },
+                    list.map { it.costUsd }.average(),
                 )
             }
             .sortedWith(compareByDescending<ScoreRow> { it.successRate ?: -1.0 }.thenBy { it.avgSteps })

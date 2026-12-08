@@ -52,6 +52,16 @@ data class AppSettings(
     val contextBudgetTokens: Int = 48_000,
     /** Packages the agent may never act on (Agente › Apps proibidos). Local only: never synced. */
     val blockedApps: List<String> = emptyList(),
+    /** Packages where typing and ordinary taps run without asking ("Sempre neste app"). Local only. */
+    val trustedApps: List<String> = emptyList(),
+    /** Floating bubble over other apps while the agent works, and where the user left it (fraction of screen height). */
+    val bubbleEnabled: Boolean = true,
+    val bubbleY: Float = 0.32f,
+    /** Money limits in US dollars, from the prices set per provider (0 = no limit). */
+    val runCostLimitUsd: Double = 0.0,
+    val dailyCostLimitUsd: Double = 0.0,
+    /** Router: short, simple requests go to this provider; the rest to the active one. Null = off. */
+    val routerSimpleProviderId: String? = null,
     /** Estimated tokens one request may spend before it stops (0 = no limit). */
     val runTokenLimit: Int = 300_000,
     val cloudUrl: String = "",

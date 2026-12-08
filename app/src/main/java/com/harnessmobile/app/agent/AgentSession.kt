@@ -61,7 +61,11 @@ data class ApprovalRequest(
     val reason: String = "",
     /** Masked screenshot of the screen at the moment of asking, as a data: URL; null when it could not be taken. */
     val image: String? = null,
-)
+    /** The app in front; when set, "Sempre neste app" may be offered (only for MEDIUM: typing and ordinary taps). */
+    val app: String? = null,
+) {
+    val canAlways get() = risk == "MEDIUM" && !app.isNullOrBlank()
+}
 
 /** A dry-run waiting for the user: the steps the model intends to take, nothing executed yet. */
 data class PlanRequest(val id: Long, val steps: List<String>)
@@ -112,6 +116,15 @@ class AgentSession(private val app: HarnessApp) {
     private val _paused = MutableStateFlow(false)
     /** The run waits before its next model call or tool while this is true (Pausar / Retomar). */
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    private val _cost = MutableStateFlow(0.0)
+    /** Estimated dollars the current run has spent (0 when the provider has no price). */
+    val cost: StateFlow<Double> = _cost.asStateFlow()
+
+    private val _lastRun = MutableStateFlow<String?>(null)
+    /** Id of the run that just finished, so the chat can ask "Fez certo?" with one tap. */
+    val lastRun: StateFlow<String?> = _lastRun.asStateFlow()
+    fun dismissVerdict() { _lastRun.value = null }
 
     private val _tokens = MutableStateFlow(0)
     /** Estimated tokens the current run has spent so far, shown live next to the limit. */
@@ -222,8 +235,10 @@ class AgentSession(private val app: HarnessApp) {
     fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false) {
         if (_running.value || (text.isBlank() && images.isEmpty())) return
         val settings = app.settings.settings.value
-        val provider = settings.activeProvider
+        val active = settings.activeProvider
         val prompt = text.ifBlank { "Veja a imagem anexada." }
+        val routed = ModelRouter.pick(settings, prompt, images.isNotEmpty(), plan) { app.settings.hasApiKey(it.id) }
+        val provider = routed ?: active
         if (_currentId.value == null) {
             _currentId.value = UUID.randomUUID().toString()
             currentCreatedAt = System.currentTimeMillis()
@@ -251,18 +266,38 @@ class AgentSession(private val app: HarnessApp) {
                 id = RunHistory.newId(), mode = "real", prompt = prompt.take(2_000),
                 provider = provider.name, model = provider.model, startedAt = System.currentTimeMillis(), maxSteps = settings.maxSteps,
                 maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit,
+                route = if (routed != null) "roteador: pedido simples" else "ativo",
             )
-            val rec = TraceRecorder(trace) { _tokens.value = it.tokensIn + it.tokensOut }.also { recorder = it }
-            _tokens.value = 0; _paused.value = false; tokenLimit = settings.runTokenLimit
+            if (routed != null) add(UiItem.Info(nextId(), "Pedido simples: usando ${routed.name} · ${routed.model}. Se falhar, ${active?.model} assume."))
+            val spentBefore = runCatching { app.runs.spentToday() }.getOrDefault(0.0)
+            var costStop: String? = null
+            val rec = TraceRecorder(trace) { t ->
+                _tokens.value = t.tokensIn + t.tokensOut
+                t.costUsd = ModelRouter.costUsd(provider, t.tokensIn, t.tokensOut)
+                _cost.value = t.costUsd
+                // Money limits: stop between steps once this request, or today's total, reaches the limit.
+                val reason = when {
+                    costStop != null -> null
+                    settings.runCostLimitUsd > 0 && t.costUsd >= settings.runCostLimitUsd ->
+                        "Limite de US$ %.2f por pedido atingido (≈US$ %.3f)".format(settings.runCostLimitUsd, t.costUsd)
+                    settings.dailyCostLimitUsd > 0 && spentBefore + t.costUsd >= settings.dailyCostLimitUsd ->
+                        "Limite de US$ %.2f por dia atingido".format(settings.dailyCostLimitUsd)
+                    else -> null
+                }
+                if (reason != null) { costStop = reason; job?.cancel() }
+            }.also { recorder = it }
+            _tokens.value = 0; _cost.value = 0.0; _paused.value = false; tokenLimit = settings.runTokenLimit; _lastRun.value = null
             if (unattended) rec.note("Tarefa agendada: sem ninguém para aprovar; ações que pedem aprovação são negadas")
             try {
                 val tools = buildTools(settings)
                 activeTools = tools
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val primary = provider.createClient(app.settings.apiKey(provider.id))
-                val reserve = settings.fallbackProvider?.let { it.createClient(app.settings.apiKey(it.id)) }
+                // A routed request falls back to the active model; otherwise to the reserve model of Agente.
+                val backup = if (routed != null) active else settings.fallbackProvider
+                val reserve = backup?.let { it.createClient(app.settings.apiKey(it.id)) }
                 val client = FallbackClient(primary, reserve, settings.stallSeconds * 1000L) { reason ->
-                    add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${settings.fallbackProvider?.model}."))
+                    add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${backup?.model}."))
                     rec.note("Modelo reserva assumiu: $reason")
                 }
                 var stepwise = false
@@ -292,12 +327,14 @@ class AgentSession(private val app: HarnessApp) {
                     stepwise = stepwise,
                     blockedApps = settings.blockedApps.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
                     foregroundPackage = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() },
+                    trustedApps = { app.settings.settings.value.trustedApps.toSet() },
                     packageFor = { name ->
                         runCatching { com.harnessmobile.app.tools.launchableApps(app) }.getOrDefault(emptyList()).firstOrNull {
                             it.packageName.equals(name, true) || it.label.equals(name, true) || it.label.contains(name, true)
                         }?.packageName
                     },
                 )
+                activePolicy = policy
                 val loop = AgentLoop(
                     client = client,
                     tools = tools,
@@ -320,8 +357,13 @@ class AgentSession(private val app: HarnessApp) {
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
             } catch (e: CancellationException) {
-                add(UiItem.Info(nextId(), "Interrompido."))
-                trace.status = "cancelled"; if (trace.stopReason == null) trace.stopReason = "Parado pelo usuário"
+                if (costStop != null) {
+                    add(UiItem.Info(nextId(), "$costStop; parei. Ajuste em Configurações › Agente."))
+                    trace.status = "stopped"; trace.stopReason = costStop
+                } else {
+                    add(UiItem.Info(nextId(), "Interrompido."))
+                    trace.status = "cancelled"; if (trace.stopReason == null) trace.stopReason = "Parado pelo usuário"
+                }
             } catch (e: Exception) {
                 add(UiItem.Info(nextId(), com.harnessmobile.app.llm.ErrorHints.explain(e), isError = true))
                 trace.status = "error"; trace.error = e.message ?: e.toString()
@@ -334,6 +376,7 @@ class AgentSession(private val app: HarnessApp) {
                 trace.endedAt = System.currentTimeMillis()
                 // Real-mode traces stay on the phone (files/runs), with no screenshots; they feed the history and scoreboard.
                 runCatching { app.runs.save(trace) }
+                _lastRun.value = if (!this@AgentSession.unattended && trace.status != "cancelled" && trace.steps.isNotEmpty()) trace.id else null
                 recorder = null
                 val repaired = AgentLoop.repairHistory(history)
                 history.clear()
@@ -478,7 +521,8 @@ class AgentSession(private val app: HarnessApp) {
         approval = id to deferred
         _status.value = "Aguardando sua aprovação: ${call.name}"
         val (risk, reason) = lastAsk ?: ("" to "")
-        _pendingApproval.value = ApprovalRequest(id, call.name, describe(call), risk, reason)
+        val front = runCatching { activePolicy?.currentApp() }.getOrNull()?.takeIf { it != app.packageName }
+        _pendingApproval.value = ApprovalRequest(id, call.name, describe(call), risk, reason, app = front)
         // The card shows the screen the action will happen on; the capture is masked like any other screenshot.
         scope.launch {
             val shot = runCatching { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenshot(maxSide = 560) }.getOrNull()
@@ -503,10 +547,28 @@ class AgentSession(private val app: HarnessApp) {
     @Volatile
     private var activeTools: com.harnessmobile.app.tools.ToolRegistry? = null
 
-    fun resolveApproval(id: Long, allowed: Boolean) {
+    /**
+     * [always]: the user chose "Sempre neste app"; typing and ordinary taps in that app stop asking from now on
+     * (Configurações › Agente lists them). Ignored for anything but MEDIUM.
+     */
+    fun exportConversations(): String = store.exportAll()
+
+    fun importConversations(text: String): Int = store.importAll(text).also { _conversations.value = store.list() }
+
+    fun resolveApproval(id: Long, allowed: Boolean, always: Boolean = false) {
         val current = approval ?: return
-        if (current.first == id) current.second.complete(allowed)
+        if (current.first != id) return
+        val req = _pendingApproval.value
+        if (allowed && always && req?.id == id && req.canAlways) {
+            val pkg = req.app!!
+            app.settings.update { s -> s.copy(trustedApps = (s.trustedApps + pkg).distinct()) }
+            add(UiItem.Info(nextId(), "Digitar e tocar em $pkg não pedem mais aprovação. Enviar, pagar e apagar continuam pedindo. Dá para desfazer em Configurações › Agente."))
+        }
+        current.second.complete(allowed)
     }
+
+    @Volatile
+    private var activePolicy: PolicyEngine? = null
 
     fun stop() {
         _paused.value = false

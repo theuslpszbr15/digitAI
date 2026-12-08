@@ -71,6 +71,36 @@ class MainActivity : ComponentActivity() {
 
     fun pickImages() = imagePicker.launch("image/*")
 
+    /** Export: the user picks where the file goes (Downloads, Drive…); import: the user picks the file. */
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val message = runCatching {
+                    val text = (application as com.harnessmobile.app.HarnessApp).session.exportConversations()
+                    contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+                    "Conversas exportadas. As chaves de API não vão no arquivo."
+                }.getOrElse { "Não consegui exportar: ${it.message}" }
+                push("toast", buildJsonObject { put("message", message) })
+            }
+        }
+
+    private val importLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val message = runCatching {
+                    val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                    val added = (application as com.harnessmobile.app.HarnessApp).session.importConversations(text)
+                    if (added == 0) "Nenhuma conversa nova nesse arquivo" else "$added conversa${if (added > 1) "s" else ""} importada${if (added > 1) "s" else ""}"
+                }.getOrElse { "Não consegui importar: ${it.message}" }
+                push("toast", buildJsonObject { put("message", message) })
+            }
+        }
+
+    fun exportConversations() = exportLauncher.launch("digit-conversas-${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())}.json")
+    fun importConversations() = importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+
     /** Share sheet and the quick tile: only prefill the composer, never start the agent by themselves. */
     private fun handleIncoming(intent: Intent?) {
         if (intent == null || !::bridge.isInitialized) return
@@ -161,7 +191,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens,
+                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun,
             )
                 .debounce(40)
                 .collect { pushState() }

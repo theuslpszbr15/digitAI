@@ -100,4 +100,44 @@ class ConversationStore(private val dir: File) {
     fun delete(id: String) {
         file(id).delete()
     }
+
+    /**
+     * Every conversation as one JSON file to move to another phone. No API key or integration token lives in a
+     * conversation, and anything shaped like one that a tool printed is blanked out before it leaves.
+     */
+    fun exportAll(): String {
+        val all = list().mapNotNull { load(it.id) }
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("format", kotlinx.serialization.json.JsonPrimitive(EXPORT_FORMAT))
+            put("version", kotlinx.serialization.json.JsonPrimitive(1))
+            put("exportedAt", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis()))
+            put("conversations", ConversationJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Conversation.serializer()), all))
+        }
+        return scrubSecrets(body.toString())
+    }
+
+    /** Adds the conversations of an exported file; one that already exists here keeps the local copy. Returns how many were added. */
+    fun importAll(text: String): Int {
+        val root = ConversationJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+            ?: throw IllegalArgumentException("Arquivo inválido")
+        require((root["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content == EXPORT_FORMAT) { "Este arquivo não é uma exportação de conversas do Digit" }
+        val list = ConversationJson.decodeFromJsonElement(
+            kotlinx.serialization.builtins.ListSerializer(Conversation.serializer()), root["conversations"] ?: throw IllegalArgumentException("Arquivo sem conversas"),
+        )
+        var added = 0
+        for (c in list) {
+            if (!c.id.matches(Regex("[A-Za-z0-9_-]{1,64}")) || file(c.id).isFile) continue
+            save(c); added++
+        }
+        return added
+    }
+
+    companion object {
+        const val EXPORT_FORMAT = "digit-conversations"
+        private val SECRET = Regex(
+            """(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|nvapi-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|""" +
+                """AIza[0-9A-Za-z_-]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,})""",
+        )
+        fun scrubSecrets(text: String): String = SECRET.replace(text, "[chave removida]")
+    }
 }

@@ -123,6 +123,14 @@ class DigitBridge(
             "takePrefill" -> return (pendingPrefill ?: JsonNull).also { pendingPrefill = null }
             "stop" -> session.stop()
             "pause" -> session.pause(a.b("on") == true)
+            "verdict" -> {
+                a.s("id")?.let { id -> app.runs.setVerdict(id, a.s("verdict")?.takeIf { it.isNotBlank() }) }
+                session.dismissVerdict()
+            }
+            "dismissVerdict" -> session.dismissVerdict()
+            "exportConversations" -> activity.runOnUiThread { activity.exportConversations() }
+            "importConversations" -> activity.runOnUiThread { activity.importConversations() }
+            "clearMemory" -> app.memory.facts.value.forEach { app.memory.remove(it.id) }
             "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel")
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
@@ -151,7 +159,7 @@ class DigitBridge(
             }
             "deleteMcp" -> app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == a.s("name") }) }
             "testMcp" -> app.settings.settings.value.mcpServers.firstOrNull { it.name == a.s("name") }?.let { testMcp(it) }
-            "approve" -> session.resolveApproval(a.l("id") ?: 0, a.b("allow") == true)
+            "approve" -> session.resolveApproval(a.l("id") ?: 0, a.b("allow") == true, a.b("always") == true)
             "saveProvider" -> {
                 val raw = a["provider"]!!.jsonObject
                 val decoded = com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(ProviderConfig.serializer(), raw)
@@ -199,6 +207,11 @@ class DigitBridge(
                 s.copy(
                     maxSteps = a.i("maxSteps")?.coerceIn(1, 200) ?: s.maxSteps,
                     runTokenLimit = a.i("runTokenLimit")?.coerceIn(0, 5_000_000) ?: s.runTokenLimit,
+                    runCostLimitUsd = a.d("runCostLimitUsd")?.coerceIn(0.0, 1000.0) ?: s.runCostLimitUsd,
+                    dailyCostLimitUsd = a.d("dailyCostLimitUsd")?.coerceIn(0.0, 10_000.0) ?: s.dailyCostLimitUsd,
+                    bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
+                    routerSimpleProviderId = if (a.containsKey("routerSimpleProviderId")) a.s("routerSimpleProviderId")?.takeIf { it.isNotBlank() } else s.routerSimpleProviderId,
+                    trustedApps = (a["trustedApps"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }?.distinct() ?: s.trustedApps,
                     confirmSensitive = a.b("confirmSensitive") ?: s.confirmSensitive,
                     extraInstructions = a.s("extraInstructions") ?: s.extraInstructions,
                     theme = a.s("theme") ?: s.theme,
@@ -375,6 +388,8 @@ class DigitBridge(
         put("paused", session.paused.value)
         put("tokens", session.tokens.value)
         put("tokenLimit", session.tokenLimit)
+        put("cost", session.cost.value)
+        put("lastRun", session.lastRun.value)
         put("status", session.status.value)
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {
@@ -398,6 +413,7 @@ class DigitBridge(
         if (approval == null) put("approval", JsonNull) else putJsonObject("approval") {
             put("id", approval.id); put("tool", approval.toolName); put("summary", approval.summary)
             put("risk", approval.risk); put("reason", approval.reason); put("image", approval.image)
+            put("app", approval.app); put("canAlways", approval.canAlways)
         }
         val plan = session.plan.value
         if (plan == null) put("plan", JsonNull) else putJsonObject("plan") {
@@ -497,6 +513,12 @@ class DigitBridge(
             put("stallSeconds", s.stallSeconds)
             putJsonArray("blockedApps") { s.blockedApps.forEach { add(JsonPrimitive(it)) } }
             put("runTokenLimit", s.runTokenLimit)
+            put("runCostLimitUsd", s.runCostLimitUsd)
+            put("dailyCostLimitUsd", s.dailyCostLimitUsd)
+            put("spentTodayUsd", runCatching { app.runs.spentToday() }.getOrDefault(0.0))
+            put("bubbleEnabled", s.bubbleEnabled)
+            put("routerSimpleProviderId", s.routerSimpleProviderId)
+            putJsonArray("trustedApps") { s.trustedApps.forEach { add(JsonPrimitive(it)) } }
             put("contextBudgetTokens", s.contextBudgetTokens)
             put("extraInstructions", s.extraInstructions)
             put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")
@@ -567,3 +589,4 @@ private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
 private fun JsonObject.i(k: String) = (this[k] as? JsonPrimitive)?.intOrNull
 private fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+private fun JsonObject.d(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.replace(',', '.')?.toDoubleOrNull()

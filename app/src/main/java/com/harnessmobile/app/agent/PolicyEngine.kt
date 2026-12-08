@@ -32,6 +32,11 @@ class PolicyEngine(
     private val blockedApps: Set<String> = emptySet(),
     private val foregroundPackage: () -> String? = { null },
     private val packageFor: (String) -> String? = { null },
+    /**
+     * Apps where the user chose "Sempre neste app": ordinary typing and tapping (MEDIUM) run without asking there.
+     * HIGH (send, pay, delete, call, terminal…) is never covered.
+     */
+    private val trustedApps: () -> Set<String> = { emptySet() },
 ) {
     private val mediumApproved = mutableSetOf<String>()
 
@@ -43,6 +48,7 @@ class PolicyEngine(
             stepwise -> Decision.Ask(risk, "Execução passo a passo: cada ação espera você")
             risk == Risk.HIGH -> Decision.Ask(risk, "Ação sensível: sempre pede aprovação")
             confirmOptional && tool.needsApproval(args) -> Decision.Ask(maxOf(risk, Risk.MEDIUM), "Confirmação ligada em Agente")
+            risk == Risk.MEDIUM && trustedHere() -> null
             risk == Risk.MEDIUM && tool.name !in mediumApproved ->
                 Decision.Ask(risk, "Primeira vez nesta tarefa; depois de permitir, ${tool.name} segue sozinho")
             else -> null
@@ -74,6 +80,16 @@ class PolicyEngine(
         val front = foregroundPackage() ?: return null
         return if (isBlocked(front)) "O app em primeiro plano ($front) é proibido para o agente. Saia dele com press_key home." else null
     }
+
+    private fun trustedHere(): Boolean {
+        val trusted = trustedApps()
+        if (trusted.isEmpty()) return false
+        val front = foregroundPackage() ?: return false
+        return trusted.any { it.equals(front, ignoreCase = true) }
+    }
+
+    /** The app in front, for remembering "Sempre neste app". */
+    fun currentApp(): String? = foregroundPackage()
 
     private fun isBlocked(value: String) = value.isNotBlank() && blockedApps.any { it.equals(value, ignoreCase = true) }
 
