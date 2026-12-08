@@ -4,6 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.9.0] — 2026-12-08
+
+### Removido
+- **Sandbox, apps falsos e dados fictícios.** O Digit só age no celular de verdade. Os dados da sandbox (`files/sandbox`) são apagados do aparelho na primeira abertura. As opções que só existiam lá (aprovar ações sensíveis sem perguntar, cenários com checagens) saíram junto: ação sensível sempre pede aprovação.
+
+### Mudou
+- Histórico e placar ficam em Configurações › Agente › Execuções e contam só pedidos reais. O placar mostra quantos pedidos cada modelo concluiu; *Pedir de novo* abre uma conversa nova com o mesmo pedido e o modelo escolhido.
+
+### Interface
+- Status do agente que se transforma letra a letra (Pensando → Abrindo app → Digitando), anel de toque pulsando enquanto um passo roda, números que contam (passos, download), ícones de enviar/parar e copiar que giram na troca.
+- Configurações abrem deslizando de lado, como uma página; botões e cartões afundam um pouco ao tocar; a conversa some suave sob o topo e o campo de mensagem.
+
 ## [0.8.1] — 2026-12-08
 
 ### Interface

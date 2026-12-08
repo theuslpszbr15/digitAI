@@ -1,0 +1,44 @@
+package com.harnessmobile.app.agent
+
+import com.harnessmobile.app.HarnessApp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Every request the agent ran on this phone, kept as a trace in files/runs/<id>/trace.json. Nothing is uploaded;
+ * the history and the per-model scoreboard read from here.
+ */
+class RunHistory(app: HarnessApp) {
+    val store = TraceStore(File(app.filesDir, "runs"))
+    private val _version = MutableStateFlow(0L)
+    /** Bumped on every change: the UI re-reads the list when it moves. */
+    val version: StateFlow<Long> = _version.asStateFlow()
+    @Volatile var runs: List<RunSummary> = emptyList(); private set
+
+    init {
+        // Up to 0.8.1 the app had a sandbox with fake apps and made-up data; none of it stays on the phone.
+        File(app.filesDir, "sandbox").deleteRecursively()
+        app.deleteSharedPreferences("sandbox")
+        refresh()
+    }
+
+    fun save(trace: RunTrace) { store.save(trace); refresh() }
+
+    fun delete(id: String) { store.delete(id); refresh() }
+
+    fun raw(id: String): String? = store.raw(id)
+
+    fun scoreboard(): List<ScoreRow> = Scoreboard.compute(runs)
+
+    fun refresh() { runs = store.list(); _version.value = _version.value + 1 }
+
+    companion object {
+        fun newId(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-" +
+            java.util.UUID.randomUUID().toString().take(4)
+    }
+}

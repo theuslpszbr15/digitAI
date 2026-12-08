@@ -1,14 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type SandboxState, type Settings } from './bridge';
+import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type Settings } from './bridge';
 import { Drawer } from './components/Drawer';
-import { Icon } from './components/Icons';
+import { Icon, toolMeta } from './components/Icons';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
+import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
 import { ModelChip } from './components/ModelSwitcher';
 import { SettingsSheet, sheetNav, type Tab } from './components/Settings';
-import { Sandbox } from './components/Sandbox';
 import { applyTheme } from './theme';
 
 const suggestions = [
@@ -22,10 +22,9 @@ const suggestions = [
 type Block = { kind: 'one'; item: Exclude<Item, { kind: 'tool' }> } | { kind: 'trail'; id: number; tools: Extract<Item, { kind: 'tool' }>[] };
 
 export default function App() {
-  const initial = useRef(call<{ state: AgentState; settings: Settings; sandbox: SandboxState; insets?: Insets }>('snapshot')).current;
+  const initial = useRef(call<{ state: AgentState; settings: Settings; insets?: Insets }>('snapshot')).current;
   const [state, setState] = useState<AgentState>(initial.state);
   const [settings, setSettings] = useState<Settings>(initial.settings);
-  const [sandbox, setSandbox] = useState<SandboxState>(initial.sandbox);
   const [sheet, setSheet] = useState<{ tab?: Tab } | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [text, setText] = useState('');
@@ -42,7 +41,6 @@ export default function App() {
       onNative((type, p) => {
         if (type === 'state') setState(p);
         else if (type === 'settings') setSettings(p);
-        else if (type === 'sandbox') setSandbox(p);
         else if (type === 'insets') applyInsets(p);
       }),
     [],
@@ -138,24 +136,12 @@ export default function App() {
   };
   const canSend = text.trim().length > 0 || (attachments.length > 0 && !state.question);
 
-  if (sandbox.enabled) {
-    return (
-      <div className="app">
-        <Sandbox sb={sandbox} settings={settings} onExit={() => call('sandboxEnable', { on: false })} onSettings={() => setSheet({ tab: 'models' })} />
-        <AnimatePresence>
-          {sheet && <SettingsSheet key="sheet" settings={settings} initialTab={sheet.tab} onClose={() => setSheet(null)} />}
-        </AnimatePresence>
-      </div>
-    );
-  }
-
   return (
     <div className="app">
       <header className="top">
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
         <div className="brand"><span className="mark" aria-hidden /><span className="wordmark">Digit</span></div>
         <div className="top-actions">
-          <button className="sb-enter" onClick={() => call('sandboxEnable', { on: true })} disabled={state.running} aria-label="Entrar na sandbox (apps falsos)"><span className="sb-dot-mark" />Sandbox</button>
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
           <button className="icon-btn" onClick={() => setSheet({})} aria-label="Configurações"><Icon.settings /></button>
         </div>
@@ -187,24 +173,13 @@ export default function App() {
             )}
           </motion.section>
         ) : (
-          <div className="col">
+          <motion.div className="col" key={state.currentId ?? 'new'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
             {blocks.map((b) => (b.kind === 'trail' ? <Trail key={`t${b.id}`} tools={b.tools} /> : <Message key={b.item.id} item={b.item} />))}
 
             {state.running && !waitingTool && !state.approval && !state.question && !state.plan && (
               <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
                 <ThinkingOrb state="solving" size={20} />
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}
-                    className="thinking-text shimmer"
-                    initial={{ opacity: 0, y: 4, filter: 'blur(4px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -4, filter: 'blur(4px)' }}
-                    transition={{ duration: 0.2, ease }}
-                  >
-                    {state.status.startsWith('Pensando') ? 'Pensando' : state.status || 'Pensando'}
-                  </motion.span>
-                </AnimatePresence>
+                <TextMorph className="thinking-text">{statusText(state.status)}</TextMorph>
               </motion.div>
             )}
 
@@ -260,7 +235,7 @@ export default function App() {
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
+          </motion.div>
         )}
       </main>
 
@@ -311,9 +286,9 @@ export default function App() {
               <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
             )}
             {state.running && !(state.question && text.trim()) ? (
-              <button className="send" onClick={() => call('stop')} aria-label="Parar"><Icon.stop width={16} height={16} /></button>
+              <button className="send" onClick={() => call('stop')} aria-label="Parar"><SwapIcon k="stop"><Icon.stop width={16} height={16} /></SwapIcon></button>
             ) : (
-              <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><Icon.up width={18} height={18} /></button>
+              <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>
             )}
           </div>
         </div>
@@ -346,7 +321,7 @@ function Steps({ todos }: { todos: AgentState['todos'] }) {
   return (
     <div className="steps">
       <button className="steps-head" onClick={() => setOpen((o) => !o)}>
-        <span className="steps-count mono">{done}/{todos.length}</span>
+        <span className="steps-count mono"><AnimatedNumber value={done} />/{todos.length}</span>
         <span className="steps-now">{current ? current.text : 'Todos os passos concluídos'}</span>
         <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
       </button>
@@ -376,7 +351,7 @@ function UpdateBar({ settings }: { settings: Settings }) {
         <motion.div className={`updbar ${u.status}`} role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease }}>
           <span className="updbar-icon"><Icon.down width={16} height={16} /></span>
           <span className="updbar-text">
-            {u.status === 'downloading' ? <>Baixando Digit {version}<small className="mono">{u.progress}%</small></>
+            {u.status === 'downloading' ? <>Baixando Digit {version}<small className="mono"><AnimatedNumber value={u.progress} />%</small></>
               : u.status === 'installing' ? <>{u.message ?? 'Confirme a instalação na tela do Android'}</>
               : u.status === 'error' ? <>Não deu para atualizar<small>{u.message}</small></>
               : <>Digit {version} disponível<small>{u.info?.notes ?? `${u.info?.sizeMb.toFixed(1)} MB`}</small></>}
@@ -405,6 +380,14 @@ function SetupRow({ done, title, sub, onClick }: { done: boolean; title: string;
       {!done && <Icon.chevron width={16} height={16} />}
     </button>
   );
+}
+
+/** Short, human status for the morphing label: "Pensando (passo 3)…" stays "Pensando", tool names become what they do. */
+function statusText(s: string) {
+  if (!s || s.startsWith('Pensando')) return 'Pensando';
+  const tool = /^Executando (\w+)/.exec(s)?.[1];
+  if (tool) return toolMeta[tool]?.label ?? 'Agindo';
+  return s.replace(/…$/, '');
 }
 
 function applyInsets(i: Insets) {

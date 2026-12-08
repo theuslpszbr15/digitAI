@@ -50,7 +50,7 @@ interface Tool {
     /** Risk of the ordinary use of this tool; see [risk]. */
     val baseRisk: Risk get() = Risk.LOW
 
-    /** A reason to refuse this call outright (for example a real app named inside the sandbox); null allows it. */
+    /** A reason to refuse this call outright (for example a path outside the workspace); null allows it. */
     fun blockReason(args: JsonObject): String? = null
 
     suspend fun execute(args: JsonObject): ToolOutput

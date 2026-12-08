@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ThinkingOrb } from 'thinking-orbs';
 import { useState } from 'react';
 import { call, type Item } from '../bridge';
 import { Icon, toolMeta } from './Icons';
 import { Markdown } from './Markdown';
+import { SwapIcon, TextMorph, TouchPulse } from './motion';
 
 export const ease = [0.2, 0, 0, 1] as const;
 const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.24, ease } };
@@ -49,7 +49,7 @@ function CopyButton({ text }: { text: string }) {
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? <Icon.check width={16} height={16} /> : <Icon.copy width={16} height={16} />}
+      <SwapIcon k={done ? 'ok' : 'copy'}>{done ? <Icon.check width={16} height={16} /> : <Icon.copy width={16} height={16} />}</SwapIcon>
     </button>
   );
 }
@@ -62,8 +62,8 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
   return (
     <motion.div className="trail" {...enter}>
       <button className="trail-head" onClick={() => setOpen((o) => !o)}>
-        <span className={`ring ${live ? 'live' : 'done'}`} />
-        <span>{live ? 'Agindo no celular' : `${tools.length} ${tools.length === 1 ? 'ação' : 'ações'}`}</span>
+        {live ? <TouchPulse /> : <span className="ring done" />}
+        <TextMorph>{live ? 'Agindo no celular' : `${tools.length} ${tools.length === 1 ? 'ação' : 'ações'}`}</TextMorph>
         {errors > 0 && <span className="trail-err">{errors} com erro</span>}
         <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
       </button>
@@ -95,7 +95,7 @@ function Step({ tool }: { tool: ToolItem }) {
     <motion.li layout="position" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease }}>
       <button className={`step ${tool.error ? 'bad' : ''}`} onClick={() => setOpen((o) => !o)}>
         <span className="step-icon">
-          {tool.done ? <Glyph width={16} height={16} /> : <ThinkingOrb state="working" size={20} />}
+          {tool.done ? <Glyph width={16} height={16} /> : <TouchPulse size={14} />}
         </span>
         <span className="step-label">{meta.label}</span>
         <span className="step-detail">{detail}</span>

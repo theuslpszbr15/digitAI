@@ -60,14 +60,14 @@ class DigitBridge(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attachments = ImageAttachments(activity)
     private var pendingPrefill: JsonObject? = null
-    private val sandboxApi = SandboxApi(app.sandbox) { text ->
+    private val runsApi = RunsApi(app.runs) { text ->
         activity.runOnUiThread {
             activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Digit trace", text))
         }
     }
 
-    fun sandboxJson(): JsonObject = sandboxApi.json()
+    fun runsJson(): JsonObject = runsApi.json()
 
     fun addImages(uris: List<Uri>) {
         scope.launch {
@@ -104,12 +104,12 @@ class DigitBridge(
     }
 
     private fun dispatch(method: String, a: JsonObject): JsonElement {
-        sandboxApi.call(method, a)?.let { return it }
+        runsApi.call(method, a)?.let { return it }
         when (method) {
             "snapshot" -> return buildJsonObject {
                 put("state", stateJson())
                 put("settings", settingsJson())
-                put("sandbox", sandboxJson())
+                put("runs", runsJson())
                 activity.insetsJson()?.let { put("insets", it) }
             }
             "send" -> {

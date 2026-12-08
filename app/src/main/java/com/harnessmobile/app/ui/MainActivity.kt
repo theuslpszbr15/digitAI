@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 .debounce(40)
                 .collect { pushState() }
         }
-        lifecycleScope.launch { app.sandbox.version.debounce(60).collect { pushSandbox() } }
+        lifecycleScope.launch { app.runs.version.debounce(60).collect { pushRuns() } }
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.schedule.tasks.collect { pushSettings() } }
         lifecycleScope.launch { app.linux.state.collect { pushSettings() } }
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pushState() = push("state", bridge.stateJson())
-    private fun pushSandbox() { if (::bridge.isInitialized) push("sandbox", bridge.sandboxJson()) }
+    private fun pushRuns() { if (::bridge.isInitialized) push("runs", bridge.runsJson()) }
     private fun pushSettings() {
         if (!::bridge.isInitialized) return
         val json = bridge.settingsJson()

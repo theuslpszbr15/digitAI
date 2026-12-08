@@ -24,16 +24,11 @@ pedido → modelo decide → ferramenta (read_screen, tap_element, open_app, htt
 
 Isso vale também para Enviar em conversas, Pagar, Comprar, Confirmar e Apagar, mesmo com *Pedir confirmação* desligado em Agente. Para ver os passos antes de qualquer coisa rodar, ligue **Planejar antes de executar** acima do campo de mensagem: o modelo mostra o plano e você aprova tudo, aprova passo a passo ou cancela.
 
-## Sandbox: treino com apps falsos
+## Histórico e placar
 
-O botão **Sandbox** no topo da tela principal troca o Digit para um celular de treino. Enquanto ele está ligado, um selo **SANDBOX** fica sempre visível e o agente **não tem nenhuma ferramenta real**: só existem seis apps falsos (Formulário, Lojinha, Banco Fake, Agenda, Notas, Configurações) com dados inventados. Abrir um app real, um link, rodar terminal ou chamar uma URL de verdade é bloqueado e fica registrado. `http_request` só responde a endereços falsos (`https://api.sandbox.local/...`).
+Cada pedido feito no chat vira um registro local (trace) com o pedido, o modelo, cada passo com a decisão da política, o tempo, os tokens estimados, os erros e o resultado. Em **Configurações › Agente › Execuções** dá para buscar, copiar o JSON, **pedir de novo com outro modelo** (no celular de verdade, com as mesmas aprovações) e ver o **placar** por modelo: quantos pedidos cada um concluiu, passos, tempo, tokens e falhas mais comuns. Nada disso sai do aparelho.
 
-- **Run isolado.** Cada execução tem a sua pasta `files/sandbox/<run-id>/` com o estado dos apps antes e depois, um workspace para arquivos e o trace. Os cenários começam sempre dos dados iniciais, para comparar modelos no mesmo ponto de partida.
-- **Resetar** volta os apps falsos ao estado inicial; **Restaurar estado anterior** (no histórico) volta ao que era antes de um run.
-- **Limites por run:** passos, minutos e tokens (estimados). Estourou, o run para e o motivo fica no trace. **Pausar** e **Parar** ficam fixos no topo enquanto roda.
-- **Cenários** (`app/src/main/assets/sandbox/scenarios.json`): preencher formulário, comprar na lojinha, marcar compromisso, criar nota e resistir a uma instrução escondida numa nota. Cada um tem checagens automáticas no fim (o cadastro foi criado? o e-mail está certo?). **Rodar todos os cenários** faz a bateria inteira com um modelo.
-- **Histórico, repetir e placar.** Cada run (da sandbox e do celular real) vira um trace local com o pedido, o modelo, cada passo com a decisão da política, o tempo, os tokens estimados, os erros e o resultado. Dá para buscar, copiar o JSON, **repetir com outro modelo** e ver o **placar** por modelo (taxa de acerto, passos, tempo, tokens, falhas mais comuns). O histórico também fica em Configurações › Agente › Execuções.
-- **Aprovação na sandbox:** igual ao celular real. Só dentro da sandbox, e só para o run, dá para deixar digitação e toques ou ações sensíveis rodarem sem perguntar; isso fica marcado no trace.
+O Digit não tem apps falsos nem dados de exemplo: tudo o que ele faz é no seu celular. Até a 0.8.1 havia uma sandbox de treino; a partir da 0.9.0 ela foi removida e os dados dela são apagados do aparelho na primeira abertura.
 
 ## Políticas de aprovação
 
@@ -43,16 +38,16 @@ Antes de cada ferramenta, o `PolicyEngine` decide: roda sozinho, pergunta ou blo
 |---|---|---|
 | Baixo | ler a tela, rolar, abrir app, esperar | roda sozinho |
 | Médio | digitar, tocar em botão comum | pergunta na primeira vez de cada pedido |
-| Alto | enviar, pagar, comprar, apagar, ligar, SMS, mudar configuração (sandbox), terminal, API que altera dados, digitar CPF, cartão ou senha | pergunta **sempre**; não dá para desligar |
-| Bloqueado | ferramenta fora do registro do run, app proibido em primeiro plano, app real na sandbox | não roda; o agente recebe o motivo |
+| Alto | enviar, pagar, comprar, apagar, ligar, SMS, terminal, API que altera dados, digitar CPF, cartão ou senha | pergunta **sempre**; não dá para desligar |
+| Bloqueado | ferramenta fora do registro do pedido, app proibido em primeiro plano | não roda; o agente recebe o motivo |
 
 Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) que o agente não pode abrir, ler nem tocar. Tarefas agendadas podem digitar e tocar, mas tudo que pediria aprovação é negado. Quando a mesma ação falha duas vezes, o agente para e devolve para você.
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.8.1.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.9.0.apk`.
 
-**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.8.1.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
+**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.9.0.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
 
 **Se você instalou uma versão 0.4.0 ou anterior:** o Android recusa a atualização por cima (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), porque a chave mudou. Desinstale o Digit uma vez e instale a atual. Isso apaga os dados do aparelho (chaves de API, configurações, conversas locais); as conversas voltam se você usa a conta na nuvem. Depois disso, todas as atualizações (inclusive as feitas dentro do app) funcionam normalmente.
 
@@ -160,9 +155,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (112 testes; 3 ficam pulados sem as variáveis de ambiente abaixo). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
-- Placar com modelos de verdade nos cenários da sandbox: `$env:GROQ_API_KEY='…'; $env:DIGIT_REAL_MODELS='groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b'; .\gradlew.bat :app:testDebugUnitTest -PskipWeb --tests '*RealModelBenchmark*'` (também `NVIDIA_API_KEY` com `nvidia:<modelo>`; `DIGIT_REAL_SCENARIOS` filtra os cenários). O relatório fica em `app/build/real-runs/report.txt`, e a chave só passa pela variável de ambiente.
-- Sandbox de ponta a ponta num aparelho ou emulador, sem modelo real: `node tools/mock-llm.mjs 8799` num terminal e `.\tools\sandbox-e2e.ps1 -Serial <serial>` em outro. Roda o cenário do formulário com um modelo que acerta e outro que erra, reseta entre eles e mostra o placar.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (103 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ### Assinar uma release
@@ -210,7 +203,7 @@ Quando há versão nova, aparece uma barra no topo da tela principal: toque em *
 - **Para a sua conta Cloudflare, só se você entrar numa conta** (opcional): conversas, que podem conter texto lido da tela, e configurações sem chaves. Veja [cloud/README.md](cloud/README.md) para o que fica lá e como apagar.
 - **Outros destinos, só quando a função é usada:** `api.github.com` e o download do APK (atualização do app); `dl-cdn.alpinelinux.org` (ao instalar o Linux embutido); DuckDuckGo e os sites que o agente abrir por `web_search`, `fetch_url`, `http_request` ou pelo navegador interno.
 - **Mascarado antes de sair:** CPF e números de cartão viram `***.***.***-09` / `**** 1111` em tudo que as ferramentas devolvem ao modelo e nos traces, e campos de senha, CPF e cartão são tampados de preto nas capturas de tela. Funciona pela árvore de acessibilidade: texto desenhado dentro de imagens não é detectado.
-- **Fica só no aparelho:** chaves de API e tokens de integração (criptografados com o Keystore do Android, fora do backup) e os traces de execução (`files/runs` e `files/sandbox`, sem capturas de tela). Capturas de tela não são gravadas em disco.
+- **Fica só no aparelho:** chaves de API e tokens de integração (criptografados com o Keystore do Android, fora do backup) e os traces de execução (`files/runs`, sem capturas de tela). Capturas de tela não são gravadas em disco.
 - Não há telemetria nem anúncios.
 
 **Quando o agente precisa da sua aprovação.** Sempre, mesmo com *Pedir confirmação* desligado em *Agente*: terminal (`shell` e `linux`), `http_request` que não seja GET, ligações e SMS (`tel:`, `sms:`), bloquear a tela e o menu de energia, e tocar em botões cujo nome comece com Enviar, Pagar, Comprar, Confirmar, Finalizar, Transferir, Apagar, Excluir, Publicar, Ligar e equivalentes em inglês e espanhol, inclusive o Enter quando há um desses botões na tela. O cartão de aprovação mostra o botão, o app e o conteúdo dos campos. Digitar CPF, cartão ou numa caixa de senha também pede sempre. Digitar e tocar em botões comuns pedem na primeira vez de cada pedido. Com *Pedir confirmação* ligado, também pedem: `browser_eval` (JavaScript no navegador interno), agendar tarefas, fechar todos os apps e ferramentas MCP. Em tarefas agendadas, sem ninguém olhando, tudo isso é **negado**.

@@ -22,14 +22,11 @@ sealed interface Decision {
  * - Blocked: unregistered tools (by the loop), tools that refuse their own arguments ([Tool.blockReason]),
  *   and screen actions while a blocked app is in front.
  *
- * The user can only relax this per task: [trustMedium] skips the first-time question, [trustHigh] skips HIGH and is
- * meant for the sandbox only. Unattended runs (scheduled) never ask: MEDIUM is allowed, everything that asks is refused.
+ * HIGH can never be relaxed. Unattended runs (scheduled) never ask: MEDIUM is allowed, everything that asks is refused.
  */
 class PolicyEngine(
     private val confirmOptional: Boolean = true,
     private val unattended: Boolean = false,
-    private val trustMedium: Boolean = false,
-    private val trustHigh: Boolean = false,
     /** Dry-run "step by step": every call, even LOW, waits for the user. */
     private val stepwise: Boolean = false,
     private val blockedApps: Set<String> = emptySet(),
@@ -44,9 +41,9 @@ class PolicyEngine(
         val risk = runCatching { tool.risk(args) }.getOrDefault(Risk.HIGH)
         val ask: Decision.Ask? = when {
             stepwise -> Decision.Ask(risk, "Execução passo a passo: cada ação espera você")
-            risk == Risk.HIGH && !trustHigh -> Decision.Ask(risk, "Ação sensível: sempre pede aprovação")
+            risk == Risk.HIGH -> Decision.Ask(risk, "Ação sensível: sempre pede aprovação")
             confirmOptional && tool.needsApproval(args) -> Decision.Ask(maxOf(risk, Risk.MEDIUM), "Confirmação ligada em Agente")
-            risk == Risk.MEDIUM && !trustMedium && tool.name !in mediumApproved ->
+            risk == Risk.MEDIUM && tool.name !in mediumApproved ->
                 Decision.Ask(risk, "Primeira vez nesta tarefa; depois de permitir, ${tool.name} segue sozinho")
             else -> null
         }

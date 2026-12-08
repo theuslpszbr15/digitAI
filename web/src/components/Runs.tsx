@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useState } from 'react';
+import { call, onNative, type RunSummary, type RunTrace, type RunsState, type ScoreRow, type Settings } from '../bridge';
+import { Icon } from './Icons';
+import { Field, Tabs } from './ui';
+
+const riskLabel: Record<string, string> = { LOW: 'Baixo', MEDIUM: 'Médio', HIGH: 'Alto' };
+const decisionLabel: Record<string, string> = { auto: 'automático', aprovado: 'aprovado', negado: 'negado', bloqueado: 'bloqueado' };
+const statusLabel: Record<string, string> = { done: 'concluído', stopped: 'parado', cancelled: 'cancelado', error: 'erro', running: 'rodando' };
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+const when = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+function attempt(fn: () => void, onError: (m: string) => void) {
+  try { fn(); } catch (e) { onError((e as Error).message); }
+}
+
+function Steps({ trace }: { trace: RunTrace }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <ol className="sb-steps">
+      {trace.steps.map((s) => (
+        <li key={s.n} className={s.error ? 'err' : ''}>
+          <button className="sb-step" onClick={() => setOpen(open === s.n ? null : s.n)}>
+            <span className="mono muted">{s.n}</span>
+            <span className="mono sb-tool">{s.tool}</span>
+            <span className="sb-args mono">{s.args === '{}' ? '' : s.args}</span>
+            {s.decision && <span className={`sb-chip ${s.decision}`}>{decisionLabel[s.decision] ?? s.decision}</span>}
+            <span className="mono muted">{s.millis ? `${s.millis} ms` : ''}</span>
+          </button>
+          {open === s.n && (
+            <div className="sb-step-detail">
+              {s.risk && <small>Risco {riskLabel[s.risk] ?? s.risk}{s.reason ? ` · ${s.reason}` : ''}</small>}
+              {s.output && <pre>{s.output}</pre>}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function TraceMeta({ t }: { t: RunTrace }) {
+  return (
+    <div className="sb-meta small">
+      <span>{t.provider} · <span className="mono">{t.model}</span></span>
+      <span className="mono">{t.steps.length} passos · {secs((t.endedAt || Date.now()) - t.startedAt)} · ≈{t.tokensIn + t.tokensOut} tokens (estimado) · {t.modelCalls} chamadas</span>
+      {t.stepwise && <span className="warn">passo a passo</span>}
+    </div>
+  );
+}
+
+function statusOf(r: RunSummary) {
+  return { cls: r.status === 'done' ? 'ok' : r.status === 'error' ? 'bad' : '', text: statusLabel[r.status] ?? r.status };
+}
+
+function History({ runs, settings, fail, onClose }: { runs: RunSummary[]; settings: Settings; fail: (m: string) => void; onClose?: () => void }) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<RunTrace | null>(null);
+  const providers = settings.providers.filter((p) => p.hasKey);
+  const [replayWith, setReplayWith] = useState(settings.activeProviderId ?? providers[0]?.id ?? '');
+  const [copied, setCopied] = useState(false);
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return runs.filter((r) => !q || `${r.prompt} ${r.model} ${r.provider} ${when(r.startedAt)}`.toLowerCase().includes(q));
+  }, [runs, query]);
+
+  if (open) {
+    const t = open;
+    return (
+      <div className="stack">
+        <button className="back" onClick={() => setOpen(null)}><Icon.chevron width={16} height={16} /> Histórico</button>
+        <section className="group">
+          <h3>{when(t.startedAt)} · {statusLabel[t.status] ?? t.status}</h3>
+          <div className="group-body pad">
+            <p className="small">{t.prompt}</p>
+            <TraceMeta t={t} />
+            {t.plan.length > 0 && <details><summary className="small">Plano aprovado ({t.plan.length} passos)</summary><ol className="sb-plan">{t.plan.map((s, i) => <li key={i}>{s}</li>)}</ol></details>}
+            {(t.stopReason || t.error) && <p className="test bad small">{t.stopReason ?? t.error}</p>}
+            {t.answer && <p className="sb-answer">{t.answer}</p>}
+            {t.notes.length > 0 && <ul className="sb-notes small">{t.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            <Steps trace={t} />
+          </div>
+        </section>
+        <section className="group">
+          <h3>Pedir de novo</h3>
+          <div className="group-body pad">
+            <Field label="Com o modelo">
+              <select value={replayWith} onChange={(e) => setReplayWith(e.target.value)}>
+                {providers.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}
+              </select>
+            </Field>
+            <p className="muted small">Abre uma conversa nova e manda o mesmo pedido. Roda no celular de verdade, com as mesmas aprovações.</p>
+            <button className="btn primary" disabled={!replayWith} onClick={() => attempt(() => {
+              call('setActiveProvider', { id: replayWith });
+              call('newConversation');
+              call('send', { text: t.prompt });
+              onClose?.();
+            }, fail)}>Pedir de novo</button>
+          </div>
+        </section>
+        <div className="row-actions">
+          <button className="btn" onClick={() => attempt(() => { call('runsExport', { id: t.id }); setCopied(true); setTimeout(() => setCopied(false), 1500); }, fail)}>{copied ? 'Copiado' : 'Copiar JSON'}</button>
+          <button className="btn" onClick={() => attempt(() => { call('runsDelete', { id: t.id }); setOpen(null); }, fail)}>Apagar</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <label className="search-box">
+        <Icon.search width={16} height={16} />
+        <input value={query} placeholder="Buscar pedido, modelo ou data (07/12 15:)" onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <section className="group">
+        <div className="group-body">
+          {list.length === 0 && <p className="muted small pad">{runs.length ? 'Nada com essa busca.' : 'Nenhum pedido ainda. Cada pedido feito no chat aparece aqui.'}</p>}
+          {list.map((r) => {
+            const s = statusOf(r);
+            return (
+              <button key={r.id} className="row" onClick={() => attempt(() => setOpen(call<RunTrace>('runsTrace', { id: r.id })), fail)}>
+                <span className={`sb-dot ${s.cls}`} />
+                <div className="row-main">
+                  <span>{r.prompt}</span>
+                  <small className="mono">{r.model} · {r.steps} passos · {secs(r.durationMillis)} · ≈{r.tokens} tok</small>
+                  <small>{when(r.startedAt)} · {s.text}{r.stopReason ? ` · ${r.stopReason}` : ''}</small>
+                </div>
+                <Icon.chevron className="row-end" width={16} height={16} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function useRuns(): RunsState {
+  const [state, setState] = useState<RunsState>(() => call<{ runs: RunsState }>('snapshot').runs ?? { runs: [] });
+  useEffect(() => onNative((type, p) => { if (type === 'runs') setState(p); }), []);
+  return state;
+}
+
+/** History and per-model scoreboard of the requests run on this phone, for the Agente section. */
+export function RunsPanel({ settings, onClose }: { settings: Settings; onClose?: () => void }) {
+  const { runs } = useRuns();
+  const [view, setView] = useState<'history' | 'score'>('history');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="stack">
+      <Tabs value={view} onChange={setView} options={[{ key: 'history', label: `Histórico (${runs.length})` }, { key: 'score', label: 'Placar' }]} />
+      {error && <p className="test bad small">{error}</p>}
+      {view === 'history' ? <History runs={runs} settings={settings} fail={setError} onClose={onClose} /> : <Score runs={runs} />}
+    </div>
+  );
+}
+
+function Score({ runs }: { runs: RunSummary[] }) {
+  const rows = useMemo(() => { try { return call<ScoreRow[]>('runsScore') ?? []; } catch { return []; } }, [runs]);
+  return (
+    <div className="stack">
+      {rows.length === 0 ? <p className="muted small">Use modelos diferentes no chat para comparar quem termina mais pedidos, com menos passos.</p> : (
+        <div className="sb-table">
+          <div className="sb-tr sb-th"><span>Modelo</span><span>Concluiu</span><span>Passos</span><span>Tempo</span><span>Tokens</span></div>
+          {rows.map((r) => (
+            <div key={r.provider + r.model} className="sb-tr">
+              <span><span className="mono">{r.model}</span><small>{r.provider} · {r.runs} pedidos</small>{r.topFailures.length > 0 && <small className="muted">{r.topFailures.join(' · ')}</small>}</span>
+              <span className="mono">{Math.round(r.successRate * 100)}% ({r.finished}/{r.runs})</span>
+              <span className="mono">{r.avgSteps.toFixed(1)}</span>
+              <span className="mono">{r.avgSeconds.toFixed(1)} s</span>
+              <span className="mono">≈{Math.round(r.avgTokens)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="muted small">Tokens são estimados (cerca de 4 caracteres por token). Tudo fica só neste aparelho.</p>
+    </div>
+  );
+}

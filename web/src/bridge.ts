@@ -1,4 +1,3 @@
-import { mockSandbox, sandboxMock } from './sandboxMock';
 
 export type Item =
   | { id: number; kind: 'user'; text: string; thumbs?: string[] }
@@ -110,30 +109,20 @@ export interface Diagnostics {
 
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
 
-/* ---------- Sandbox ---------- */
-export interface SandboxEl { id: string; kind: 'title' | 'text' | 'button' | 'field' | 'toggle'; label: string; value?: string | null; hint?: string | null; checked?: boolean | null; sensitive?: boolean; personal?: boolean }
-export interface TraceStep { n: number; tool: string; args: string; risk?: string | null; decision?: string | null; reason?: string | null; output?: string | null; error: boolean; millis: number; screenBefore?: string | null }
-export interface AssertionResult { label: string; ok: boolean; expected: string; actual?: string | null }
+/* ---------- Run history (real runs on this phone) ---------- */
+export interface TraceStep { n: number; tool: string; args: string; risk?: string | null; decision?: string | null; reason?: string | null; output?: string | null; error: boolean; millis: number }
 export interface RunTrace {
-  id: string; mode: 'sandbox' | 'real'; scenarioId?: string | null; scenarioTitle?: string | null; prompt: string; provider: string; model: string;
-  startedAt: number; endedAt: number; maxSteps: number; maxMillis: number; maxTokens: number; trustMedium: boolean; trustHigh: boolean; stepwise: boolean;
+  id: string; prompt: string; provider: string; model: string;
+  startedAt: number; endedAt: number; maxSteps: number; maxMillis: number; maxTokens: number; stepwise: boolean;
   plan: string[]; steps: TraceStep[]; messages: string[]; notes: string[]; modelCalls: number; tokensIn: number; tokensOut: number;
-  answer?: string | null; stopReason?: string | null; error?: string | null; assertions: AssertionResult[]; passed?: boolean | null; status: string;
+  answer?: string | null; stopReason?: string | null; error?: string | null; status: string;
 }
 export interface RunSummary {
-  id: string; mode: 'sandbox' | 'real'; scenarioId?: string | null; scenarioTitle?: string | null; prompt: string; provider: string; model: string;
-  startedAt: number; durationMillis: number; steps: number; tokens: number; passed?: boolean | null; status: string; stopReason?: string | null; failed: string[];
+  id: string; prompt: string; provider: string; model: string;
+  startedAt: number; durationMillis: number; steps: number; tokens: number; status: string; stopReason?: string | null;
 }
-export interface ScoreRow { provider: string; model: string; runs: number; scenarioRuns: number; passed: number; passRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
-export interface SandboxState {
-  enabled: boolean; running: boolean; paused: boolean; status: string; batch: string | null; app: string; screen: string; elements: SandboxEl[];
-  live: RunTrace | null;
-  approval: { id: number; tool: string; risk: string; reason: string; detail: string } | null;
-  question: { id: number; text: string; options: string[] } | null;
-  plan: { prompt: string; steps: string[] } | null;
-  scenarios: { id: string; title: string; prompt: string; checks: number }[];
-  runs: RunSummary[];
-}
+export interface ScoreRow { provider: string; model: string; runs: number; finished: number; successRate: number; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
+export interface RunsState { runs: RunSummary[] }
 
 export interface Attachment { id: string; thumb: string }
 
@@ -229,9 +218,9 @@ let seq = 1;
 const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t, JSON.parse(JSON.stringify(p))), 0);
 
 function mock(method: string, a: any): unknown {
-  if (method.startsWith('sandbox')) return sandboxMock(method, a, emit);
+  if (method.startsWith('runs')) return method === 'runsScore' ? [] : method === 'runsTrace' ? null : null;
   switch (method) {
-    case 'snapshot': return { state: mockState, settings: mockSettings, sandbox: mockSandbox };
+    case 'snapshot': return { state: mockState, settings: mockSettings, runs: { runs: [] } };
     case 'catalog': return mockCatalog;
     case 'saveProvider': {
       const id = a.provider.id || String(seq++);

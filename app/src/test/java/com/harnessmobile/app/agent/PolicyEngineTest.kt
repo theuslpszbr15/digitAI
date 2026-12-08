@@ -50,14 +50,6 @@ class PolicyEngineTest {
     }
 
     @Test
-    fun `per task trust skips only what it names`() {
-        val medium = PolicyEngine(trustMedium = true)
-        assertEquals(Decision.Allow, medium.decide(T("type_text", Risk.MEDIUM), none))
-        assertTrue(medium.decide(T("pay", must = true), none) is Decision.Ask)
-        assertEquals(Decision.Allow, PolicyEngine(trustHigh = true, trustMedium = true).decide(T("pay", must = true), none))
-    }
-
-    @Test
     fun `unattended runs may tap and type but never do what needs approval`() {
         val p = PolicyEngine(unattended = true)
         assertEquals(Decision.Allow, p.decide(T("tap_element", Risk.MEDIUM), none))
@@ -80,6 +72,6 @@ class PolicyEngineTest {
     @Test
     fun `step by step asks even for low risk, and a tool can refuse its own arguments`() {
         assertTrue(PolicyEngine(stepwise = true).decide(T("read_screen"), none) is Decision.Ask)
-        assertEquals(Decision.Block("fora"), PolicyEngine(trustHigh = true).decide(T("open_app", block = "fora"), none))
+        assertEquals(Decision.Block("fora"), PolicyEngine().decide(T("open_app", block = "fora"), none))
     }
 }

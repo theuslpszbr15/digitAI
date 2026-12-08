@@ -1,6 +1,5 @@
 package com.harnessmobile.app.agent
 
-import com.harnessmobile.app.sandbox.AssertionResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -18,8 +17,6 @@ data class TraceStep(
     var output: String? = null,
     var error: Boolean = false,
     var millis: Long = 0,
-    /** The screen right before this step (the fake screen in the sandbox; not kept for real runs). */
-    val screenBefore: String? = null,
 )
 
 /**
@@ -29,10 +26,7 @@ data class TraceStep(
 @Serializable
 data class RunTrace(
     val id: String,
-    /** sandbox or real. */
-    val mode: String,
-    val scenarioId: String? = null,
-    val scenarioTitle: String? = null,
+    val mode: String = "real",
     val prompt: String,
     val provider: String,
     val model: String,
@@ -41,8 +35,6 @@ data class RunTrace(
     val maxSteps: Int = 0,
     val maxMillis: Long = 0,
     val maxTokens: Int = 0,
-    val trustMedium: Boolean = false,
-    val trustHigh: Boolean = false,
     val stepwise: Boolean = false,
     val plan: List<String> = emptyList(),
     val steps: MutableList<TraceStep> = mutableListOf(),
@@ -55,26 +47,20 @@ data class RunTrace(
     var answer: String? = null,
     var stopReason: String? = null,
     var error: String? = null,
-    var assertions: List<AssertionResult> = emptyList(),
-    /** Scenario runs: all assertions held. Free prompts: null. */
-    var passed: Boolean? = null,
     /** running, done, stopped, error, cancelled. */
     var status: String = "running",
 ) {
     val durationMillis get() = (if (endedAt > 0) endedAt else System.currentTimeMillis()) - startedAt
 }
 
-/** Turns loop events into a [RunTrace]. [screen] gives the screen text before each step (sandbox only). */
-class TraceRecorder(val trace: RunTrace, private val screen: (() -> String)? = null, private val onChange: (RunTrace) -> Unit = {}) {
+/** Turns loop events into a [RunTrace]. */
+class TraceRecorder(val trace: RunTrace, private val onChange: (RunTrace) -> Unit = {}) {
     private val byCall = mutableMapOf<String, TraceStep>()
 
     fun on(event: AgentEvent) {
         when (event) {
             is AgentEvent.ToolStarted -> {
-                val step = TraceStep(
-                    trace.steps.size + 1, event.call.name, com.harnessmobile.app.tools.SensitiveData.mask(event.call.arguments.toString()).take(1_000),
-                    screenBefore = screen?.let { runCatching { it() }.getOrNull()?.take(4_000) },
-                )
+                val step = TraceStep(trace.steps.size + 1, event.call.name, com.harnessmobile.app.tools.SensitiveData.mask(event.call.arguments.toString()).take(1_000))
                 byCall[event.call.id] = step
                 trace.steps += step
             }
@@ -104,17 +90,15 @@ class TraceRecorder(val trace: RunTrace, private val screen: (() -> String)? = n
 /** Short form of a trace for lists and the scoreboard. */
 @Serializable
 data class RunSummary(
-    val id: String, val mode: String, val scenarioId: String?, val scenarioTitle: String?, val prompt: String,
-    val provider: String, val model: String, val startedAt: Long, val durationMillis: Long, val steps: Int,
-    val tokens: Int, val passed: Boolean?, val status: String, val stopReason: String?, val failed: List<String>,
+    val id: String, val prompt: String, val provider: String, val model: String, val startedAt: Long,
+    val durationMillis: Long, val steps: Int, val tokens: Int, val status: String, val stopReason: String?,
 )
 
 fun RunTrace.summary() = RunSummary(
-    id, mode, scenarioId, scenarioTitle, prompt.take(160), provider, model, startedAt, durationMillis, steps.size,
-    tokensIn + tokensOut, passed, status, stopReason ?: error, assertions.filterNot { it.ok }.map { it.label },
+    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error,
 )
 
-/** Traces under [root]/<run-id>/trace.json, with whatever else the run left there (world snapshots, workspace). */
+/** Traces under [root]/<run-id>/trace.json. */
 class TraceStore(val root: File) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }
 
@@ -144,26 +128,26 @@ class TraceStore(val root: File) {
     fun delete(id: String) { dir(id).deleteRecursively() }
 }
 
-/** Per-model results: what "which model is best at this" is answered with. */
+/** Per-model results on this phone: how often each model finished what was asked, and at what cost. */
 @Serializable
 data class ScoreRow(
-    val provider: String, val model: String, val runs: Int, val scenarioRuns: Int, val passed: Int,
-    val passRate: Double?, val avgSteps: Double, val avgSeconds: Double, val avgTokens: Double, val topFailures: List<String>,
+    val provider: String, val model: String, val runs: Int, val finished: Int,
+    val successRate: Double, val avgSteps: Double, val avgSeconds: Double, val avgTokens: Double, val topFailures: List<String>,
 )
 
 object Scoreboard {
-    fun compute(runs: List<RunSummary>, scenarioId: String? = null): List<ScoreRow> =
-        runs.filter { it.status != "running" && (scenarioId == null || it.scenarioId == scenarioId) }
+    /** A run counts as a success when it ended on its own: not stopped by a limit, cancelled or failed with an error. */
+    fun compute(runs: List<RunSummary>): List<ScoreRow> =
+        runs.filter { it.status != "running" }
             .groupBy { it.provider to it.model }
             .map { (key, list) ->
-                val scenario = list.filter { it.passed != null }
-                val failures = list.flatMap { r -> r.failed.ifEmpty { listOfNotNull(r.stopReason?.take(60)) } }
+                val done = list.count { it.status == "done" }
+                val failures = list.filter { it.status != "done" }.mapNotNull { it.stopReason?.take(60) ?: it.status }
                 ScoreRow(
-                    key.first, key.second, list.size, scenario.size, scenario.count { it.passed == true },
-                    if (scenario.isEmpty()) null else scenario.count { it.passed == true }.toDouble() / scenario.size,
+                    key.first, key.second, list.size, done, done.toDouble() / list.size,
                     list.map { it.steps }.average(), list.map { it.durationMillis / 1000.0 }.average(), list.map { it.tokens }.average(),
                     failures.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { "${it.key} (${it.value}×)" },
                 )
             }
-            .sortedWith(compareByDescending<ScoreRow> { it.passRate ?: -1.0 }.thenBy { it.avgSteps })
+            .sortedWith(compareByDescending<ScoreRow> { it.successRate }.thenBy { it.avgSteps })
 }

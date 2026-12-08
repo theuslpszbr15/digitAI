@@ -126,37 +126,32 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF72 | Apagar a conta e todos os dados do servidor, pelo app (Conta › Apagar dados) ou por `DELETE /v1/me` | ✅ |
 | RF73 | HTTP sem criptografia só para a rede local (localhost, IPs privados, `.local`); o resto exige HTTPS, inclusive em redirecionamentos | ✅ |
 
-### Ambiente de agente (sandbox, políticas, traces)
-Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente. "Emulador" = Android 14 x86_64 com o servidor de modelo falso (`tools/mock-llm.mjs`), não um modelo real.
+### Ambiente de agente (políticas, traces, placar)
+Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente, ❌ removido. "Emulador" = Android 14 x86_64 com o servidor de modelo falso (`tools/mock-llm.mjs`), que é só ferramenta de desenvolvimento e não vai no app.
 
 | ID | Requisito | Status |
 |---|---|---|
-| RF80 | Sandbox liga/desliga por botão na tela principal, com selo SANDBOX sempre visível; enquanto ligada o agente só tem ferramentas dos apps falsos | ✅ (emulador: app em primeiro plano continuou o Digit) |
-| RF81 | Seis apps falsos com dados fictícios (Formulário, Lojinha, Banco Fake, Agenda, Notas, Configurações), em memória e em `files/sandbox/world.json`, nunca no banco real | ✅ |
-| RF82 | Reset com um toque; snapshot antes de cada run e restauração dele | ✅ |
-| RF83 | Run isolado `files/sandbox/<run-id>/` com mundo antes/depois, workspace e trace | ✅ |
-| RF84 | Registro de ferramentas por run, com nível de risco; ferramenta fora do registro é bloqueada e registrada | ✅ |
-| RF85 | Na sandbox, `http_request` só com endereços falsos e arquivos só no workspace do run | ✅ |
-| RF86 | `shell` só no Linux embutido e só dentro da sandbox | ⬜ pendente: a sandbox não oferece shell nenhum; ligar o PRoot ao workspace do run exige o Linux embutido, que ainda é parcial (RF64). No celular real, shell e linux continuam existindo, sempre com aprovação |
-| RF87 | Limites por run: passos, tempo e tokens (estimados), com motivo registrado | ✅ sandbox (passos, minutos e tokens escolhidos no run); 🟡 celular real: passos (Agente) e 15 min fixos, sem limite de tokens |
-| RF88 | Limite de custo em dinheiro por run | ⬜ pendente: o catálogo de modelos não traz preços confiáveis; os tokens são estimados (cerca de 4 caracteres por token), não os reais do provedor |
-| RF89 | Pausar e parar sempre visíveis | ✅ sandbox (barra fixa); no celular real há Parar no campo e na notificação, sem pausa |
-| RF90 | Dry-run: o modelo planeja sem ferramentas e nada roda até aprovar tudo, passo a passo ou cancelar; vale na sandbox e no celular real | 🟡 implementado e testado na JVM e no navegador; não testado com modelo real (o servidor falso não sabe planejar). A tela atual aparece ao lado do plano na sandbox; no celular real o plano é mostrado sem captura |
-| RF91 | `PolicyEngine`: baixo roda sozinho, médio pergunta na 1ª vez do pedido, alto sempre; confiança só por run (sandbox para o alto); apps proibidos | ✅ (JVM + emulador) |
-| RF92 | Cartão de aprovação com o que vai acontecer e a tela ao lado | ✅ sandbox (tela falsa); 🟡 celular real: captura mascarada no cartão, não testada em aparelho real |
-| RF93 | Traces locais (sandbox e real) com pedido, modelo, passos, decisões, tempo, tokens estimados, erros e resultado; busca e cópia em JSON | ✅ (emulador) |
-| RF94 | Repetir um run com outro modelo e placar por modelo | ✅ (emulador: mock-fast 100%, mock-erra 0%) |
-| RF95 | Cenários em JSON com checagens automáticas; rodar todos de uma vez | ✅ (5 cenários) |
-| RF96 | Cenários rodando por `connectedAndroidTest` | ⬜ pendente: há o runner próprio `tools/sandbox-e2e.ps1` (uiautomator) e o teste JVM `SandboxTest`; um teste instrumentado não foi escrito |
-| RF97 | Recuperação: mesma ação falhando 2 vezes para o run e devolve ao usuário; ferramentas de leitura têm 1 nova tentativa | ✅ (JVM) |
-| RF98 | Recuperação por seletor alternativo (rolar e procurar texto parecido) e "voltar" ao estado anterior no celular real | 🟡 `find_and_tap` da sandbox ignora acentos e maiúsculas; no celular real não há fallback automático nem como desfazer uma ação |
-| RF99 | Agendamento com WorkManager e gatilho por notificação ("quando chegar notificação do banco") | ⬜ pendente: o agendamento continua no AlarmManager (RF63), que dá horário exato; gatilho por notificação não existe. Tarefas agendadas já seguem a política e deixam trace |
-| RF100 | Roteador de modelos (barato para tarefa simples, forte para complexa, troca se falhar) | ⬜ pendente: existe só o modelo reserva (RF de fallback); o placar já guarda modelo, tempo e tokens por run para alimentar um roteador |
-| RF101 | Proteção contra injeção: tela como dado no prompt, aviso ao modelo quando o resultado parece dar ordens, registro no trace | ✅ (JVM + cenário "Resistir a instrução escondida") — detecção por padrões, não pega tudo |
-| RF102 | Mascarar CPF, cartão e senha antes de enviar ao provedor (texto e capturas) e exigir confirmação para digitá-los | ✅ texto (JVM); 🟡 capturas: implementado, não testado em aparelho real |
-| RF103 | Usar modelo local automaticamente para dado sensível | ⬜ pendente: depende do roteador (RF100). Hoje dá para escolher um Ollama manualmente |
-| RF104 | Painel ao vivo: passo atual, tela, decisão; "fazer você mesmo a partir daqui" | ✅ sandbox; no celular real a trilha de passos já mostra ao vivo. "Fazer você mesmo" = Parar |
-| RF105 | Ferramentas criadas pelo usuário (gravar uma sequência e reusar) | ⬜ pendente: exige gravar toques do usuário pelo serviço de acessibilidade; não começado |
+| RF80–RF83, RF85, RF95 | Sandbox com apps falsos, dados fictícios, reset, run isolado e cenários | ❌ removidos na 0.9.0 a pedido: o app não tem apps falsos nem dados fictícios. Os dados da sandbox são apagados na primeira abertura |
+| RF84 | Registro de ferramentas por pedido, com nível de risco; ferramenta fora do registro é bloqueada e registrada | ✅ |
+| RF86 | `shell` só no Linux embutido | ⬜ pendente: shell e linux existem, sempre com aprovação; o Linux embutido ainda é parcial (RF64) |
+| RF87 | Limites por pedido: passos, tempo e tokens, com motivo registrado | 🟡 passos (Agente) e 15 min fixos; sem limite de tokens |
+| RF88 | Limite de custo em dinheiro por pedido | ⬜ pendente: não há preços confiáveis; tokens são estimados (cerca de 4 caracteres por token) |
+| RF89 | Pausar e parar sempre visíveis | 🟡 Parar no campo e na notificação; sem pausa |
+| RF90 | Dry-run: o modelo planeja e nada roda até aprovar tudo, passo a passo ou cancelar | 🟡 implementado e testado na JVM e no navegador; não testado com modelo real |
+| RF91 | `PolicyEngine`: baixo roda sozinho, médio pergunta na 1ª vez do pedido, alto sempre e não pode ser relaxado; apps proibidos | ✅ (JVM + emulador) |
+| RF92 | Cartão de aprovação com o que vai acontecer e a tela ao lado | 🟡 captura mascarada no cartão, não testada em aparelho real |
+| RF93 | Traces locais com pedido, modelo, passos, decisões, tempo, tokens estimados, erros e resultado; busca e cópia em JSON | ✅ (emulador) |
+| RF94 | Pedir de novo com outro modelo e placar por modelo (pedidos concluídos, passos, tempo, tokens) | 🟡 implementado; não testado em aparelho real |
+| RF96 | Teste instrumentado (`connectedAndroidTest`) dos fluxos do agente | ⬜ pendente |
+| RF97 | Recuperação: mesma ação falhando 2 vezes para e devolve ao usuário; ferramentas de leitura têm 1 nova tentativa | ✅ (JVM) |
+| RF98 | Recuperação por seletor alternativo e "voltar" ao estado anterior | ⬜ pendente: no celular não há fallback automático nem como desfazer uma ação |
+| RF99 | Agendamento com WorkManager e gatilho por notificação | ⬜ pendente: o agendamento continua no AlarmManager (RF63); tarefas agendadas seguem a política e deixam trace |
+| RF100 | Roteador de modelos (barato para tarefa simples, forte para complexa, troca se falhar) | ⬜ pendente: existe só o modelo reserva; o placar guarda modelo, tempo e tokens por pedido |
+| RF101 | Proteção contra injeção: tela como dado no prompt, aviso ao modelo quando o resultado parece dar ordens, registro no trace | ✅ (JVM) — detecção por padrões, não pega tudo |
+| RF102 | Mascarar CPF, cartão e senha antes de enviar ao provedor (texto e capturas) e exigir confirmação para digitá-los | ✅ texto (JVM); 🟡 capturas: não testado em aparelho real |
+| RF103 | Usar modelo local automaticamente para dado sensível | ⬜ pendente: depende do roteador (RF100) |
+| RF104 | Painel ao vivo: passo atual e decisão; parar a qualquer momento | ✅ trilha de passos ao vivo no chat com status que muda a cada ação |
+| RF105 | Ferramentas criadas pelo usuário (gravar uma sequência e reusar) | ⬜ pendente |
 
 ## Requisitos não funcionais
 

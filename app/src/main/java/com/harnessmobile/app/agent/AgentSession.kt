@@ -232,7 +232,7 @@ class AgentSession(private val app: HarnessApp) {
 
         job = scope.launch {
             val trace = RunTrace(
-                id = com.harnessmobile.app.sandbox.SandboxRunner.newId(), mode = "real", prompt = prompt.take(2_000),
+                id = RunHistory.newId(), mode = "real", prompt = prompt.take(2_000),
                 provider = provider.name, model = provider.model, startedAt = System.currentTimeMillis(), maxSteps = settings.maxSteps,
                 maxMillis = RUN_TIME_LIMIT_MS,
             )
@@ -310,12 +310,12 @@ class AgentSession(private val app: HarnessApp) {
                 if (e is com.harnessmobile.app.llm.LlmException && ModelRetirement.isRetired(e)) {
                     val next = ModelRetirement.retire(app.settings, provider.id, provider.model)
                     add(UiItem.Info(nextId(), if (next != null) "Tirei ${provider.model} da sua lista. Agora o ${provider.name} usa $next; mande o pedido de novo."
-                        else "Tirei ${provider.model} da sua lista. Escolha outro modelo em Modelos › Editar › Buscar modelos."))
+                        else "Tirei ${provider.model} da sua lista. Escolha outro em Configurações › Modelos › Editar."))
                 }
             } finally {
                 trace.endedAt = System.currentTimeMillis()
                 // Real-mode traces stay on the phone (files/runs), with no screenshots; they feed the history and scoreboard.
-                runCatching { app.sandbox.realStore.save(trace); app.sandbox.onRealRunSaved() }
+                runCatching { app.runs.save(trace) }
                 recorder = null
                 val repaired = AgentLoop.repairHistory(history)
                 history.clear()

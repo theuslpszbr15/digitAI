@@ -5,7 +5,7 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 import { Models } from './Models';
-import { RunsPanel } from './Sandbox';
+import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
 export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
@@ -40,10 +40,10 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
         className="sheet"
         role="dialog"
         aria-label="Configurações"
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ duration: 0.32, ease }}
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={{ type: 'spring', stiffness: 420, damping: 42, mass: 0.9 }}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sheet-head">
@@ -80,7 +80,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               {tab === 'models' && <Models settings={settings} />}
               {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}
-              {tab === 'agent' && <Agent settings={settings} />}
+              {tab === 'agent' && <Agent settings={settings} onClose={onClose} />}
               {tab === 'schedule' && <Schedule settings={settings} />}
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
@@ -327,7 +327,7 @@ function Schedule({ settings }: { settings: Settings }) {
 
 /* ---------- Agente ---------- */
 
-function Agent({ settings }: { settings: Settings }) {
+function Agent({ settings, onClose }: { settings: Settings; onClose: () => void }) {
   const [extra, setExtra] = useState(settings.extraInstructions);
   const [blocked, setBlocked] = useState((settings.blockedApps ?? []).join('\n'));
   return (
@@ -368,7 +368,7 @@ function Agent({ settings }: { settings: Settings }) {
       <Group title="Execuções (traces)">
         <div className="pad">
           <p className="muted small">Cada pedido vira um registro local com passos, decisões, tempo e tokens estimados. Nada disso sai do aparelho.</p>
-          <RunsPanel settings={settings} />
+          <RunsPanel settings={settings} onClose={onClose} />
         </div>
       </Group>
       <Group title="Modelos e limites">
