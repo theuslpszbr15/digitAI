@@ -26,6 +26,7 @@ private fun launcher(context: Context): Context = HarnessAccessibilityService.in
 
 private object FindAndTap : Tool {
     override val name = "find_and_tap"
+    override val baseRisk = Risk.MEDIUM
     override val description =
         "Toca no elemento visível cujo texto/descrição contém 'text' (sem precisar de read_screen). " +
             "Use nth para escolher entre várias ocorrências (0 = a mais alta na tela)."
@@ -34,6 +35,15 @@ private object FindAndTap : Tool {
         integer("nth", "Qual ocorrência (padrão 0)")
         boolean("long_press", "Toque longo")
     }
+
+    private fun labels(args: JsonObject): List<String> = labelsOrEmpty { s ->
+        val text = args.str("text").orEmpty()
+        val hits = s.findText(text)
+        val rect = hits.getOrNull((args.int("nth") ?: 0).coerceIn(0, maxOf(hits.size - 1, 0)))
+        listOf(text) + if (rect != null) s.labelsForPoint(rect.centerX(), rect.centerY()) else emptyList()
+    }
+    override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
+    override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
 
     override suspend fun execute(args: JsonObject): ToolOutput {
         val service = HarnessAccessibilityService.require()

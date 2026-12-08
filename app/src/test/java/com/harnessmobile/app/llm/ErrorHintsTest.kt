@@ -17,6 +17,11 @@ class ErrorHintsTest {
     }
 
     @Test
+    fun `a model that is not found any more`() {
+        assertTrue(ErrorHints.explain(LlmException("HTTP 410: model has reached its end of life", 410)).contains("aposentado"))
+    }
+
+    @Test
     fun `keeps the original message and stays quiet for unknown errors`() {
         val e = LlmException("HTTP 401: nope", 401)
         assertTrue(ErrorHints.explain(e).endsWith("HTTP 401: nope"))

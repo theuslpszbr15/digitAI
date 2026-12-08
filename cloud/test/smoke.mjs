@@ -18,6 +18,14 @@ async function api(method, path, body, token) {
 const health = await api('GET', '/health');
 assert.equal(health.status, 200);
 
+// `npm run dev:closed` + `npm run test:closed`: a Worker without SIGNUP_CODE must refuse every sign-up.
+if (process.argv.includes('--closed')) {
+  const closed = await api('POST', '/v1/auth/register', { email, password: 'senha-forte-123' });
+  assert.equal(closed.status, 403);
+  console.log('digit-sync: cadastro fechado sem SIGNUP_CODE, como esperado');
+  process.exit(0);
+}
+
 assert.equal((await api('POST', '/v1/auth/register', { email, password: 'curta' })).status, 400);
 const reg = await api('POST', '/v1/auth/register', { email, password: 'senha-forte-123' });
 assert.equal(reg.status, 201);
@@ -47,5 +55,11 @@ assert.equal((await api('GET', '/v1/settings', null, token)).body.data.theme, 'c
 assert.equal((await api('GET', '/v1/conversations/..%2Fx', null, token)).status, 400);
 assert.equal((await api('POST', '/v1/auth/logout', null, token)).status, 204);
 assert.equal((await api('GET', '/v1/me', null, token)).status, 401);
+
+// Erasing the account removes the user and everything stored for it.
+const again = (await api('POST', '/v1/auth/login', { email, password: 'senha-forte-123' })).body.token;
+assert.equal((await api('DELETE', '/v1/me', null, again)).status, 204);
+assert.equal((await api('GET', '/v1/me', null, again)).status, 401);
+assert.equal((await api('POST', '/v1/auth/login', { email, password: 'senha-forte-123' })).status, 401);
 
 console.log('digit-sync: todos os testes passaram');

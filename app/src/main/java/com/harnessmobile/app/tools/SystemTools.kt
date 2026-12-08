@@ -77,7 +77,9 @@ private class OpenUrl(private val context: Context) : Tool {
     override val description =
         "Abre um link/URI com o app padrão: sites (https://), tel:, mailto:, geo:, whatsapp://send?phone=..&text=.., market://details?id=.."
     override val parameters = schema { string("url", "URL ou URI", required = true) }
-    override fun needsApproval(args: JsonObject) = args.str("url")?.startsWith("tel:") == true
+    override fun mustApprove(args: JsonObject) = (args.str("url")?.trim()?.lowercase().orEmpty()).let {
+        it.startsWith("tel:") || it.startsWith("sms:") || it.startsWith("smsto:") || it.startsWith("mms:")
+    }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val url = args.reqStr("url")
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

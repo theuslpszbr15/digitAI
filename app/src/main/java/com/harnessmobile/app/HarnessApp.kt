@@ -26,6 +26,8 @@ class HarnessApp : Application() {
         private set
     lateinit var updater: Updater
         private set
+    lateinit var sandbox: com.harnessmobile.app.sandbox.SandboxSession
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -36,6 +38,7 @@ class HarnessApp : Application() {
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)
         session = AgentSession(this)
+        sandbox = com.harnessmobile.app.sandbox.SandboxSession(this)
         // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.
         Scheduler.rescheduleAll(this, catchUp = false)
     }

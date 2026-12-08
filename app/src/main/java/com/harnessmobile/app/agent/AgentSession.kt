@@ -52,7 +52,18 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
-data class ApprovalRequest(val id: Long, val toolName: String, val summary: String)
+data class ApprovalRequest(
+    val id: Long,
+    val toolName: String,
+    val summary: String,
+    val risk: String = "",
+    val reason: String = "",
+    /** Masked screenshot of the screen at the moment of asking, as a data: URL; null when it could not be taken. */
+    val image: String? = null,
+)
+
+/** A dry-run waiting for the user: the steps the model intends to take, nothing executed yet. */
+data class PlanRequest(val id: Long, val steps: List<String>)
 
 data class QuestionRequest(val id: Long, val question: String, val options: List<String>)
 
@@ -96,6 +107,16 @@ class AgentSession(private val app: HarnessApp) {
 
     private val _todos = MutableStateFlow<List<Todo>>(emptyList())
     val todos: StateFlow<List<Todo>> = _todos.asStateFlow()
+
+    private val _plan = MutableStateFlow<PlanRequest?>(null)
+    val plan: StateFlow<PlanRequest?> = _plan.asStateFlow()
+    private var planAnswer: CompletableDeferred<String>? = null
+
+    /** Risk and reason of the call the policy is about to ask about; read when the approval card is built. */
+    @Volatile private var lastAsk: Pair<String, String>? = null
+    private var recorder: TraceRecorder? = null
+
+    fun decidePlan(id: Long, mode: String) { if (_plan.value?.id == id) planAnswer?.complete(mode) }
 
     private val hooks = object : AgentHooks {
         override suspend fun ask(question: String, options: List<String>): String {
@@ -159,6 +180,8 @@ class AgentSession(private val app: HarnessApp) {
 
     private companion object {
         const val WAKE_LOCK_MS = 15 * 60_000L
+        /** Hard ceiling for one real run; the run stops and records why instead of running forever. */
+        const val RUN_TIME_LIMIT_MS = 15 * 60_000L
     }
 
     private fun add(item: UiItem) = _items.update { it + item }
@@ -180,7 +203,7 @@ class AgentSession(private val app: HarnessApp) {
     private var unattended = false
     private var compactionNoted = false
     /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
-    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null) {
+    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false) {
         if (_running.value || (text.isBlank() && images.isEmpty())) return
         val settings = app.settings.settings.value
         val provider = settings.activeProvider
@@ -208,14 +231,56 @@ class AgentSession(private val app: HarnessApp) {
         app.startForegroundService(Intent(app, AgentService::class.java))
 
         job = scope.launch {
+            val trace = RunTrace(
+                id = com.harnessmobile.app.sandbox.SandboxRunner.newId(), mode = "real", prompt = prompt.take(2_000),
+                provider = provider.name, model = provider.model, startedAt = System.currentTimeMillis(), maxSteps = settings.maxSteps,
+                maxMillis = RUN_TIME_LIMIT_MS,
+            )
+            val rec = TraceRecorder(trace).also { recorder = it }
+            if (unattended) rec.note("Tarefa agendada: sem ninguém para aprovar; ações que pedem aprovação são negadas")
             try {
                 val tools = buildTools(settings)
+                activeTools = tools
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val primary = provider.createClient(app.settings.apiKey(provider.id))
                 val reserve = settings.fallbackProvider?.let { it.createClient(app.settings.apiKey(it.id)) }
                 val client = FallbackClient(primary, reserve, settings.stallSeconds * 1000L) { reason ->
                     add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${settings.fallbackProvider?.model}."))
+                    rec.note("Modelo reserva assumiu: $reason")
                 }
+                var stepwise = false
+                if (plan && !unattended) {
+                    _status.value = "Planejando (nada é executado)…"
+                    val screen = runCatching { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.readScreen() }.getOrNull()
+                        ?.let(com.harnessmobile.app.tools.SensitiveData::mask)
+                    val steps = Planner.plan(client, prompt, screen)
+                    val request = PlanRequest(nextId(), steps)
+                    val answer = CompletableDeferred<String>().also { planAnswer = it }
+                    _plan.value = request
+                    _status.value = "Aguardando você aprovar o plano"
+                    val mode = try { answer.await() } finally { _plan.value = null; planAnswer = null }
+                    if (mode == "cancel") {
+                        add(UiItem.Info(nextId(), "Plano cancelado; nada foi executado."))
+                        trace.status = "cancelled"; trace.stopReason = "Plano cancelado pelo usuário"
+                        return@launch
+                    }
+                    stepwise = mode == "step"
+                    add(UiItem.Info(nextId(), "Plano aprovado (${steps.size} passos${if (stepwise) ", passo a passo" else ""}):\n" +
+                        steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")))
+                    history[history.lastIndex] = ChatMessage.User(Planner.approvedPrompt(prompt, steps), images)
+                }
+                val policy = PolicyEngine(
+                    confirmOptional = settings.confirmSensitive,
+                    unattended = unattended,
+                    stepwise = stepwise,
+                    blockedApps = settings.blockedApps.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                    foregroundPackage = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() },
+                    packageFor = { name ->
+                        runCatching { com.harnessmobile.app.tools.launchableApps(app) }.getOrDefault(emptyList()).firstOrNull {
+                            it.packageName.equals(name, true) || it.label.equals(name, true) || it.label.contains(name, true)
+                        }?.packageName
+                    },
+                )
                 val loop = AgentLoop(
                     client = client,
                     tools = tools,
@@ -226,19 +291,32 @@ class AgentSession(private val app: HarnessApp) {
                         unattended,
                     ),
                     maxSteps = settings.maxSteps,
-                    requireApproval = settings.confirmSensitive,
                     approver = ::requestApproval,
                     // A small model cannot take the slider's budget: never plan for more than 60% of its real window.
                     contextBudgetTokens = provider.contextWindow.takeIf { it > 0 }
                         ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens,
-                    onEvent = ::onEvent,
+                    onEvent = { rec.on(it); onEvent(it) },
+                    policy = policy,
+                    limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS),
                 )
                 loop.run(history)
+                if (trace.status == "running") trace.status = "done"
             } catch (e: CancellationException) {
                 add(UiItem.Info(nextId(), "Interrompido."))
+                trace.status = "cancelled"; if (trace.stopReason == null) trace.stopReason = "Parado pelo usuário"
             } catch (e: Exception) {
                 add(UiItem.Info(nextId(), com.harnessmobile.app.llm.ErrorHints.explain(e), isError = true))
+                trace.status = "error"; trace.error = e.message ?: e.toString()
+                if (e is com.harnessmobile.app.llm.LlmException && ModelRetirement.isRetired(e)) {
+                    val next = ModelRetirement.retire(app.settings, provider.id, provider.model)
+                    add(UiItem.Info(nextId(), if (next != null) "Tirei ${provider.model} da sua lista. Agora o ${provider.name} usa $next; mande o pedido de novo."
+                        else "Tirei ${provider.model} da sua lista. Escolha outro modelo em Modelos › Editar › Buscar modelos."))
+                }
             } finally {
+                trace.endedAt = System.currentTimeMillis()
+                // Real-mode traces stay on the phone (files/runs), with no screenshots; they feed the history and scoreboard.
+                runCatching { app.sandbox.realStore.save(trace); app.sandbox.onRealRunSaved() }
+                recorder = null
                 val repaired = AgentLoop.repairHistory(history)
                 history.clear()
                 history.addAll(repaired)
@@ -361,10 +439,13 @@ class AgentSession(private val app: HarnessApp) {
                 }
             }
             is AgentEvent.Finished -> event.reason?.let { add(UiItem.Info(nextId(), it)) }
+            is AgentEvent.ApprovalAsked -> lastAsk = event.risk.name to event.reason
+            is AgentEvent.Suspicious -> add(UiItem.Info(nextId(), "Conteúdo da tela com instruções para o agente foi ignorado (${event.call.name})."))
             is AgentEvent.Compacted -> if (!compactionNoted) {
                 compactionNoted = true
                 add(UiItem.Info(nextId(), "Conversa longa: ${event.what}."))
             }
+            else -> Unit
         }
     }
 
@@ -377,7 +458,16 @@ class AgentSession(private val app: HarnessApp) {
         val id = nextId()
         approval = id to deferred
         _status.value = "Aguardando sua aprovação: ${call.name}"
-        _pendingApproval.value = ApprovalRequest(id, call.name, describe(call))
+        val (risk, reason) = lastAsk ?: ("" to "")
+        _pendingApproval.value = ApprovalRequest(id, call.name, describe(call), risk, reason)
+        // The card shows the screen the action will happen on; the capture is masked like any other screenshot.
+        scope.launch {
+            val shot = runCatching { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenshot(maxSide = 560) }.getOrNull()
+            val current = _pendingApproval.value
+            if (shot != null && current?.id == id) {
+                _pendingApproval.value = current.copy(image = "data:${shot.first.mimeType};base64,${shot.first.base64}")
+            }
+        }
         return try {
             deferred.await()
         } finally {
@@ -387,7 +477,12 @@ class AgentSession(private val app: HarnessApp) {
     }
 
     private fun describe(call: ToolCall): String =
-        call.arguments.entries.joinToString("\n") { (k, v) -> "$k: ${v.toString().trim('"').take(300)}" }
+        activeTools?.get(call.name)?.let { runCatching { it.approvalDetail(call.arguments) }.getOrNull() }
+            ?: call.arguments.entries.joinToString("\n") { (k, v) -> "$k: ${v.toString().trim('"').take(300)}" }
+
+    /** The registry of the run in progress, so the approval card can ask a tool to explain what it is about to do. */
+    @Volatile
+    private var activeTools: com.harnessmobile.app.tools.ToolRegistry? = null
 
     fun resolveApproval(id: Long, allowed: Boolean) {
         val current = approval ?: return
@@ -395,6 +490,7 @@ class AgentSession(private val app: HarnessApp) {
     }
 
     fun stop() {
+        planAnswer?.complete("cancel")
         approval?.second?.complete(false)
         job?.cancel()
     }

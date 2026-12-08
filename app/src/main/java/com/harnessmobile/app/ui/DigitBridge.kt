@@ -60,6 +60,14 @@ class DigitBridge(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attachments = ImageAttachments(activity)
     private var pendingPrefill: JsonObject? = null
+    private val sandboxApi = SandboxApi(app.sandbox) { text ->
+        activity.runOnUiThread {
+            activity.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Digit trace", text))
+        }
+    }
+
+    fun sandboxJson(): JsonObject = sandboxApi.json()
 
     fun addImages(uris: List<Uri>) {
         scope.launch {
@@ -96,28 +104,32 @@ class DigitBridge(
     }
 
     private fun dispatch(method: String, a: JsonObject): JsonElement {
+        sandboxApi.call(method, a)?.let { return it }
         when (method) {
             "snapshot" -> return buildJsonObject {
                 put("state", stateJson())
                 put("settings", settingsJson())
+                put("sandbox", sandboxJson())
                 activity.insetsJson()?.let { put("insets", it) }
             }
             "send" -> {
                 val ids = (a["attachments"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                 val taken = attachments.take(ids)
-                session.send(a.s("text").orEmpty(), taken.map { it.image }, taken.map { it.thumb })
+                session.send(a.s("text").orEmpty(), taken.map { it.image }, taken.map { it.thumb }, plan = a.b("plan") == true)
             }
             "pickImage" -> activity.runOnUiThread { activity.pickImages() }
             "removeAttachment" -> attachments.remove(a.s("id").orEmpty())
             "voiceInput" -> activity.runOnUiThread { activity.startVoice() }
             "takePrefill" -> return (pendingPrefill ?: JsonNull).also { pendingPrefill = null }
             "stop" -> session.stop()
+            "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel")
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
             "renameConversation" -> session.rename(a.s("id").orEmpty(), a.s("title").orEmpty())
             "deleteConversation" -> session.delete(a.s("id").orEmpty())
             "cloudAuth" -> cloudAuth(a.s("url").orEmpty(), a.s("email").orEmpty(), a.s("password").orEmpty(), a.b("create") == true, a.s("inviteCode").orEmpty())
             "cloudLogout" -> cloudLogout()
+            "cloudDeleteAccount" -> cloudDeleteAccount()
             "cloudSync" -> scope.launch { session.syncNow() }
             "answerQuestion" -> session.answerQuestion(a.l("id") ?: 0, a.s("answer").orEmpty())
             "deleteMemory" -> app.memory.remove(a.s("id").orEmpty())
@@ -191,6 +203,7 @@ class DigitBridge(
                     fallbackProviderId = if (a.containsKey("fallbackProviderId")) a.s("fallbackProviderId")?.takeIf { it.isNotBlank() } else s.fallbackProviderId,
                     stallSeconds = a.i("stallSeconds")?.coerceIn(15, 600) ?: s.stallSeconds,
                     contextBudgetTokens = a.i("contextBudgetTokens")?.coerceIn(4_000, 1_000_000) ?: s.contextBudgetTokens,
+                    blockedApps = (a["blockedApps"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }?.distinct()?.take(100) ?: s.blockedApps,
                 )
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -273,6 +286,24 @@ class DigitBridge(
         app.settings.update { it.copy(cloudEmail = null, lastSyncAt = 0) }
     }
 
+    /** Deletes the account on the server first; only when that worked is the local sign-in cleared, so nothing is left orphaned. */
+    private fun cloudDeleteAccount() {
+        val s = app.settings.settings.value
+        val token = app.settings.cloudToken
+        if (token == null || s.cloudUrl.isBlank()) { cloudLogout(); return }
+        scope.launch {
+            val payload = try {
+                CloudClient(s.cloudUrl, token).deleteAccount()
+                app.settings.cloudToken = null
+                app.settings.update { it.copy(cloudEmail = null, lastSyncAt = 0) }
+                buildJsonObject { put("ok", true) }
+            } catch (e: Exception) {
+                buildJsonObject { put("ok", false); put("message", e.message ?: e.toString()) }
+            }
+            push("cloudDelete", payload)
+        }
+    }
+
     /** Accepts the unsaved form (kind, baseUrl, apiKey); an empty key falls back to the one stored for `id`. */
     private fun listModels(a: JsonObject) {
         val id = a.s("id").orEmpty()
@@ -350,6 +381,12 @@ class DigitBridge(
         val approval = session.pendingApproval.value
         if (approval == null) put("approval", JsonNull) else putJsonObject("approval") {
             put("id", approval.id); put("tool", approval.toolName); put("summary", approval.summary)
+            put("risk", approval.risk); put("reason", approval.reason); put("image", approval.image)
+        }
+        val plan = session.plan.value
+        if (plan == null) put("plan", JsonNull) else putJsonObject("plan") {
+            put("id", plan.id)
+            putJsonArray("steps") { plan.steps.forEach { add(JsonPrimitive(it)) } }
         }
         putJsonArray("items") {
             session.items.value.forEach { item ->
@@ -442,6 +479,7 @@ class DigitBridge(
             put("confirmSensitive", s.confirmSensitive)
             put("fallbackProviderId", s.fallbackProvider?.id)
             put("stallSeconds", s.stallSeconds)
+            putJsonArray("blockedApps") { s.blockedApps.forEach { add(JsonPrimitive(it)) } }
             put("contextBudgetTokens", s.contextBudgetTokens)
             put("extraInstructions", s.extraInstructions)
             put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")

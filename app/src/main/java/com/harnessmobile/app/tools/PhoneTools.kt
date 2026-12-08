@@ -9,6 +9,16 @@ fun phoneTools(): List<Tool> = listOf(ReadScreen, Screenshot, TapElement, Tap, T
 
 private const val SETTLE_MS = 600L
 
+internal fun labelsOrEmpty(block: (HarnessAccessibilityService) -> List<String>): List<String> =
+    runCatching { HarnessAccessibilityService.instance?.let(block) }.getOrNull().orEmpty()
+
+/** Approval card text for a tap on something sensitive: what is pressed, in which app, and what the form holds. */
+internal fun tapApprovalDetail(labels: List<String>): String? {
+    if (!SensitiveActions.anySensitive(labels)) return null
+    val service = HarnessAccessibilityService.instance ?: return null
+    return SensitiveActions.describeTap(labels, service.foregroundPackage(), runCatching { service.formSnapshot() }.getOrDefault(""))
+}
+
 private object ReadScreen : Tool {
     override val name = "read_screen"
     override val description =
@@ -31,11 +41,15 @@ private object Screenshot : Tool {
 
 private object TapElement : Tool {
     override val name = "tap_element"
+    override val baseRisk = Risk.MEDIUM
     override val description = "Toca (ou toque longo) no elemento pelo índice retornado por read_screen. Preferível a tap(x,y)."
     override val parameters = schema {
         integer("index", "Índice do elemento em read_screen", required = true)
         boolean("long_press", "Toque longo (padrão false)")
     }
+    private fun labels(args: JsonObject) = labelsOrEmpty { s -> args.int("index")?.let { s.labelsForIndex(it) }.orEmpty() }
+    override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
+    override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
     override suspend fun execute(args: JsonObject): ToolOutput {
         val result = HarnessAccessibilityService.require().tapElement(args.reqInt("index"), args.bool("long_press") == true)
         delay(SETTLE_MS)
@@ -45,12 +59,20 @@ private object TapElement : Tool {
 
 private object Tap : Tool {
     override val name = "tap"
+    override val baseRisk = Risk.MEDIUM
     override val description = "Toca nas coordenadas absolutas da tela (pixels)."
     override val parameters = schema {
         integer("x", "Coordenada X", required = true)
         integer("y", "Coordenada Y", required = true)
         boolean("long_press", "Toque longo")
     }
+    private fun labels(args: JsonObject) = labelsOrEmpty { s ->
+        val x = args.int("x")
+        val y = args.int("y")
+        if (x == null || y == null) emptyList() else s.labelsForPoint(x, y)
+    }
+    override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
+    override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
     override suspend fun execute(args: JsonObject): ToolOutput {
         val x = args.reqInt("x")
         val y = args.reqInt("y")
@@ -62,6 +84,7 @@ private object Tap : Tool {
 
 private object TypeText : Tool {
     override val name = "type_text"
+    override val baseRisk = Risk.MEDIUM
     override val description =
         "Escreve texto num campo editável (o focado, ou o 'index' de read_screen). Substitui o conteúdo, a menos que append=true. " +
             "Para enviar/pesquisar depois, use press_key com key=enter ou toque no botão."
@@ -69,6 +92,16 @@ private object TypeText : Tool {
         string("text", "Texto a digitar", required = true)
         integer("index", "Índice do campo (opcional)")
         boolean("append", "Acrescentar ao texto existente")
+    }
+    // CPF, card numbers and anything typed into a password field always wait for the user (see SensitiveData).
+    override fun mustApprove(args: JsonObject): Boolean =
+        SensitiveData.looksSensitive(args.str("text").orEmpty()) ||
+            runCatching { HarnessAccessibilityService.instance?.isPasswordTarget(args.int("index")) }.getOrNull() == true
+    override fun approvalDetail(args: JsonObject): String? {
+        if (!mustApprove(args)) return null
+        val service = HarnessAccessibilityService.instance
+        return "Digitar um dado sensível (${SensitiveData.mask(args.str("text").orEmpty()).take(40)})" +
+            (service?.foregroundPackage()?.let { " no app $it" } ?: "")
     }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val text = args.str("text") ?: throw ToolException("Parâmetro obrigatório ausente: text")
@@ -78,6 +111,7 @@ private object TypeText : Tool {
 
 private object Swipe : Tool {
     override val name = "swipe"
+    override val baseRisk = Risk.MEDIUM
     override val description = "Desliza o dedo de (x1,y1) até (x2,y2)."
     override val parameters = schema {
         integer("x1", "X inicial", required = true)
@@ -129,7 +163,25 @@ private object PressKey : Tool {
             enum = listOf("back", "home", "recents", "notifications", "quick_settings", "enter", "lock_screen", "power_dialog", "screenshot_to_gallery"),
         )
     }
-    override fun needsApproval(args: JsonObject) = args.str("key") in setOf("lock_screen", "power_dialog")
+    override fun mustApprove(args: JsonObject): Boolean = when (args.str("key")) {
+        "lock_screen", "power_dialog" -> true
+        // Enter sends the message or submits the form when a send/pay/confirm control is on screen.
+        "enter" -> runCatching { HarnessAccessibilityService.instance?.hasVisibleSensitiveControl() }.getOrNull() == true
+        else -> false
+    }
+
+    override fun risk(args: JsonObject): Risk = when {
+        mustApprove(args) -> Risk.HIGH
+        args.str("key") == "enter" -> Risk.MEDIUM
+        else -> Risk.LOW
+    }
+
+    override fun approvalDetail(args: JsonObject): String? {
+        if (args.str("key") != "enter") return null
+        val service = HarnessAccessibilityService.instance ?: return null
+        return SensitiveActions.describeTap(listOf("Enter (enviar)"), service.foregroundPackage(), runCatching { service.formSnapshot() }.getOrDefault(""))
+            .replace("Tocar em", "Pressionar")
+    }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val result = HarnessAccessibilityService.require().globalKey(args.reqStr("key"))
         delay(SETTLE_MS)

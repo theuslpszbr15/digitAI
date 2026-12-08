@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 fun webTools(): List<Tool> = listOf(WebSearch, FetchUrl)
 
 private val web by lazy {
-    OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+    com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).callTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
 }
 
 private const val UA =

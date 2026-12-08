@@ -121,6 +121,18 @@ class ClientsTest {
     }
 
     @Test
+    fun `a malformed tool call is retried as is, without flattening the history`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Tool call validation failed: attempted to call tool 'tap<|channel|>commentary'","code":"tool_use_failed"}}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", false)
+            assertEquals("OK", client.complete("s", conversation, listOf(tool)).text)
+            server.takeRequest()
+            assertTrue(server.takeRequest().body.readUtf8().contains("\"role\":\"tool\""))
+        }
+    }
+
+    @Test
     fun `http errors surface status code and body`() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid key"}"""))

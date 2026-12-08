@@ -44,6 +44,16 @@ async function route(request, env) {
     return new Response(null, { status: 204 });
   }
   if (method === 'GET' && path === '/v1/me') return json({ email: user.email });
+  // Right to erasure: removes the account and everything stored for it (chats, settings, sessions).
+  if (method === 'DELETE' && path === '/v1/me') {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM conversations WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM settings WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
 
   if (path === '/v1/conversations' && method === 'GET') {
     const { results } = await env.DB
@@ -91,9 +101,12 @@ async function route(request, env) {
 
 async function register(request, env) {
   const { email, password, inviteCode } = await credentials(request);
-  // When SIGNUP_CODE is set (wrangler secret put SIGNUP_CODE) only people who know it can create accounts.
-  if (env.SIGNUP_CODE && !timingSafeEqual(inviteCode, String(env.SIGNUP_CODE))) {
-    throw new HttpError(403, 'Código de convite inválido');
+  // Closed by default: an account needs the invite code (wrangler secret put SIGNUP_CODE). A Worker without one
+  // refuses sign-ups, unless the operator opts in to open registration with the ALLOW_OPEN_SIGNUP variable.
+  if (env.SIGNUP_CODE) {
+    if (!timingSafeEqual(inviteCode, String(env.SIGNUP_CODE))) throw new HttpError(403, 'Código de convite inválido');
+  } else if (String(env.ALLOW_OPEN_SIGNUP) !== 'true') {
+    throw new HttpError(403, 'Cadastro desativado neste servidor: o dono precisa definir SIGNUP_CODE');
   }
   if (password.length < 8) throw new HttpError(400, 'A senha precisa de pelo menos 8 caracteres');
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first();

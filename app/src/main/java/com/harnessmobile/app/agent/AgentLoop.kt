@@ -5,7 +5,12 @@ import com.harnessmobile.app.llm.LlmClient
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.tools.ToolException
 import com.harnessmobile.app.tools.ToolRegistry
+import com.harnessmobile.app.tools.InjectionGuard
+import com.harnessmobile.app.tools.Risk
+import com.harnessmobile.app.tools.SensitiveData
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface AgentEvent {
     data class Thinking(val step: Int) : AgentEvent
@@ -13,14 +18,27 @@ sealed interface AgentEvent {
     data class AssistantDelta(val text: String) : AgentEvent
     data class AssistantText(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
-    data class ToolFinished(val call: ToolCall, val output: String, val hasImage: Boolean, val isError: Boolean) : AgentEvent
-    data class Finished(val reason: String? = null) : AgentEvent
+    data class ToolFinished(val call: ToolCall, val output: String, val hasImage: Boolean, val isError: Boolean, val millis: Long = 0) : AgentEvent
+    /** [stopped] marks an end forced by a limit or a stuck step, not a normal answer. */
+    data class Finished(val reason: String? = null, val stopped: Boolean = false) : AgentEvent
     data class Compacted(val what: String) : AgentEvent
+    /** The policy is about to ask the user about [call]; the UI shows [risk] and [reason] on the approval card. */
+    data class ApprovalAsked(val call: ToolCall, val risk: Risk, val reason: String) : AgentEvent
+    /** Outcome of the policy for one call: auto, aprovado, negado or bloqueado. */
+    data class Decided(val call: ToolCall, val outcome: String, val risk: Risk?, val reason: String?) : AgentEvent
+    /** Estimated tokens (about 4 characters each) sent and received by one model call. */
+    data class Usage(val tokensIn: Int, val tokensOut: Int) : AgentEvent
+    /** A tool result that looks like it is giving orders to the agent (prompt injection). */
+    data class Suspicious(val call: ToolCall, val excerpt: String) : AgentEvent
 }
+
+/** Hard limits for one run. Zero means no limit. */
+data class RunLimits(val maxMillis: Long = 0, val maxTokens: Int = 0)
 
 /**
  * The harness core: ask the model, run the tools it requests, feed results back, repeat
- * until the model answers without tool calls or the step budget runs out.
+ * until the model answers without tool calls or a limit (steps, time, tokens) is reached.
+ * Every call passes through the [PolicyEngine] first; only tools in [tools] (the run's registry) can run.
  */
 class AgentLoop(
     private val client: LlmClient,
@@ -30,22 +48,41 @@ class AgentLoop(
     private val maxToolOutputChars: Int = 12_000,
     private val keepImages: Int = 1,
     private val approver: suspend (ToolCall) -> Boolean = { true },
-    private val requireApproval: Boolean = true,
+    requireApproval: Boolean = true,
     private val contextBudgetTokens: Int = 0,
     private val onEvent: (AgentEvent) -> Unit = {},
+    policy: PolicyEngine? = null,
+    private val limits: RunLimits = RunLimits(),
+    /** Suspends while the user has paused the run; called before every model call and every tool. */
+    private val pauseGate: suspend () -> Unit = {},
 ) {
+    private val policy = policy ?: PolicyEngine(confirmOptional = requireApproval)
+    private var tokens = 0
+    private val failures = mutableMapOf<String, Int>()
 
     /** Mutates [history] in place so the conversation continues across user turns. */
     suspend fun run(history: MutableList<ChatMessage>) {
+        val finished = if (limits.maxMillis > 0) withTimeoutOrNull(limits.maxMillis) { steps(history); true } else { steps(history); true }
+        if (finished == null) {
+            onEvent(AgentEvent.Finished("Tempo máximo do run (${limits.maxMillis / 1000} s) atingido; parei.", stopped = true))
+        }
+    }
+
+    private suspend fun steps(history: MutableList<ChatMessage>) {
         val specs = tools.specs()
         for (step in 1..maxSteps) {
+            pauseGate()
             onEvent(AgentEvent.Thinking(step))
             val trimmed = pruneImages(history, keepImages)
             history.clear()
             history.addAll(trimmed)
             Compaction.compact(client, systemPrompt, history, contextBudgetTokens)?.let { onEvent(AgentEvent.Compacted(it)) }
 
+            val sent = estimateTokens(systemPrompt.length + history.sumOf(::chars))
             val reply = client.completeStreaming(systemPrompt, history, specs) { onEvent(AgentEvent.AssistantDelta(it)) }
+            val received = estimateTokens((reply.text?.length ?: 0) + reply.toolCalls.sumOf { it.name.length + it.arguments.toString().length })
+            tokens += sent + received
+            onEvent(AgentEvent.Usage(sent, received))
             history += ChatMessage.Assistant(reply.text, reply.toolCalls, reply.reasoning)
             reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
 
@@ -53,39 +90,109 @@ class AgentLoop(
                 onEvent(AgentEvent.Finished())
                 return
             }
+            var stuck: String? = null
             for (call in reply.toolCalls) {
-                history += executeCall(call)
+                val result = executeCall(call)
+                history += result
+                if (result.isError && !result.content.startsWith(DENIED) && !result.content.startsWith(BLOCKED)) {
+                    val key = call.name + "|" + call.arguments.toString()
+                    val count = (failures[key] ?: 0) + 1
+                    failures[key] = count
+                    if (count >= 2 && stuck == null) stuck = "${call.name}: ${result.content.removePrefix("ERRO: ").take(160)}"
+                }
+            }
+            if (stuck != null) {
+                onEvent(AgentEvent.Finished("Travei duas vezes no mesmo passo ($stuck). Diga como seguir ou faça esse passo você mesmo.", stopped = true))
+                return
+            }
+            if (limits.maxTokens > 0 && tokens >= limits.maxTokens) {
+                onEvent(AgentEvent.Finished("Limite de ${limits.maxTokens} tokens do run atingido (≈$tokens estimados); parei.", stopped = true))
+                return
             }
         }
-        onEvent(AgentEvent.Finished("Limite de $maxSteps passos atingido."))
+        onEvent(AgentEvent.Finished("Limite de $maxSteps passos atingido.", stopped = true))
     }
 
     private suspend fun executeCall(call: ToolCall): ChatMessage.ToolResult {
+        pauseGate()
         onEvent(AgentEvent.ToolStarted(call))
+        val started = System.currentTimeMillis()
         val tool = tools[call.name]
-        val result = when {
-            tool == null -> error(call, "Ferramenta desconhecida: ${call.name}")
-            requireApproval && tool.needsApproval(call.arguments) && !approver(call) ->
-                error(call, "O usuário NEGOU esta ação. Não tente novamente; pergunte o que fazer.")
-            else -> try {
-                val output = tool.execute(call.arguments)
-                ChatMessage.ToolResult(call.id, call.name, output.text.truncate(maxToolOutputChars), output.image)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ToolException) {
-                error(call, e.message ?: "Erro")
-            } catch (e: Exception) {
-                error(call, "${e::class.simpleName}: ${e.message}")
+        val result = if (tool == null) {
+            val reason = "Ferramenta desconhecida (fora do registro deste run): ${call.name}"
+            onEvent(AgentEvent.Decided(call, "bloqueado", null, reason))
+            ChatMessage.ToolResult(call.id, call.name, "$BLOCKED $reason", isError = true)
+        } else {
+            when (val decision = policy.decide(tool, call.arguments)) {
+                is Decision.Block -> {
+                    onEvent(AgentEvent.Decided(call, "bloqueado", null, decision.reason))
+                    ChatMessage.ToolResult(call.id, call.name, "$BLOCKED ${decision.reason}. Não tente contornar; explique ao usuário.", isError = true)
+                }
+                is Decision.Ask -> {
+                    onEvent(AgentEvent.ApprovalAsked(call, decision.risk, decision.reason))
+                    if (approver(call)) {
+                        policy.approved(tool, call.arguments)
+                        onEvent(AgentEvent.Decided(call, "aprovado", decision.risk, decision.reason))
+                        invoke(tool, call)
+                    } else {
+                        onEvent(AgentEvent.Decided(call, "negado", decision.risk, decision.reason))
+                        ChatMessage.ToolResult(call.id, call.name, "$DENIED Não tente novamente nem por outro caminho; pergunte o que fazer.", isError = true)
+                    }
+                }
+                Decision.Allow -> {
+                    onEvent(AgentEvent.Decided(call, "auto", runCatching { tool.risk(call.arguments) }.getOrNull(), null))
+                    invoke(tool, call)
+                }
             }
         }
-        onEvent(AgentEvent.ToolFinished(call, result.content, result.image != null, result.isError))
+        onEvent(AgentEvent.ToolFinished(call, result.content, result.image != null, result.isError, System.currentTimeMillis() - started))
         return result
+    }
+
+    /** Runs the tool; a read-only (LOW) tool gets one retry, since a screen that was still changing often reads fine a moment later. */
+    private suspend fun invoke(tool: com.harnessmobile.app.tools.Tool, call: ToolCall): ChatMessage.ToolResult {
+        val retries = if (runCatching { tool.risk(call.arguments) }.getOrNull() == Risk.LOW) 1 else 0
+        var attempt = 0
+        while (true) {
+            try {
+                val output = tool.execute(call.arguments)
+                var text = SensitiveData.mask(output.text).truncate(maxToolOutputChars)
+                InjectionGuard.scan(output.text)?.let { excerpt ->
+                    onEvent(AgentEvent.Suspicious(call, excerpt))
+                    text += InjectionGuard.NOTE
+                }
+                return ChatMessage.ToolResult(call.id, call.name, text, output.image)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ToolException && attempt < retries) {
+                    attempt++
+                    delay(400)
+                    continue
+                }
+                return error(call, if (e is ToolException) e.message ?: "Erro" else "${e::class.simpleName}: ${e.message}")
+            }
+        }
     }
 
     private fun error(call: ToolCall, message: String) =
         ChatMessage.ToolResult(call.id, call.name, "ERRO: $message", isError = true)
 
     companion object {
+        const val DENIED = "ERRO: O usuário NEGOU esta ação."
+        const val BLOCKED = "ERRO: BLOQUEADO:"
+
+        /** Rough token count (about 4 characters per token); used for limits and traces, labelled as an estimate. */
+        fun estimateTokens(chars: Int) = (chars + 3) / 4
+
+        private fun chars(m: ChatMessage): Int = when (m) {
+            is ChatMessage.User -> m.text.length + m.images.size * IMAGE_CHARS
+            is ChatMessage.Assistant -> (m.text?.length ?: 0) + m.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
+            is ChatMessage.ToolResult -> m.content.length + (if (m.image != null) IMAGE_CHARS else 0)
+        }
+
+        /** An image counts as roughly 1000 tokens. */
+        private const val IMAGE_CHARS = 4_000
         /**
          * Adds placeholder results for tool calls left unanswered by an interrupted run;
          * providers reject a history where a tool call has no matching result.

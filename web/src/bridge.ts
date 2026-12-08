@@ -1,3 +1,5 @@
+import { mockSandbox, sandboxMock } from './sandboxMock';
+
 export type Item =
   | { id: number; kind: 'user'; text: string; thumbs?: string[] }
   | { id: number; kind: 'assistant'; text: string }
@@ -7,7 +9,8 @@ export type Item =
 export interface AgentState {
   running: boolean;
   status: string;
-  approval: { id: number; tool: string; summary: string } | null;
+  approval: { id: number; tool: string; summary: string; risk?: string; reason?: string; image?: string | null } | null;
+  plan?: { id: number; steps: string[] } | null;
   items: Item[];
   currentId: string | null;
   conversations: ConversationMeta[];
@@ -95,6 +98,7 @@ export interface Settings {
   memory: { id: string; text: string }[];
   mcpServers: McpServer[];
   disabledToolGroups: string[];
+  blockedApps?: string[];
 }
 
 export interface Diagnostics {
@@ -105,6 +109,31 @@ export interface Diagnostics {
 }
 
 export interface Insets { top: number; bottom: number; left: number; right: number; keyboard: boolean }
+
+/* ---------- Sandbox ---------- */
+export interface SandboxEl { id: string; kind: 'title' | 'text' | 'button' | 'field' | 'toggle'; label: string; value?: string | null; hint?: string | null; checked?: boolean | null; sensitive?: boolean; personal?: boolean }
+export interface TraceStep { n: number; tool: string; args: string; risk?: string | null; decision?: string | null; reason?: string | null; output?: string | null; error: boolean; millis: number; screenBefore?: string | null }
+export interface AssertionResult { label: string; ok: boolean; expected: string; actual?: string | null }
+export interface RunTrace {
+  id: string; mode: 'sandbox' | 'real'; scenarioId?: string | null; scenarioTitle?: string | null; prompt: string; provider: string; model: string;
+  startedAt: number; endedAt: number; maxSteps: number; maxMillis: number; maxTokens: number; trustMedium: boolean; trustHigh: boolean; stepwise: boolean;
+  plan: string[]; steps: TraceStep[]; messages: string[]; notes: string[]; modelCalls: number; tokensIn: number; tokensOut: number;
+  answer?: string | null; stopReason?: string | null; error?: string | null; assertions: AssertionResult[]; passed?: boolean | null; status: string;
+}
+export interface RunSummary {
+  id: string; mode: 'sandbox' | 'real'; scenarioId?: string | null; scenarioTitle?: string | null; prompt: string; provider: string; model: string;
+  startedAt: number; durationMillis: number; steps: number; tokens: number; passed?: boolean | null; status: string; stopReason?: string | null; failed: string[];
+}
+export interface ScoreRow { provider: string; model: string; runs: number; scenarioRuns: number; passed: number; passRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
+export interface SandboxState {
+  enabled: boolean; running: boolean; paused: boolean; status: string; batch: string | null; app: string; screen: string; elements: SandboxEl[];
+  live: RunTrace | null;
+  approval: { id: number; tool: string; risk: string; reason: string; detail: string } | null;
+  question: { id: number; text: string; options: string[] } | null;
+  plan: { prompt: string; steps: string[] } | null;
+  scenarios: { id: string; title: string; prompt: string; checks: number }[];
+  runs: RunSummary[];
+}
 
 export interface Attachment { id: string; thumb: string }
 
@@ -200,12 +229,13 @@ let seq = 1;
 const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t, JSON.parse(JSON.stringify(p))), 0);
 
 function mock(method: string, a: any): unknown {
+  if (method.startsWith('sandbox')) return sandboxMock(method, a, emit);
   switch (method) {
-    case 'snapshot': return { state: mockState, settings: mockSettings };
+    case 'snapshot': return { state: mockState, settings: mockSettings, sandbox: mockSandbox };
     case 'catalog': return mockCatalog;
     case 'saveProvider': {
       const id = a.provider.id || String(seq++);
-      mockSettings.providers = [...mockSettings.providers.filter((p) => p.id !== id), { ...a.provider, id, hasKey: !!a.apiKey }];
+      mockSettings.providers = [...mockSettings.providers.filter((p) => p.id !== id), { ...a.provider, id, hasKey: !!a.apiKey || !!mockSettings.providers.find((p) => p.id === id)?.hasKey }];
       mockSettings.activeProviderId ??= id;
       emit('settings', mockSettings);
       return id;
@@ -231,7 +261,18 @@ function mock(method: string, a: any): unknown {
     case 'openBatterySettings': return null;
     case 'pickImage': setTimeout(() => emit('attachment', { id: String(seq++), thumb: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="%23888"/></svg>' }), 300); return null;
     case 'removeAttachment': return null;
-    case 'linuxInstall': case 'linuxRemove': case 'linuxTest': case 'checkUpdate': case 'installUpdate': return null;
+    case 'linuxInstall': case 'linuxRemove': case 'linuxTest': case 'checkUpdate': return null;
+    case 'installUpdate': {
+      let pct = 0;
+      const tick = () => {
+        pct = Math.min(100, pct + 20);
+        mockSettings.update = { ...mockSettings.update, status: pct < 100 ? 'downloading' : 'installing', progress: pct, message: pct < 100 ? null : 'Confirme a instalação na tela do Android' };
+        emit('settings', mockSettings);
+        if (pct < 100) setTimeout(tick, 400);
+      };
+      tick();
+      return null;
+    }
     case 'saveSchedule': case 'deleteSchedule': case 'toggleSchedule': case 'runScheduleNow': case 'openExactAlarmSettings': return null;
     case 'voiceInput': setTimeout(() => emit('voice', { text: 'abra o YouTube' }), 500); return null;
     case 'takePrefill': return null;
@@ -277,6 +318,9 @@ function mock(method: string, a: any): unknown {
     case 'deleteMcp': mockSettings.mcpServers = mockSettings.mcpServers.filter((m) => m.name !== a.name); emit('settings', mockSettings); return null;
     case 'testMcp': setTimeout(() => emit('mcpTest', { name: a.name, ok: false, message: 'MCP HTTP 401: token inválido' }), 800); return null;
     case 'cloudLogout': mockSettings.cloud = { ...mockSettings.cloud, email: null, signedIn: false, lastSyncAt: 0 }; emit('settings', mockSettings); return null;
+    case 'cloudDeleteAccount':
+      mockSettings.cloud = { ...mockSettings.cloud, email: null, signedIn: false, lastSyncAt: 0 };
+      emit('settings', mockSettings); setTimeout(() => emit('cloudDelete', { ok: true }), 300); return null;
     case 'cloudSync':
       mockState.sync = { busy: true, error: null }; emit('state', mockState);
       setTimeout(() => { mockState.sync = { busy: false, error: null }; mockSettings.cloud.lastSyncAt = Date.now(); emit('state', mockState); emit('settings', mockSettings); }, 800);

@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var ALLOW_OPEN_SIGNUP:true",
+    "dev:closed": "wrangler dev",
     "migrate:local": "wrangler d1 migrations apply digit-sync --local",
     "migrate:remote": "wrangler d1 migrations apply digit-sync --remote",
     "deploy": "wrangler deploy",
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs",
+    "test:closed": "node test/smoke.mjs --closed"
   },
   "devDependencies": {
     "wrangler": "^3.95.0"

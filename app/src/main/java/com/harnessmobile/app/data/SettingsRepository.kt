@@ -50,6 +50,8 @@ data class AppSettings(
     val stallSeconds: Int = 60,
     /** Approximate prompt size (tokens) above which old tool output is trimmed and the history summarized. */
     val contextBudgetTokens: Int = 48_000,
+    /** Packages the agent may never act on (Agente › Apps proibidos). Local only: never synced. */
+    val blockedApps: List<String> = emptyList(),
     val cloudUrl: String = "",
     val cloudEmail: String? = null,
     val lastSyncAt: Long = 0,

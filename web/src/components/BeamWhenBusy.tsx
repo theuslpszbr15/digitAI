@@ -9,7 +9,7 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 export function BeamWhenBusy({ busy, light, children }: { busy: boolean; light: boolean; children: ReactNode }) {
   if (!supported || reduced) return <>{children}</>;
   return (
-    <BorderBeam size="md" colorVariant="mono" theme={light ? 'light' : 'dark'} strength={0.6} active={busy} borderRadius={28}>
+    <BorderBeam size="md" colorVariant="mono" theme={light ? 'light' : 'dark'} strength={0.6} active={busy} borderRadius={20}>
       {children}
     </BorderBeam>
   );

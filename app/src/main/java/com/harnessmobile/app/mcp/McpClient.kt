@@ -174,7 +174,7 @@ class McpClient(
         const val PROTOCOL = "2025-03-26"
         private val JSON = "application/json".toMediaType()
         private val defaultClient by lazy {
-            OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).connectTimeout(15, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
         }
     }
 }

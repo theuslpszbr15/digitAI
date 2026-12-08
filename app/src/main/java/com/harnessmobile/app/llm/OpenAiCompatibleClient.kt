@@ -61,18 +61,36 @@ class OpenAiCompatibleClient(
      * Runs [block]; if the provider rejects the thinking fields, or a history that has tool results (strict chat templates
      * accept only alternating user/assistant turns), changes the request for good and runs [block] again.
      */
-    private suspend fun <T> withCompatFallback(messages: List<ChatMessage>, block: suspend () -> T): T = try {
+    private suspend fun <T> withCompatFallback(messages: List<ChatMessage>, block: suspend () -> T): T {
+        var tries = 0
+        while (true) {
+            try {
+                return compat(messages, block)
+            } catch (e: LlmException) {
+                // A malformed tool call (Groq: "Parsing failed", "tool call validation failed") is a one-off sampling error.
+                if (isBadGeneration(e) && tries++ < 2) continue
+                throw e
+            }
+        }
+    }
+
+    private suspend fun <T> compat(messages: List<ChatMessage>, block: suspend () -> T): T = try {
         block()
     } catch (e: LlmException) {
         val msg = e.message.orEmpty()
         val rejected = listOf("reasoning", "thinking", "effort").any { msg.contains(it, ignoreCase = true) }
         val badRequest = e.statusCode == 400 || e.statusCode == 422
         when {
+            isBadGeneration(e) -> throw e
             sendReasoning && e.statusCode == 400 && rejected -> { sendReasoning = false; block() }
             badRequest && !flatTools && messages.any { it is ChatMessage.ToolResult } -> { flatTools = true; block() }
             else -> throw e
         }
     }
+
+    private fun isBadGeneration(e: LlmException): Boolean = e.statusCode == 400 &&
+        listOf("failed_generation", "tool_use_failed", "parsing failed", "tool call validation failed", "could not be parsed")
+            .any { e.message.orEmpty().contains(it, ignoreCase = true) }
 
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply =
         parseResponse(withCompatFallback(messages) { http.postJson(chatUrl, authHeaders(), buildRequest(system, messages, tools), tuning.retries) })
@@ -96,7 +114,7 @@ class OpenAiCompatibleClient(
             }
         } catch (e: LlmException) {
             // A provider that does not support streaming for this model: use the normal request.
-            if (e.statusCode in NO_STREAM && !stream.started) return complete(system, messages, tools).also { r -> r.text?.let(onText) }
+            if (e.statusCode in NO_STREAM && !stream.started && !isBadGeneration(e)) return complete(system, messages, tools).also { r -> r.text?.let(onText) }
             throw e
         }
         plain?.let { return parseResponse(it).also { r -> r.text?.let(onText) } }

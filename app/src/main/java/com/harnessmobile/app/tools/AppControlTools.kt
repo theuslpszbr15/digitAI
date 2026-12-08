@@ -158,6 +158,7 @@ private class CloseAllApps(private val context: Context) : Tool {
 
 private object SwipeOn : Tool {
     override val name = "swipe_on"
+    override val baseRisk = Risk.MEDIUM
     override val description =
         "Desliza SOBRE um elemento (por índice de read_screen ou por texto). Serve para dispensar notificações (esquerda/direita), " +
             "apagar itens de lista, abrir menus laterais ou arrastar um cartão. Em telas por gestos use isto em vez de procurar botões."

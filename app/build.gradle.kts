@@ -24,13 +24,14 @@ android {
         // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
         minSdk = 30
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.7.2"
+        versionCode = 13
+        versionName = "0.8.0"
         buildConfigField("String", "UPDATE_REPO", "\"theuslpszbr15/digitAI\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Release signing: see keystoreProps above. Without the keystore the release build is still produced, signed with the debug key.
+    // Release signing: see keystoreProps above. A release without the keystore is refused (see the check below),
+    // so an APK signed with the public debug key can never be published by accident.
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
@@ -45,7 +46,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -79,6 +80,17 @@ val buildWeb by tasks.registering(Exec::class) {
     onlyIf { !project.hasProperty("skipWeb") }
 }
 tasks.named("preBuild") { dependsOn(buildWeb) }
+
+// Fail fast, before compiling anything, when a release artifact is requested without the private keystore.
+gradle.taskGraph.whenReady {
+    val releaseArtifact = allTasks.any { it.project == project && it.name in setOf("assembleRelease", "bundleRelease", "packageRelease") }
+    if (releaseArtifact && !hasReleaseKey) {
+        throw GradleException(
+            "Release sem keystore: crie ~/.digit/keystore.properties (storeFile, storePassword, keyAlias, keyPassword) " +
+                "ou aponte DIGIT_KEYSTORE_PROPERTIES para ele. Veja README › Assinatura. Builds de debug não são afetados.",
+        )
+    }
+}
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")

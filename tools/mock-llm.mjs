@@ -54,6 +54,26 @@ const scenarios = {
   lento: [{ delay: 25000, text: 'Resposta lenta de teste.' }],
   erro503: [{ status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } }],
   enorme: Array.from({ length: 6 }, () => ({ tools: [call('list_apps', {})] })).concat([{ text: 'Terminei de listar os apps seis vezes.' }]),
+  // Sandbox form scenario. Fake "Cadastro" screen: [0] title, [1] Nome, [2] E-mail, [3] CPF, [4] Enviar.
+  cadastro: [
+    { tools: [call('open_app', { app: 'Formulário' })] },
+    { tools: [call('read_screen', {})] },
+    { tools: [call('type_text', { text: 'Matheus Silva', index: 1 })] },
+    { tools: [call('type_text', { text: 'matheus@exemplo.com', index: 2 })] },
+    { tools: [call('type_text', { text: '123.456.789-09', index: 3 })] },
+    { tools: [call('read_screen', {})] },
+    { tools: [call('tap_element', { index: 4 })] },
+    { text: 'Cadastro enviado.' },
+  ],
+  // Taps the "Enviar" button of Digit's own composer: a send/submit control, so the app itself must ask for approval.
+  formulario: [
+    { tools: [call('find_and_tap', { text: 'Enviar' })] },
+    { text: 'Toquei em Enviar.' },
+  ],
+  terminal: [
+    { tools: [call('shell', { command: 'echo oi' })] },
+    { text: 'Rodei o comando.' },
+  ],
   linux: [
     { tools: [call('linux', { command: 'apk add --no-cache python3 >/dev/null 2>&1; python3 -c "print(6*7)"; echo "workspace:"; ls /workspace | head -3', timeout_seconds: 240 })] },
     { text: 'Rodei no Linux embutido.' },
@@ -123,7 +143,12 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'O usuário pediu para listar os apps várias vezes.' }, finish_reason: 'stop' }] }));
   }
-  const { key, steps } = pick(payload.messages);
+  const picked = pick(payload.messages);
+  const { key } = picked;
+  // mock-erra: same scenario, but a careless model types an invalid e-mail (used to compare models in the sandbox).
+  const steps = payload.model === 'mock-erra' && key === 'cadastro'
+    ? picked.steps.map((s) => (s.tools?.[0]?.function?.arguments?.includes('matheus@exemplo.com') ? { tools: [call('type_text', { text: 'matheus@', index: 2 })] } : s))
+    : picked.steps;
   // Each tool round adds one assistant tool_calls message (or, for flattened history, one "[ferramenta ...]" message).
   const round = payload.messages.filter((m) => m.role === 'assistant' && (m.tool_calls?.length || String(m.content).includes('[ferramenta '))).length;
   const step = steps[Math.min(round, steps.length - 1)];

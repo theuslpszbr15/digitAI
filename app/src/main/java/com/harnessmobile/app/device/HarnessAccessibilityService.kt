@@ -108,7 +108,7 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     private fun walk(node: AccessibilityNodeInfo, depth: Int, out: MutableList<IndexedNode>, sb: StringBuilder) {
         if (!node.isVisibleToUser) return
-        val text = node.text?.toString()?.trim().orEmpty()
+        val text = node.text?.toString()?.trim().orEmpty().let { if (node.isPassword && it.isNotEmpty()) "••••••" else it }
         val desc = node.contentDescription?.toString()?.trim().orEmpty()
         val hint = node.hintText?.toString()?.trim().orEmpty()
         val id = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
@@ -149,6 +149,80 @@ class HarnessAccessibilityService : AccessibilityService() {
         lastIndex.getOrNull(index) ?: throw ToolException("Índice $index inválido; chame read_screen novamente.")
 
     fun boundsOf(index: Int): Rect = nodeAt(index).bounds
+
+    /** True when [index] (or the focused field, when null) is a password field. */
+    fun isPasswordTarget(index: Int?): Boolean {
+        val node = if (index != null) lastIndex.getOrNull(index)?.node else findFocusedInput()
+        return node?.isPassword == true
+    }
+
+    /* ---- Read-only helpers used to decide whether a tap needs the user's approval, and what to show them. ---- */
+
+    private fun ownLabels(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int = 0) {
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+        if (depth < 3 && out.size < 8) for (i in 0 until node.childCount) node.getChild(i)?.let { ownLabels(it, out, depth + 1) }
+    }
+
+    /** Labels of the node, its descendants and its clickable parents: a tap on an icon inside a "Send" button counts as "Send". */
+    private fun labelsAround(node: AccessibilityNodeInfo): List<String> {
+        val out = mutableListOf<String>()
+        ownLabels(node, out)
+        var parent = node.parent
+        repeat(2) {
+            val p = parent ?: return@repeat
+            if (p.isClickable) {
+                p.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+                p.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+            }
+            parent = p.parent
+        }
+        return out
+    }
+
+    fun labelsForIndex(index: Int): List<String> = labelsAround(nodeAt(index).node)
+
+    fun labelsForPoint(x: Int, y: Int): List<String> {
+        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val hits = mutableListOf<Pair<AccessibilityNodeInfo, Int>>()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser) return
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            if (r.contains(x, y)) hits += node to r.width() * r.height()
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        roots.forEach { visit(it) }
+        return hits.sortedBy { it.second }.take(3).flatMap { labelsAround(it.first) }.distinct()
+    }
+
+    /** True when a visible, clickable control is labelled like a send/pay/confirm action. */
+    fun hasVisibleSensitiveControl(): Boolean = findNodes { text, desc, _ ->
+        com.harnessmobile.app.tools.SensitiveActions.isSensitiveLabel(text) || com.harnessmobile.app.tools.SensitiveActions.isSensitiveLabel(desc)
+    }.any { node -> node.isClickable || node.parent?.isClickable == true }
+
+    /** The visible text fields and what they hold, so the user sees what is about to be submitted. Passwords are masked. */
+    fun formSnapshot(maxFields: Int = 12): String {
+        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val lines = mutableListOf<String>()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser || lines.size >= maxFields) return
+            if (node.isEditable) {
+                val hint = node.hintText?.toString()?.trim().orEmpty()
+                val label = hint.ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+                    .ifEmpty { node.viewIdResourceName?.substringAfter(":id/").orEmpty() }.ifEmpty { "campo" }
+                val raw = node.text?.toString().orEmpty()
+                val value = when {
+                    node.isPassword -> if (raw.isEmpty()) "(vazio)" else "••••••"
+                    raw.isEmpty() || raw == hint -> "(vazio)"
+                    else -> raw.take(160)
+                }
+                lines += "• ${label.take(40)}: $value"
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        roots.forEach { visit(it) }
+        return lines.joinToString("\n")
+    }
 
     /** Live nodes whose text or description matches [matches]; callers must not cache them across screens. */
     fun findNodes(matches: (text: String, desc: String, id: String) -> Boolean): List<AccessibilityNodeInfo> {
@@ -297,6 +371,30 @@ class HarnessAccessibilityService : AccessibilityService() {
         return "Ação '$key' executada."
     }
 
+    /**
+     * Paints over password fields and any element showing a CPF or card number, so a screenshot sent to the AI provider
+     * never carries them. Works from the accessibility tree, so text drawn inside images or games is not covered.
+     */
+    private fun maskSensitive(source: Bitmap): Bitmap {
+        val rects = mutableListOf<Rect>()
+        val roots = windows.orEmpty().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.isVisibleToUser) return
+            val text = node.text?.toString().orEmpty()
+            if (node.isPassword || (text.isNotEmpty() && com.harnessmobile.app.tools.SensitiveData.mask(text) != text)) {
+                Rect().also { node.getBoundsInScreen(it) }.takeIf { !it.isEmpty }?.let { rects += it }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        roots.forEach { visit(it) }
+        if (rects.isEmpty()) return source
+        val out = source.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+        rects.forEach { canvas.drawRect(it, paint) }
+        return out
+    }
+
     /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
     suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {
         val bitmap = suspendCancellableCoroutine<Bitmap> { cont ->
@@ -316,10 +414,11 @@ class HarnessAccessibilityService : AccessibilityService() {
             })
         }
         return withContext(Dispatchers.Default) {
-            val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val masked = maskSensitive(bitmap)
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(masked.width, masked.height))
             val scaled = if (scale < 1f) {
-                Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
-            } else bitmap
+                Bitmap.createScaledBitmap(masked, (masked.width * scale).toInt(), (masked.height * scale).toInt(), true)
+            } else masked
             val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
             val info = "Imagem ${scaled.width}x${scaled.height} da tela ${bitmap.width}x${bitmap.height}. " +
                 "Para tocar num ponto da imagem, multiplique as coordenadas por ${"%.3f".format(1f / scale)}."

@@ -18,7 +18,8 @@ private class LinuxTool(private val linux: LinuxEnvironment) : Tool {
         integer("timeout_seconds", "Limite de tempo em segundos (padrão 60, máximo 600)")
     }
 
-    override fun needsApproval(args: JsonObject) = true
+    override fun mustApprove(args: JsonObject) = true
+    override fun approvalDetail(args: JsonObject) = "Executar no Linux embutido:\n${args.str("command").orEmpty().take(600)}"
 
     override suspend fun execute(args: JsonObject): ToolOutput {
         if (!linux.supported()) throw ToolException("O Linux embutido só funciona em aparelhos ARM64. Use o tool shell (Android).")

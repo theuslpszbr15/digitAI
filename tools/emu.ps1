@@ -1,7 +1,7 @@
-function Seed([string]$Primary="mock-fast",[int]$Budget=48000,[int]$Stall=30){
+function Seed([string]$Primary="mock-fast",[int]$Budget=48000,[int]$Stall=30,[bool]$Confirm=$true,[string]$Secondary="mock-b"){
   $env:ANDROID_SERIAL=$(if ($env:EMU) { $env:EMU } else { "emulator-5554" })
   adb shell am force-stop ai.digit.agent
-  $s = @{ providers = @(@{id="p1";name="Mock A";kind="OPENAI_COMPATIBLE";baseUrl="http://127.0.0.1:8799/v1";model=$Primary;vision=$true}, @{id="p2";name="Mock B";kind="OPENAI_COMPATIBLE";baseUrl="http://127.0.0.1:8799/v1";model="mock-b";vision=$true}); activeProviderId="p1"; fallbackProviderId="p2"; stallSeconds=$Stall; contextBudgetTokens=$Budget; confirmSensitive=$true; maxSteps=30 } | ConvertTo-Json -Depth 5 -Compress
+  $s = @{ providers = @(@{id="p1";name="Mock A";kind="OPENAI_COMPATIBLE";baseUrl="http://127.0.0.1:8799/v1";model=$Primary;vision=$true}, @{id="p2";name="Mock B";kind="OPENAI_COMPATIBLE";baseUrl="http://127.0.0.1:8799/v1";model=$Secondary;vision=$true}); activeProviderId="p1"; fallbackProviderId="p2"; stallSeconds=$Stall; contextBudgetTokens=$Budget; confirmSensitive=$Confirm; maxSteps=30 } | ConvertTo-Json -Depth 5 -Compress
   $esc = $s.Replace("&","&amp;").Replace('"',"&quot;")
   $xml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>`n<map>`n    <string name=`"app_settings`">$esc</string>`n</map>`n"
   [IO.File]::WriteAllText("$env:TEMP\settings.xml", $xml, (New-Object Text.UTF8Encoding $false))

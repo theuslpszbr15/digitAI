@@ -78,6 +78,9 @@ class CloudClient(baseUrl: String, private val token: String? = null, private va
 
     suspend fun logout() { runCatching { request("POST", "/v1/auth/logout") } }
 
+    /** Erases the account and everything stored for it on the server; errors are reported, not swallowed. */
+    suspend fun deleteAccount() { request("DELETE", "/v1/me") }
+
     suspend fun list(): List<RemoteMeta> {
         val res = request("GET", "/v1/conversations") as JsonObject
         return res["items"]!!.jsonArray.map {
@@ -142,7 +145,7 @@ class CloudClient(baseUrl: String, private val token: String? = null, private va
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val defaultClient by lazy {
-            OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+            com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         }
     }
 }

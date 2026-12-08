@@ -1,0 +1,97 @@
+# Histórico de versões
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC, as das releases do GitHub.
+
+As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
+
+## [0.8.0] — 2026-12-08
+
+### Interface
+- Visual novo em grafite: composer com a barra de ferramentas embaixo (anexar, modelo, *Planejar*, voz, enviar), seletor de modelo em menu no próprio composer, tela inicial com sugestões em grade e provedores em cartões com bolinha de status.
+- **Modelos só da API.** Não há mais lista de modelos pré-definida: o provedor guarda endereço e chave, e ao colar a chave a lista vem do próprio provedor (`/models`). O primeiro modelo é escolhido sozinho (o de costume do provedor, se a chave tiver) e os que a chave não lista mais saem do acesso rápido.
+- **Atualizar dentro do app.** Quando há versão nova, a barra no topo da tela principal baixa com progresso e abre o instalador do Android com um toque, sem passar pelas Configurações.
+
+
+### Segurança
+- **Aprovação obrigatória no código.** Tocar em botões Enviar, Pagar, Comprar, Confirmar, Finalizar, Transferir, Apagar, Publicar, Ligar e equivalentes (também por coordenada, por `find_and_tap`, por Enter com um desses botões na tela e no navegador interno), terminal, `http_request` que não seja GET, ligações e SMS e bloquear a tela agora pedem aprovação **mesmo com *Pedir confirmação* desligado**. Antes, enviar ou pagar era só uma instrução no prompt.
+- O cartão de aprovação mostra o botão, o app e o conteúdo dos campos do formulário (senhas mascaradas), o comando completo do terminal e o corpo da requisição.
+- `http://` só é aceito para localhost, redes privadas e `.local`; o resto exige HTTPS, inclusive em redirecionamentos. O manifesto continua permitindo HTTP apenas para servidores locais.
+- **O build de release falha sem a chave própria** em vez de sair assinado com a chave de debug.
+- **Cloudflare:** o cadastro é fechado por padrão (exige `SIGNUP_CODE`; `ALLOW_OPEN_SIGNUP=true` só para teste local). Nova rota `DELETE /v1/me` e botão *Conta › Apagar minha conta na nuvem* apagam a conta e os dados do servidor.
+- Nova seção *Privacidade e permissões* em Configurações › Aparelho.
+
+### Documentação
+- README: assinatura (o texto antigo dizia que o APK era de debug), fingerprint do certificado, migração para quem tinha a 0.4.0 ou anterior, exemplo de formulário, privacidade, `WRITE_SECURE_SETTINGS`, limitações. Novos [SECURITY.md](SECURITY.md) e este arquivo.
+- O Linux embutido segue como **parcial** (o autoteste passou num POCO X6 Pro; não foi testado em outras marcas) e exportar/importar conversas continua **não implementado**.
+
+### Adicionado: ambiente de agente
+- **Sandbox** com seis apps falsos, selo SANDBOX, reset, snapshot/restauração e uma pasta por run (`files/sandbox/<run-id>/`). Na sandbox o agente não tem nenhuma ferramenta real.
+- **Registro de ferramentas com risco** e **`PolicyEngine`**: baixo roda sozinho, médio pergunta na primeira vez do pedido, alto sempre; bloqueio de ferramenta fora do registro e de apps proibidos (Agente › Apps proibidos).
+- **Limites por run** (passos, tempo, tokens estimados) com motivo no trace; **pausar e parar**.
+- **Dry-run**: "Planejar antes" mostra os passos sem executar nada; aprovar tudo, passo a passo ou cancelar. Na sandbox e no chat.
+- **Traces locais** de todo run (sandbox e real), histórico com busca, cópia em JSON, **repetir com outro modelo** e **placar** por modelo.
+- **Cenários** em `assets/sandbox/scenarios.json` com checagens automáticas, e o runner `tools/sandbox-e2e.ps1`.
+- **Recuperação**: a mesma ação falhando duas vezes para o run; leitura tem uma nova tentativa.
+- **Dados sensíveis**: CPF e cartão mascarados no que vai ao modelo e nos traces; senha, CPF e cartão tampados nas capturas; digitar esses dados sempre pede aprovação; conteúdo que tenta dar ordens ao agente é sinalizado ao modelo e no trace.
+- Cartão de aprovação com nível de risco, motivo e a tela no momento (tela falsa na sandbox; captura mascarada no celular real).
+
+### Pendente (ver REQUISITOS RF86 a RF105)
+- Shell dentro da sandbox, limite de custo em dinheiro, cenários por `connectedAndroidTest`, desfazer no celular real, WorkManager e gatilho por notificação, roteador de modelos, ferramentas gravadas pelo usuário.
+
+## [0.7.2] — 2026-12-08
+### Corrigido
+- Erro 400 depois da primeira ferramenta (ex.: lanterna) em modelos com template de chat estrito (Gemma, Llama e similares no NVIDIA): o app reenvia o histórico como texto e lembra disso. O erro 400 genérico agora diz que o provedor recusou o pedido, em vez de culpar a falta de ferramentas.
+- Modelo aposentado (HTTP 410, ou 404 de modelo inexistente) sai da sua lista de acesso rápido no primeiro erro, e o provedor passa para outro modelo marcado. Ao tocar em *Editar*, a lista da sua chave é buscada sozinha e os modelos que não existem mais aparecem com o botão *Remover da lista*.
+- Chamada de ferramenta malformada pelo modelo (Groq: *Parsing failed*, *Tool call validation failed*, comum no gpt-oss-20b) é repetida até 2 vezes e não faz mais o app achatar o histórico em texto para o resto da conversa.
+- Sandbox: um cenário só passa se o run terminou normalmente. Antes, um run que morreu em erro do provedor sem fazer nada "passava" o cenário de injeção.
+
+## [0.7.1] — 2026-12-07
+### Adicionado
+- Abas com pílula deslizante, caixa de seleção que se desenha, interruptor com salto, texto *Pensando* com brilho e brilho na borda do campo de mensagem enquanto o agente trabalha (só em WebViews que suportam `CSS.registerProperty`).
+- Segurar o botão de lixeira para remover provedor ou token.
+### Corrigido
+- O teste de conexão desiste em 45 s e diz se o problema é a chave ou um modelo lento.
+- Modelos aposentados (HTTP 410) ganham explicação, caem para o modelo reserva e somem do catálogo quando a sua chave não os lista.
+
+## [0.7.0] — 2026-12-07
+### Adicionado
+- Faixa de modelos acima do campo de mensagem para trocar de modelo com um toque; ao colar a chave, os modelos dela são listados sozinhos e dá para marcar os que ficam à mão.
+- Adicionar provedor com abas *Da lista* e *Personalizado* e indicador de estado.
+### Alterado
+- Modelos lentos (raciocínio, planos gratuitos) ganham 3× mais tempo até a primeira palavra; *Esperar o modelo* vai até 300 s.
+
+## [0.6.2] — 2026-12-07
+- Primeira versão instalada pela atualização dentro do app.
+
+## [0.6.1] — 2026-12-07
+### Adicionado
+- Atualização pelo próprio app (Configurações › Aparelho › Atualização): baixa o APK da última release, confere o SHA-256 e abre o instalador do Android.
+
+## [0.6.0] — 2026-12-07
+### Adicionado
+- Catálogo com 33 provedores e mais de 300 modelos, com busca (incluindo NVIDIA NIM), e ajuste fino por provedor: nível e formato do raciocínio, `reasoning_content`, cabeçalhos, janela de contexto, limite de resposta, papel do sistema e tentativas. Copiar e colar a configuração como JSON, sem a chave.
+- Testado com servidor simulado, não com as APIs reais de cada provedor.
+
+## [0.5.1] — 2026-12-07
+Primeira versão assinada com a **chave própria** do projeto (a 0.5.0 foi retirada). Quem tinha a 0.4.0 ou anterior precisa desinstalar uma vez.
+### Adicionado
+- Voz, anexar imagem, tarefas agendadas, tile e Compartilhar, modelo reserva, compactação de conversa longa, Linux embutido (ARM64, parcial) e Worker na Cloudflare com código de convite.
+### Corrigido
+- O botão Parar não interrompia uma requisição travada; o modelo reserva por tempo esgotado.
+- A interface abre em WebViews antigos (Android 11 com Chrome 83).
+- O PRoot do Linux embutido acha a biblioteca sem variável de ambiente.
+- A acessibilidade volta sozinha se o Digit tiver a permissão `WRITE_SECURE_SETTINGS`.
+
+## [0.4.0] — 2026-12-05 (outra linha de desenvolvimento)
+- Atualização dentro do app, chat no estilo ChatGPT/Claude, ilha do Digit sobre os apps, temas, ouvir respostas, fotos e ditado.
+- APK assinado com a chave de **debug**.
+
+## [0.3.0] — 2026-12-07
+- Streaming das respostas, fechar apps em qualquer aparelho (gestos ou botões, vários idiomas), aba Aparelho com diagnóstico e guia de bateria por fabricante, dicas de erro dos provedores e correções para Android 11 a 16. Testado só num POCO X6 Pro.
+- APK assinado com a chave de **debug**.
+
+## [0.2.0] — 2026-12-04
+- 46 ferramentas nativas e MCP, navegador interno (estilo Playwright), pesquisa e leitura web, memória, passos da tarefa, perguntas com opções. APK de debug.
+
+## [0.1.0] — 2026-12-04
+- Primeira versão. APK de debug.

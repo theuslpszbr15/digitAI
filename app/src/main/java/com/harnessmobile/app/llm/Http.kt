@@ -21,7 +21,7 @@ import kotlin.coroutines.resumeWithException
 internal val LlmJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
 internal val defaultHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
+    com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder())
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)

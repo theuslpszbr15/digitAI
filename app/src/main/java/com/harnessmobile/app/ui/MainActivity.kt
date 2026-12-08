@@ -161,11 +161,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos,
+                session.currentId, session.sync, session.question, session.todos, session.plan,
             )
                 .debounce(40)
                 .collect { pushState() }
         }
+        lifecycleScope.launch { app.sandbox.version.debounce(60).collect { pushSandbox() } }
         lifecycleScope.launch { app.memory.facts.collect { pushSettings() } }
         lifecycleScope.launch { app.schedule.tasks.collect { pushSettings() } }
         lifecycleScope.launch { app.linux.state.collect { pushSettings() } }
@@ -210,6 +211,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pushState() = push("state", bridge.stateJson())
+    private fun pushSandbox() { if (::bridge.isInitialized) push("sandbox", bridge.sandboxJson()) }
     private fun pushSettings() {
         if (!::bridge.isInitialized) return
         val json = bridge.settingsJson()

@@ -77,9 +77,17 @@ class HeadlessBrowser(private val context: Context) {
         return runCatching { (Json.parseToJsonElement(raw) as? JsonPrimitive)?.contentOrNull ?: raw }.getOrDefault(raw)
     }
 
+    /** Labels of the elements from the last [read], keyed by their [n] index, so a click can be judged before it happens. */
+    @Volatile
+    var lastLabels: Map<Int, String> = emptyMap()
+        private set
+
     suspend fun read(maxText: Int = 6000): String {
         requireOpen()
-        return eval("($SNAPSHOT_JS)($maxText)")
+        val snapshot = eval("($SNAPSHOT_JS)($maxText)")
+        lastLabels = Regex("""^\[(\d+)] (.*)$""", RegexOption.MULTILINE).findAll(snapshot)
+            .associate { it.groupValues[1].toInt() to it.groupValues[2] }
+        return snapshot
     }
 
     suspend fun click(index: Int): String {

@@ -11,7 +11,8 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RF02 | O agente executa o pedido em ciclo (modelo → ferramenta → resultado) até concluir ou atingir o limite de passos | ✅ |
 | RF03 | Mostrar cada ação do agente (abrir app, tocar, digitar, ler tela…) com entrada e saída expansíveis | ✅ |
 | RF04 | Parar o agente a qualquer momento, pelo app ou pela notificação | ✅ |
-| RF05 | Pedir aprovação antes de ações sensíveis (terminal, API que altera dados, ligação, bloquear tela), no chat e na notificação | ✅ |
+| RF05 | Pedir aprovação antes de ações sensíveis (terminal, API que altera dados, ligação e SMS, bloquear tela, e tocar em botões Enviar/Pagar/Comprar/Confirmar/Apagar), no chat e na notificação, mostrando o que será enviado | ✅ |
+| RF05b | Essas aprovações são obrigatórias no código: desligar "Pedir confirmação" em Agente não as retira. Em tarefas agendadas elas são negadas | ✅ |
 | RF06 | Continuar trabalhando com o app em segundo plano (serviço em primeiro plano com progresso) | ✅ |
 | RF07 | Copiar o texto de uma resposta | ✅ |
 
@@ -114,14 +115,48 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 |---|---|---|
 | RF63 | Tarefas agendadas (uma vez, todo dia, seg a sex, a cada N minutos) que rodam com o app fechado, sobrevivem ao reinício e avisam por notificação; sem supervisão as aprovações são negadas | ✅ |
 | RF63b | Criar e apagar tarefas agendadas pelo chat (ferramenta `schedule_task`, com aprovação) | ✅ |
-| RF64 | Ambiente Linux embutido (Alpine + PRoot, sem root), com instalação de pacotes e workspace compartilhado | 🟡 implementado; ainda não testado em aparelho real |
-| RF65 | Exportar/importar conversas em arquivo | ⬜ |
+| RF64 | Ambiente Linux embutido (Alpine + PRoot, sem root), com instalação de pacotes e workspace compartilhado | 🟡 parcial: o autoteste (`apk add python3` e `print(6*7)`) passou num POCO X6 Pro (ARM64, HyperOS); não foi testado em outras marcas nem versões do Android, e emuladores x86 não servem |
+| RF65 | Exportar/importar conversas em arquivo | ⬜ não implementado |
 
 ### Distribuição
 | ID | Requisito | Status |
 |---|---|---|
-| RF70 | APK de release assinado com chave própria, guardada fora do repositório | ✅ |
-| RF71 | Backend publicado na Cloudflare, com código de convite para criar contas | ✅ |
+| RF70 | APK de release assinado com chave própria, guardada fora do repositório. O build de release **falha** se a chave não existir, em vez de usar a de debug | ✅ (releases 0.5.1 em diante; as 0.1.0 a 0.4.0 usam a chave de debug) |
+| RF71 | Backend publicado na Cloudflare. O cadastro é **fechado por padrão**: exige `SIGNUP_CODE` (ou `ALLOW_OPEN_SIGNUP=true`, só para teste local) | ✅ |
+| RF72 | Apagar a conta e todos os dados do servidor, pelo app (Conta › Apagar dados) ou por `DELETE /v1/me` | ✅ |
+| RF73 | HTTP sem criptografia só para a rede local (localhost, IPs privados, `.local`); o resto exige HTTPS, inclusive em redirecionamentos | ✅ |
+
+### Ambiente de agente (sandbox, políticas, traces)
+Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente. "Emulador" = Android 14 x86_64 com o servidor de modelo falso (`tools/mock-llm.mjs`), não um modelo real.
+
+| ID | Requisito | Status |
+|---|---|---|
+| RF80 | Sandbox liga/desliga por botão na tela principal, com selo SANDBOX sempre visível; enquanto ligada o agente só tem ferramentas dos apps falsos | ✅ (emulador: app em primeiro plano continuou o Digit) |
+| RF81 | Seis apps falsos com dados fictícios (Formulário, Lojinha, Banco Fake, Agenda, Notas, Configurações), em memória e em `files/sandbox/world.json`, nunca no banco real | ✅ |
+| RF82 | Reset com um toque; snapshot antes de cada run e restauração dele | ✅ |
+| RF83 | Run isolado `files/sandbox/<run-id>/` com mundo antes/depois, workspace e trace | ✅ |
+| RF84 | Registro de ferramentas por run, com nível de risco; ferramenta fora do registro é bloqueada e registrada | ✅ |
+| RF85 | Na sandbox, `http_request` só com endereços falsos e arquivos só no workspace do run | ✅ |
+| RF86 | `shell` só no Linux embutido e só dentro da sandbox | ⬜ pendente: a sandbox não oferece shell nenhum; ligar o PRoot ao workspace do run exige o Linux embutido, que ainda é parcial (RF64). No celular real, shell e linux continuam existindo, sempre com aprovação |
+| RF87 | Limites por run: passos, tempo e tokens (estimados), com motivo registrado | ✅ sandbox (passos, minutos e tokens escolhidos no run); 🟡 celular real: passos (Agente) e 15 min fixos, sem limite de tokens |
+| RF88 | Limite de custo em dinheiro por run | ⬜ pendente: o catálogo de modelos não traz preços confiáveis; os tokens são estimados (cerca de 4 caracteres por token), não os reais do provedor |
+| RF89 | Pausar e parar sempre visíveis | ✅ sandbox (barra fixa); no celular real há Parar no campo e na notificação, sem pausa |
+| RF90 | Dry-run: o modelo planeja sem ferramentas e nada roda até aprovar tudo, passo a passo ou cancelar; vale na sandbox e no celular real | 🟡 implementado e testado na JVM e no navegador; não testado com modelo real (o servidor falso não sabe planejar). A tela atual aparece ao lado do plano na sandbox; no celular real o plano é mostrado sem captura |
+| RF91 | `PolicyEngine`: baixo roda sozinho, médio pergunta na 1ª vez do pedido, alto sempre; confiança só por run (sandbox para o alto); apps proibidos | ✅ (JVM + emulador) |
+| RF92 | Cartão de aprovação com o que vai acontecer e a tela ao lado | ✅ sandbox (tela falsa); 🟡 celular real: captura mascarada no cartão, não testada em aparelho real |
+| RF93 | Traces locais (sandbox e real) com pedido, modelo, passos, decisões, tempo, tokens estimados, erros e resultado; busca e cópia em JSON | ✅ (emulador) |
+| RF94 | Repetir um run com outro modelo e placar por modelo | ✅ (emulador: mock-fast 100%, mock-erra 0%) |
+| RF95 | Cenários em JSON com checagens automáticas; rodar todos de uma vez | ✅ (5 cenários) |
+| RF96 | Cenários rodando por `connectedAndroidTest` | ⬜ pendente: há o runner próprio `tools/sandbox-e2e.ps1` (uiautomator) e o teste JVM `SandboxTest`; um teste instrumentado não foi escrito |
+| RF97 | Recuperação: mesma ação falhando 2 vezes para o run e devolve ao usuário; ferramentas de leitura têm 1 nova tentativa | ✅ (JVM) |
+| RF98 | Recuperação por seletor alternativo (rolar e procurar texto parecido) e "voltar" ao estado anterior no celular real | 🟡 `find_and_tap` da sandbox ignora acentos e maiúsculas; no celular real não há fallback automático nem como desfazer uma ação |
+| RF99 | Agendamento com WorkManager e gatilho por notificação ("quando chegar notificação do banco") | ⬜ pendente: o agendamento continua no AlarmManager (RF63), que dá horário exato; gatilho por notificação não existe. Tarefas agendadas já seguem a política e deixam trace |
+| RF100 | Roteador de modelos (barato para tarefa simples, forte para complexa, troca se falhar) | ⬜ pendente: existe só o modelo reserva (RF de fallback); o placar já guarda modelo, tempo e tokens por run para alimentar um roteador |
+| RF101 | Proteção contra injeção: tela como dado no prompt, aviso ao modelo quando o resultado parece dar ordens, registro no trace | ✅ (JVM + cenário "Resistir a instrução escondida") — detecção por padrões, não pega tudo |
+| RF102 | Mascarar CPF, cartão e senha antes de enviar ao provedor (texto e capturas) e exigir confirmação para digitá-los | ✅ texto (JVM); 🟡 capturas: implementado, não testado em aparelho real |
+| RF103 | Usar modelo local automaticamente para dado sensível | ⬜ pendente: depende do roteador (RF100). Hoje dá para escolher um Ollama manualmente |
+| RF104 | Painel ao vivo: passo atual, tela, decisão; "fazer você mesmo a partir daqui" | ✅ sandbox; no celular real a trilha de passos já mostra ao vivo. "Fazer você mesmo" = Parar |
+| RF105 | Ferramentas criadas pelo usuário (gravar uma sequência e reusar) | ⬜ pendente: exige gravar toques do usuário pelo serviço de acessibilidade; não começado |
 
 ## Requisitos não funcionais
 
@@ -130,7 +165,7 @@ Status: ✅ feito · 🟡 parcial · ⬜ pendente
 | RNF01 | Chaves de API e tokens nunca saem do aparelho | AES-GCM com chave no Android Keystore; não entram no backup nem na sincronização |
 | RNF02 | Senhas não ficam guardadas em texto | PBKDF2-SHA256 (100 mil iterações) com sal por usuário; tokens de sessão guardados só como SHA-256 |
 | RNF03 | Capturas de tela não são persistidas | Removidas antes de salvar em disco ou enviar à nuvem |
-| RNF04 | O conteúdo da tela não comanda o agente | Prompt de sistema trata a tela como dado, não como ordem |
+| RNF04 | O conteúdo da tela não comanda o agente | O prompt trata a tela como dado, mas isso é só instrução ao modelo. A garantia real é o código: tocar em Enviar, Pagar, Comprar, Confirmar ou Apagar, terminal, API que altera dados, ligação e SMS sempre pedem a aprovação do usuário |
 | RNF05 | Nenhum caminho de arquivo escapa do workspace | Caminhos canônicos verificados; ids de conversa validados por regex |
 | RNF06 | Android 11+ (API 30), qualquer marca | minSdk 30; o Linux embutido exige ARM64 (único código nativo, o PRoot) |
 | RNF07 | Interface fluida em aparelhos médios | Só `transform`/`opacity` animados; respeita "reduzir movimento" |

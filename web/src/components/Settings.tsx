@@ -5,6 +5,7 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { ease } from './Message';
 import { Models } from './Models';
+import { RunsPanel } from './Sandbox';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
 export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
@@ -295,6 +296,7 @@ function Schedule({ settings }: { settings: Settings }) {
 
 function Agent({ settings }: { settings: Settings }) {
   const [extra, setExtra] = useState(settings.extraInstructions);
+  const [blocked, setBlocked] = useState((settings.blockedApps ?? []).join('\n'));
   return (
     <div className="stack">
       <Group title="Aparência">
@@ -306,13 +308,34 @@ function Agent({ settings }: { settings: Settings }) {
         <div className="pad">
           <Toggle
             label="Pedir confirmação"
-            hint="Antes de terminal, APIs que alteram dados, ligações e bloquear a tela"
+            hint="Ligado: também confirma JavaScript no navegador interno, agendar tarefas, fechar todos os apps e ferramentas MCP. Desligado, continuam sempre pedindo: terminal, APIs que alteram dados, ligações e SMS, bloquear a tela, e tocar em Enviar, Pagar, Comprar, Confirmar ou Apagar"
             value={settings.confirmSensitive}
             onChange={(v) => call('updateAgent', { confirmSensitive: v })}
           />
-          <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar`}>
+          <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
+        </div>
+      </Group>
+      <Group title="Políticas de aprovação">
+        <div className="pad">
+          <ul className="policy-list small">
+            <li><strong>Baixo risco</strong> roda sozinho: ler a tela, rolar, abrir um app, esperar.</li>
+            <li><strong>Médio</strong> pergunta na primeira vez de cada pedido: digitar e tocar em botões comuns.</li>
+            <li><strong>Alto</strong> pergunta sempre e não pode ser desligado: enviar, pagar, comprar, apagar, ligar, SMS, terminal, APIs que alteram dados, digitar CPF, cartão ou senha.</li>
+            <li>Tarefas agendadas podem digitar e tocar, mas tudo que pediria aprovação é negado.</li>
+          </ul>
+          <Field label="Apps proibidos para o agente" hint="Um pacote por linha (ex.: com.nu.production). Com um desses na frente, o agente não lê nem toca na tela, e não consegue abri-lo. Fica só neste aparelho">
+            <textarea rows={3} className="mono" value={blocked} placeholder="com.nu.production" spellCheck={false} autoCapitalize="off"
+              onChange={(e) => setBlocked(e.target.value)}
+              onBlur={() => call('updateAgent', { blockedApps: blocked.split('\n').map((s) => s.trim()).filter(Boolean) })} />
+          </Field>
+        </div>
+      </Group>
+      <Group title="Execuções (traces)">
+        <div className="pad">
+          <p className="muted small">Cada pedido vira um registro local com passos, decisões, tempo e tokens estimados. Nada disso sai do aparelho.</p>
+          <RunsPanel settings={settings} />
         </div>
       </Group>
       <Group title="Modelos e limites">
@@ -362,6 +385,8 @@ function Account({ settings }: { settings: Settings }) {
   const [invite, setInvite] = useState('');
   const [mode, setMode] = useState<'login' | 'create'>('login');
   const [result, setResult] = useState<{ ok: boolean; message?: string } | 'pending' | null>(null);
+  const [erase, setErase] = useState<'confirm' | 'pending' | { message?: string } | null>(null);
+  useEffect(() => onNative((type, p) => { if (type === 'cloudDelete') setErase(p.ok ? null : { message: p.message ?? 'Não foi possível apagar' }); }), []);
 
   useEffect(() => onNative((type, p) => type === 'cloudAuth' && setResult(p)), []);
 
@@ -379,11 +404,30 @@ function Account({ settings }: { settings: Settings }) {
         </Group>
         <p className="muted">
           Conversas e configurações sincronizam ao abrir o app e ao fim de cada pedido. Chaves de API e tokens nunca saem do celular.
+          As conversas podem conter texto lido da tela do aparelho: elas ficam no banco da sua conta Cloudflare até você apagar.
         </p>
         <div className="actions">
           <button className="btn" onClick={() => call('cloudLogout')}>Sair</button>
           <button className="btn primary" onClick={() => call('cloudSync')}>Sincronizar agora</button>
         </div>
+        <Group title="Apagar dados">
+          <div className="pad">
+            <p className="muted small">
+              Apaga a conta e todas as conversas e configurações guardadas no servidor. Os dados deste celular não mudam. Não dá para desfazer.
+            </p>
+            {erase === 'confirm' ? (
+              <div className="row-actions">
+                <button className="btn" onClick={() => setErase(null)}>Cancelar</button>
+                <button className="btn primary" onClick={() => { setErase('pending'); call('cloudDeleteAccount'); }}>Apagar de vez</button>
+              </div>
+            ) : (
+              <button className="btn" disabled={erase === 'pending'} onClick={() => setErase('confirm')}>
+                {erase === 'pending' ? 'Apagando…' : 'Apagar minha conta na nuvem'}
+              </button>
+            )}
+            {erase && erase !== 'pending' && erase !== 'confirm' && <p className="test bad small">{erase.message}</p>}
+          </div>
+        </Group>
       </div>
     );
   }
@@ -480,6 +524,14 @@ function Perms({ settings }: { settings: Settings }) {
   return (
     <div className="stack">
       <UpdateGroup settings={settings} />
+      <Group title="Privacidade e permissões">
+        <div className="pad privacy small">
+          <p><strong>O que sai do celular.</strong> Para agir, o Digit lê a tela (texto dos elementos) e, quando precisa, tira capturas de tela. Isso, as suas mensagens e os resultados das ferramentas são enviados ao provedor de IA que você configurou ({settings.providers.find((p) => p.id === settings.activeProviderId)?.name ?? 'nenhum ainda'}). O que está aberto na tela pode incluir mensagens, dados pessoais e bancários: o provedor recebe o que o agente vê.</p>
+          <p><strong>Sempre pede a sua aprovação</strong> para: terminal, APIs que alteram dados, ligações e SMS, bloquear a tela e tocar em botões como Enviar, Pagar, Comprar, Confirmar e Apagar. O cartão mostra o que será enviado antes de você permitir.</p>
+          <p><strong>Fica no aparelho:</strong> chaves de API (Keystore do Android). <strong>Só vai para a nuvem se você entrar numa conta</strong> (opcional): conversas, que podem conter texto lido da tela, e configurações sem chaves.</p>
+          <p><strong>Acessibilidade</strong> dá controle total do aparelho ao Digit. Ative só se confiar no provedor de IA escolhido e desative em Configurações › Acessibilidade quando não estiver usando.</p>
+        </div>
+      </Group>
       {diag && (
         <Group title="Verificação">
           {diag.checks.map((c) => (

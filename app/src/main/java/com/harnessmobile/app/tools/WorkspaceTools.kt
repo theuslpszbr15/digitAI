@@ -80,7 +80,8 @@ private class Shell(private val root: File) : Tool {
         string("command", "Comando sh", required = true)
         integer("timeout_seconds", "Tempo limite (padrão 30, máx 120)")
     }
-    override fun needsApproval(args: JsonObject) = true
+    override fun mustApprove(args: JsonObject) = true
+    override fun approvalDetail(args: JsonObject) = "Executar no shell do Android:\n${args.str("command").orEmpty().take(600)}"
     override suspend fun execute(args: JsonObject): ToolOutput = withContext(Dispatchers.IO) {
         val timeout = (args.int("timeout_seconds") ?: 30).coerceIn(1, 120)
         val process = ProcessBuilder("/system/bin/sh", "-c", args.reqStr("command"))
@@ -105,7 +106,7 @@ private class Shell(private val root: File) : Tool {
 }
 
 private class HttpRequest(private val secrets: (String) -> String?) : Tool {
-    private val client = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()
+    private val client = com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).callTimeout(60, TimeUnit.SECONDS).build()
 
     override val name = "http_request"
     override val group = ToolGroups.WEB
@@ -123,7 +124,11 @@ private class HttpRequest(private val secrets: (String) -> String?) : Tool {
         string("secret_header", "Header para o token (padrão Authorization com Bearer)")
     }
 
-    override fun needsApproval(args: JsonObject) = (args.str("method") ?: "GET").uppercase() != "GET"
+    override fun mustApprove(args: JsonObject) = (args.str("method") ?: "GET").uppercase() != "GET"
+    override fun approvalDetail(args: JsonObject) =
+        "${(args.str("method") ?: "GET").uppercase()} ${args.str("url")}" +
+            (args.str("secret")?.takeIf { it.isNotBlank() }?.let { "\ncom o token da integração «$it»" } ?: "") +
+            (args.str("body")?.takeIf { it.isNotBlank() }?.let { "\n\nCorpo enviado:\n${it.take(600)}" } ?: "")
 
     override suspend fun execute(args: JsonObject): ToolOutput = withContext(Dispatchers.IO) {
         val method = (args.str("method") ?: "GET").uppercase()

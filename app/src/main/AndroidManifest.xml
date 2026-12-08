@@ -30,6 +30,9 @@
         </intent>
     </queries>
 
+    <!-- Plain HTTP stays enabled only so Ollama / LM Studio / a home server on the LAN work: Android cannot allow
+         "any private IP" here. CleartextGuard (net/) refuses http:// to anything but loopback, private-network and
+         .local hosts, in every HTTP client the app builds. Remove usesCleartextTraffic below to forbid HTTP entirely. -->
     <application
         android:name=".HarnessApp"
         android:allowBackup="false"

@@ -1,5 +1,6 @@
-import { motion } from 'motion/react';
-import { useMemo } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { call, type CatalogProvider, type Provider, type Settings } from '../bridge';
 import { Icon } from './Icons';
 
@@ -10,9 +11,9 @@ const loadCatalog = (): CatalogProvider[] => {
   return catalogCache;
 };
 
-const short = (id: string) => id.split('/').pop() ?? id;
+export const shortModel = (id: string) => id.split('/').pop() ?? id;
 
-/** What the catalog knows about a model, so switching also updates vision and the context window. */
+/** What is known about a model, so switching also updates vision and the context window. */
 export function patchFor(p: Provider, model: string): { vision?: boolean; contextWindow?: number; reasoning?: string } {
   const cat = loadCatalog().find((c) => c.id === p.preset) ?? loadCatalog().find((c) => c.baseUrl.replace(/\/+$/, '') === p.baseUrl.replace(/\/+$/, ''));
   const m = cat?.models.find((x) => x.id === model);
@@ -25,40 +26,80 @@ export function modelEntries(settings: Settings) {
   return usable.flatMap((p) => [...new Set([p.model, ...(p.favorites ?? [])].filter(Boolean))].map((model) => ({ p, model })));
 }
 
-/** One-tap switch between the models the user ticked in Modelos; hidden until there is something to switch to. */
-export function ModelSwitcher({ settings, disabled, onAdd }: { settings: Settings; disabled: boolean; onAdd: () => void }) {
+/** Chip in the composer toolbar with the model in use; opens the models ticked in Modelos, grouped by provider. */
+export function ModelChip({ settings, disabled, onManage }: { settings: Settings; disabled: boolean; onManage: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const entries = useMemo(() => modelEntries(settings), [settings]);
-  const several = new Set(entries.map((e) => e.p.id)).size > 1;
-  if (entries.length < 2 && settings.providers.length > 0 && entries.length > 0) {
-    return (
-      <div className="switcher">
-        <button className="chip add" onClick={onAdd}><Icon.plus width={14} height={14} /> Mais modelos</button>
-      </div>
-    );
-  }
-  if (entries.length < 2) return null;
+  const active = settings.providers.find((p) => p.id === settings.activeProviderId) ?? settings.providers[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { const n = e.target as Node; if (!box.current?.contains(n) && !menu.current?.contains(n)) setOpen(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+
+  const groups = entries.reduce<{ p: Provider; models: string[] }[]>((acc, e) => {
+    const g = acc.find((x) => x.p.id === e.p.id);
+    if (g) g.models.push(e.model); else acc.push({ p: e.p, models: [e.model] });
+    return acc;
+  }, []);
 
   return (
-    <div className="switcher" role="listbox" aria-label="Modelos">
-      {entries.map(({ p, model }) => {
-        const on = p.id === settings.activeProviderId && p.model === model;
-        return (
-          <button
-            key={`${p.id}:${model}`}
-            className={`chip ${on ? 'on' : ''}`}
-            role="option"
-            aria-selected={on}
-            disabled={disabled}
-            title={`${p.name} · ${model}`}
-            onClick={() => !on && call('selectModel', { id: p.id, model, ...patchFor(p, model) })}
+    <div className="mchip-box" ref={box}>
+      <button className="mchip" disabled={disabled} onClick={() => {
+        // The composer's glow clips overflow, so the menu lives in a portal anchored above the chip.
+        const r = box.current!.getBoundingClientRect();
+        setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
+        setOpen((o) => !o);
+      }} aria-haspopup="listbox" aria-expanded={open}>
+        <span className={`status ${active?.hasKey ? 'ok' : 'bad'}`} />
+        <span className="mchip-name">{active ? shortModel(active.model) || active.name : 'Modelo'}</span>
+        <Icon.down width={14} height={14} />
+      </button>
+      {createPortal(<AnimatePresence>
+        {open && at && (
+          <motion.div
+            ref={menu}
+            style={{ left: at.left, bottom: at.bottom }}
+            className="mmenu"
+            role="listbox"
+            aria-label="Modelos"
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
           >
-            {on && <motion.span layoutId="model-pill" className="pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
-            <span className="seg-label">{short(model)}</span>
-            {several && <small className="seg-label">{p.name}</small>}
-          </button>
-        );
-      })}
-      <button className="chip add" onClick={onAdd} aria-label="Gerenciar modelos"><Icon.plus width={14} height={14} /></button>
+            {groups.map(({ p, models }) => (
+              <div key={p.id} className="mm-group">
+                <span className="mm-label">{p.name}</span>
+                {models.map((model) => {
+                  const on = p.id === settings.activeProviderId && p.model === model;
+                  return (
+                    <button
+                      key={model}
+                      className={`mm-item ${on ? 'on' : ''}`}
+                      role="option"
+                      aria-selected={on}
+                      onClick={() => { if (!on) call('selectModel', { id: p.id, model, ...patchFor(p, model) }); setOpen(false); }}
+                    >
+                      <span className="mono">{shortModel(model)}</span>
+                      {on && <Icon.check width={16} height={16} />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            {groups.length === 0 && <p className="mm-empty">Nenhum provedor com chave</p>}
+            <button className="mm-item manage" onClick={() => { setOpen(false); onManage(); }}>
+              <Icon.settings width={16} height={16} /><span>Gerenciar modelos</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>, document.body)}
     </div>
   );
 }

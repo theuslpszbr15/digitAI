@@ -15,6 +15,8 @@ import kotlinx.serialization.json.add
 
 data class ToolOutput(val text: String, val image: ImageData? = null)
 
+enum class Risk { LOW, MEDIUM, HIGH }
+
 /** Thrown for expected failures; the message is sent back to the model so it can recover. */
 class ToolException(message: String) : Exception(message)
 
@@ -28,6 +30,28 @@ interface Tool {
 
     /** Whether this specific call must be approved by the user when confirmations are enabled. */
     fun needsApproval(args: JsonObject): Boolean = false
+
+    /**
+     * Whether this call must be approved even when the user turned confirmations off in Settings.
+     * Reserved for what is hard to undo or leaves the phone: shell, non-GET requests, calls and SMS, locking,
+     * and taps on buttons that send, pay, buy, confirm or delete.
+     */
+    fun mustApprove(args: JsonObject): Boolean = false
+
+    /** What the approval card shows instead of the raw arguments (for example the form about to be submitted). */
+    fun approvalDetail(args: JsonObject): String? = null
+
+    /**
+     * Risk of this call, used by [com.harnessmobile.app.agent.PolicyEngine]: LOW runs on its own, MEDIUM (typing,
+     * tapping) asks the first time in each task, HIGH asks every time. Anything in [mustApprove] is HIGH.
+     */
+    fun risk(args: JsonObject): Risk = if (mustApprove(args)) Risk.HIGH else baseRisk
+
+    /** Risk of the ordinary use of this tool; see [risk]. */
+    val baseRisk: Risk get() = Risk.LOW
+
+    /** A reason to refuse this call outright (for example a real app named inside the sandbox); null allows it. */
+    fun blockReason(args: JsonObject): String? = null
 
     suspend fun execute(args: JsonObject): ToolOutput
 }
