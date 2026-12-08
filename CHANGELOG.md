@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.10.4] — 2026-12-08
+
+### Corrigido
+- Saldo esgotado no provedor (HTTP 402, `insufficient balance`) agora aparece como "acabou o saldo da conta; a chave está certa", em vez do JSON cru. Em conversa, o modelo reserva assume, como já acontece com limite de cota (429).
+- "Personalizado (compatível Anthropic)" mostra Nome, URL base e Protocolo no topo, igual ao personalizado OpenAI. Sem nome, o provedor é salvo com o domínio da URL.
+
+### Testes
+- 114 testes unitários passam (3 pulados por exigirem chaves), lint e build de release ok.
+- Ainda falta testar no celular: o aviso de saldo no cartão da MaiToken.
 ## [0.10.3] — 2026-12-08
 
 ### Corrigido

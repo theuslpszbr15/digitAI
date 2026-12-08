@@ -66,7 +66,7 @@ function toDraft(p: Partial<Provider>, extra: Partial<Draft> = {}): Draft {
 function fromCatalog(c: CatalogProvider): Draft {
   return toDraft(
     {
-      name: c.name, kind: c.kind, baseUrl: c.baseUrl, model: '', vision: c.vision, preset: c.id, headers: c.headers ?? {},
+      name: c.id.startsWith('custom') ? '' : c.name, kind: c.kind, baseUrl: c.baseUrl, model: '', vision: c.vision, preset: c.id, headers: c.headers ?? {},
       thinkingFormat: c.thinkingFormat, maxTokensField: c.maxTokensField, systemRole: c.systemRole || 'system', replayReasoning: c.replayReasoning,
     },
     { keyHint: c.keyHint, note: c.note, suggest: c.defaultModel },
@@ -207,7 +207,8 @@ export function Models({ settings }: { settings: Settings }) {
     if (!draft) return;
     const { apiKey, keyHint: _k, note: _n, autoFetch: _a, suggest: _s, headersText, effortText, ...rest } = draft;
     const provider: Provider = {
-      ...rest, headers: linesToMap(headersText, ':'), effortMap: linesToMap(effortText, '='),
+      ...rest, name: rest.name.trim() || hostOf(rest.baseUrl) || 'Meu provedor',
+      headers: linesToMap(headersText, ':'), effortMap: linesToMap(effortText, '='),
       favorites: [...new Set([...(rest.favorites ?? []), rest.model].filter(Boolean))],
     };
     const id = call<string>('saveProvider', { provider, apiKey: apiKey || (draft.id ? null : '') });
@@ -259,6 +260,7 @@ export function Models({ settings }: { settings: Settings }) {
       return { ...d, favorites: favorites.length ? favorites : model ? [model] : [], model, ...(keep ? {} : metaPatch(d, model)) };
     });
 
+    const custom = !draft.preset || draft.preset.startsWith('custom');
     return (
       <div className="form">
         <button className="back" onClick={() => setDraft(null)}><Icon.chevron width={16} height={16} /> Modelos</button>
@@ -266,7 +268,7 @@ export function Models({ settings }: { settings: Settings }) {
           <h3>{draft.id ? draft.name : draft.name ? `Conectar ${draft.name}` : 'Novo provedor'}</h3>
           <p className="muted">{draft.note ?? (draft.baseUrl && draft.baseUrl !== 'https://' ? hostOf(draft.baseUrl) : 'Qualquer API compatível com OpenAI ou Anthropic')}</p>
         </header>
-        {!draft.preset && (
+        {custom && (
           <>
             <Field label="Nome do provedor" hint="Como ele aparece no app (ex.: MaiToken)">
               <input value={draft.name} placeholder="Meu provedor" onChange={(e) => set({ name: e.target.value })} />
@@ -287,7 +289,7 @@ export function Models({ settings }: { settings: Settings }) {
         <details className="adv">
           <summary>Conexão e ajustes<Icon.chevron className="chev" width={16} height={16} /></summary>
           <div className="adv-body">
-            {!!draft.preset && (
+            {!custom && (
               <>
                 <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
                 <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>

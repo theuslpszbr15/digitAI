@@ -366,6 +366,7 @@ class DigitBridge(
                 val hint = (e as? com.harnessmobile.app.llm.LlmException)?.statusCode?.let { code ->
                     when (code) {
                         401, 403 -> " — a chave foi recusada; confira se copiou inteira."
+                        402 -> " — a chave está certa, mas acabou o saldo da conta nesse provedor."
                         404 -> " — endereço não encontrado; confira a URL base (normalmente termina em /v1)."
                         else -> ""
                     }
@@ -392,10 +393,10 @@ class DigitBridge(
                 else "O provedor não respondeu em 45 s. Confira a internet e a URL."
                 buildJsonObject { put("id", id); put("ok", false); put("message", why) }
             } catch (e: Exception) {
-                val hint = if ((e as? com.harnessmobile.app.llm.LlmException)?.statusCode in listOf(401, 403)) {
-                    "\nO provedor recusou a chave. Confira se ela é deste provedor e se foi copiada inteira."
-                } else ""
-                buildJsonObject { put("id", id); put("ok", false); put("message", "${e.message ?: e} (${elapsed()})$hint") }
+                val raw = e.message ?: e.toString()
+                val hint = (e as? com.harnessmobile.app.llm.LlmException)?.let { com.harnessmobile.app.llm.ErrorHints.hintFor(it.statusCode, raw) }
+                val message = if (hint != null) "$hint (${elapsed()})\n${raw.take(200)}" else "$raw (${elapsed()})"
+                buildJsonObject { put("id", id); put("ok", false); put("message", message) }
             }
             push("providerTest", payload)
         }

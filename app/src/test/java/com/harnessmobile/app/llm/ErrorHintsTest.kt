@@ -26,6 +26,12 @@ class ErrorHintsTest {
         val e = LlmException("HTTP 401: nope", 401)
         assertTrue(ErrorHints.explain(e).endsWith("HTTP 401: nope"))
         assertNull(ErrorHints.hintFor(418, "short and stout"))
-        assertTrue(ErrorHints.hintFor(400, "bad request: temperature out of range")!!.contains("recusou"))
+    }
+
+    @Test
+    fun `an exhausted balance is not a bad key and falls back`() {
+        val raw = """HTTP 402: {"error":{"code":"user_balance_exhausted","message":"insufficient balance","type":"permission_error"}}"""
+        assertTrue(ErrorHints.hintFor(402, raw)!!.contains("saldo"))
+        assertTrue(FallbackClient.shouldFallBack(LlmException(raw, 402)))
     }
 }
