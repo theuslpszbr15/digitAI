@@ -26,7 +26,7 @@ Isso vale também para Enviar em conversas, Pagar, Comprar, Confirmar e Apagar, 
 
 ## Histórico e placar
 
-Cada pedido feito no chat vira um registro local (trace) com o pedido, o modelo, cada passo com a decisão da política, o tempo, os tokens estimados, os erros e o resultado. Em **Configurações › Agente › Execuções** dá para buscar, copiar o JSON, **pedir de novo com outro modelo** (no celular de verdade, com as mesmas aprovações) e ver o **placar** por modelo: quantos pedidos cada um concluiu, passos, tempo, tokens e falhas mais comuns. Nada disso sai do aparelho.
+Cada pedido feito no chat vira um registro local (trace) com o pedido, o modelo, cada passo com a decisão da política, o tempo, os tokens estimados, os erros e o resultado. Em **Configurações › Agente › Execuções** dá para buscar, copiar o JSON, **pedir de novo com outro modelo** (no celular de verdade, com as mesmas aprovações) marcar se ele **fez certo** ou **fez errado**, e ver o **placar** por modelo: taxa de acerto sobre os pedidos verificados, quantos ficaram sem verificação, passos, tempo, tokens e falhas mais comuns. Terminar sem erro não conta como acerto. Nada disso sai do aparelho.
 
 O Digit não tem apps falsos nem dados de exemplo: tudo o que ele faz é no seu celular. Até a 0.8.1 havia uma sandbox de treino; a partir da 0.9.0 ela foi removida e os dados dela são apagados do aparelho na primeira abertura.
 
@@ -49,9 +49,9 @@ Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) 
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.10.0.apk`.
+**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.10.1.apk`.
 
-**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.10.0.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
+**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.10.1.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
 
 **Se você instalou uma versão 0.4.0 ou anterior:** o Android recusa a atualização por cima (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), porque a chave mudou. Desinstale o Digit uma vez e instale a atual. Isso apaga os dados do aparelho (chaves de API, configurações, conversas locais); as conversas voltam se você usa a conta na nuvem. Depois disso, todas as atualizações (inclusive as feitas dentro do app) funcionam normalmente.
 
@@ -159,7 +159,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - Só a interface: `cd web; npm run dev` (abre no navegador com dados simulados).
 - Pular o build web no Gradle: `-PskipWeb`.
-- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (103 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
+- Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (107 testes). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
 
 ### Assinar uma release

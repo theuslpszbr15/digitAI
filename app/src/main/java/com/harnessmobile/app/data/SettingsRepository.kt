@@ -52,6 +52,8 @@ data class AppSettings(
     val contextBudgetTokens: Int = 48_000,
     /** Packages the agent may never act on (Agente › Apps proibidos). Local only: never synced. */
     val blockedApps: List<String> = emptyList(),
+    /** Estimated tokens one request may spend before it stops (0 = no limit). */
+    val runTokenLimit: Int = 300_000,
     val cloudUrl: String = "",
     val cloudEmail: String? = null,
     val lastSyncAt: Long = 0,

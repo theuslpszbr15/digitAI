@@ -131,18 +131,18 @@ Status: ✅ feito e testado (JVM + emulador), 🟡 parcial, ⬜ pendente, ❌ re
 
 | ID | Requisito | Status |
 |---|---|---|
-| RF80–RF83, RF85, RF95 | Sandbox com apps falsos, dados fictícios, reset, run isolado e cenários | ❌ removidos na 0.9.0 a pedido: o app não tem apps falsos nem dados fictícios. Os dados da sandbox são apagados na primeira abertura |
+| RF80–RF83, RF85, RF95 | Sandbox com apps falsos, dados fictícios, reset, run isolado e cenários | ❌ removidos na 0.9.0 a pedido ("nao quero dados ficticios nesse app, nem apps falsos"). A sandbox v2 opcional proposta para a 0.10.x não foi feita por contrariar esse pedido; fica pendente até o dono decidir |
 | RF84 | Registro de ferramentas por pedido, com nível de risco; ferramenta fora do registro é bloqueada e registrada | ✅ |
 | RF86 | `shell` só no Linux embutido | ⬜ pendente: shell e linux existem, sempre com aprovação; o Linux embutido ainda é parcial (RF64) |
-| RF87 | Limites por pedido: passos, tempo e tokens, com motivo registrado | 🟡 passos (Agente) e 15 min fixos; sem limite de tokens |
+| RF87 | Limites por pedido: passos, tempo e tokens, com motivo registrado | ✅ passos e tokens (Agente) e 15 min fixos (JVM: `FormFlowTest`); limite de custo em dinheiro continua pendente (RF88) |
 | RF88 | Limite de custo em dinheiro por pedido | ⬜ pendente: não há preços confiáveis; tokens são estimados (cerca de 4 caracteres por token) |
-| RF89 | Pausar e parar sempre visíveis | 🟡 Parar no campo e na notificação; sem pausa |
+| RF89 | Pausar e parar sempre visíveis | ✅ Pausar/Retomar e Parar no campo de mensagem, Parar na notificação e na bolha (JVM: pausa segura o próximo passo); 🟡 não testado em aparelho real |
 | RF90 | Dry-run: o modelo planeja e nada roda até aprovar tudo, passo a passo ou cancelar | 🟡 implementado e testado na JVM e no navegador; não testado com modelo real |
 | RF91 | `PolicyEngine`: baixo roda sozinho, médio pergunta na 1ª vez do pedido, alto sempre e não pode ser relaxado; apps proibidos | ✅ (JVM + emulador) |
 | RF92 | Cartão de aprovação com o que vai acontecer e a tela ao lado | 🟡 captura mascarada no cartão, não testada em aparelho real |
 | RF93 | Traces locais com pedido, modelo, passos, decisões, tempo, tokens estimados, erros e resultado; busca e cópia em JSON | ✅ (emulador) |
-| RF94 | Pedir de novo com outro modelo e placar por modelo (pedidos concluídos, passos, tempo, tokens) | 🟡 implementado; não testado em aparelho real |
-| RF96 | Teste instrumentado (`connectedAndroidTest`) dos fluxos do agente | ⬜ pendente |
+| RF94 | Pedir de novo com outro modelo e placar por modelo: acerto só com verificação do usuário (Fez certo/Fez errado), passos, tempo, tokens | 🟡 implementado e testado na JVM; não testado em aparelho real. Verificação automática do objetivo só existiria com cenários (sandbox), que o app não tem por decisão do usuário |
+| RF96 | Teste instrumentado (`connectedAndroidTest`) dos fluxos do agente | 🟡 o fluxo do formulário com aprovação de Enviar roda de ponta a ponta na JVM (`FormFlowTest`) com modelo roteirizado; teste instrumentado em aparelho continua pendente |
 | RF97 | Recuperação: mesma ação falhando 2 vezes para e devolve ao usuário; ferramentas de leitura têm 1 nova tentativa | ✅ (JVM) |
 | RF98 | Recuperação por seletor alternativo e "voltar" ao estado anterior | ⬜ pendente: no celular não há fallback automático nem como desfazer uma ação |
 | RF99 | Agendamento com WorkManager e gatilho por notificação | ⬜ pendente: o agendamento continua no AlarmManager (RF63); tarefas agendadas seguem a política e deixam trace |

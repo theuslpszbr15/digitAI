@@ -31,7 +31,8 @@ Resumo (o texto completo está em [README › Segurança e privacidade](README.m
 | `PolicyEngine` antes de cada ferramenta: baixo risco roda sozinho, médio (digitar, tocar) pergunta na primeira vez do pedido, alto sempre; ferramenta fora do registro do pedido e app proibido em primeiro plano são bloqueados | `agent/PolicyEngine`, `AgentLoop` |
 | CPF e cartão mascarados no que vai ao modelo e nos traces; senha, CPF e cartão tampados nas capturas; digitar esses dados sempre pede aprovação | `tools/SensitiveData`, `HarnessAccessibilityService.maskSensitive` |
 | Resultado de ferramenta com cara de ordem é sinalizado ao modelo e registrado no trace | `tools/InjectionGuard` |
-| `http://` só para loopback, rede privada e `.local`; o resto exige HTTPS, inclusive em redirecionamentos | `net/CleartextGuard` |
+| `http://` só para loopback, rede privada e `.local`; o resto exige HTTPS, inclusive em redirecionamentos, em todos os clientes HTTP (modelos, web, workspace, MCP, nuvem, atualizador e Linux embutido) | `net/CleartextGuard` |
+| JavaScript no navegador interno (`browser_eval`) é risco alto: pede aprovação sempre, mesmo com *Pedir confirmação* desligado | `tools/BrowserTools` |
 | Chaves de API criptografadas (AES-GCM, chave no Android Keystore), `allowBackup=false` | `SecureStore`, manifesto |
 | Atualização dentro do app só baixa de `github.com`, confere o SHA-256 publicado e depende da mesma assinatura do APK instalado (garantida pelo Android) | `update/Updater` |
 | Worker de sincronização: cadastro fechado por padrão (`SIGNUP_CODE`), senha com PBKDF2-SHA256, sessões guardadas só como SHA-256, rota para apagar a conta | `cloud/src/index.js` |

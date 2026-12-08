@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -107,6 +108,21 @@ class AgentSession(private val app: HarnessApp) {
 
     private val _todos = MutableStateFlow<List<Todo>>(emptyList())
     val todos: StateFlow<List<Todo>> = _todos.asStateFlow()
+
+    private val _paused = MutableStateFlow(false)
+    /** The run waits before its next model call or tool while this is true (Pausar / Retomar). */
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    private val _tokens = MutableStateFlow(0)
+    /** Estimated tokens the current run has spent so far, shown live next to the limit. */
+    val tokens: StateFlow<Int> = _tokens.asStateFlow()
+    @Volatile var tokenLimit = 0; private set
+
+    fun pause(on: Boolean) {
+        if (!_running.value) return
+        _paused.value = on
+        if (on) _status.value = "Pausado"
+    }
 
     private val _plan = MutableStateFlow<PlanRequest?>(null)
     val plan: StateFlow<PlanRequest?> = _plan.asStateFlow()
@@ -234,9 +250,10 @@ class AgentSession(private val app: HarnessApp) {
             val trace = RunTrace(
                 id = RunHistory.newId(), mode = "real", prompt = prompt.take(2_000),
                 provider = provider.name, model = provider.model, startedAt = System.currentTimeMillis(), maxSteps = settings.maxSteps,
-                maxMillis = RUN_TIME_LIMIT_MS,
+                maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit,
             )
-            val rec = TraceRecorder(trace).also { recorder = it }
+            val rec = TraceRecorder(trace) { _tokens.value = it.tokensIn + it.tokensOut }.also { recorder = it }
+            _tokens.value = 0; _paused.value = false; tokenLimit = settings.runTokenLimit
             if (unattended) rec.note("Tarefa agendada: sem ninguém para aprovar; ações que pedem aprovação são negadas")
             try {
                 val tools = buildTools(settings)
@@ -297,7 +314,8 @@ class AgentSession(private val app: HarnessApp) {
                         ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens,
                     onEvent = { rec.on(it); onEvent(it) },
                     policy = policy,
-                    limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS),
+                    limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit),
+                    pauseGate = { if (_paused.value) _paused.first { !it } },
                 )
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
@@ -322,6 +340,7 @@ class AgentSession(private val app: HarnessApp) {
                 history.addAll(repaired)
                 _pendingApproval.value = null
                 approval = null
+                _paused.value = false
                 _status.value = ""
                 persist()
                 _running.value = false
@@ -490,6 +509,7 @@ class AgentSession(private val app: HarnessApp) {
     }
 
     fun stop() {
+        _paused.value = false
         planAnswer?.complete("cancel")
         approval?.second?.complete(false)
         job?.cancel()

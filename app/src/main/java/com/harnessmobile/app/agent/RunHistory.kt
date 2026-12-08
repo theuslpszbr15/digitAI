@@ -31,6 +31,8 @@ class RunHistory(app: HarnessApp) {
 
     fun delete(id: String) { store.delete(id); refresh() }
 
+    fun setVerdict(id: String, verdict: String?) { store.setVerdict(id, verdict); refresh() }
+
     fun raw(id: String): String? = store.raw(id)
 
     fun scoreboard(): List<ScoreRow> = Scoreboard.compute(runs)

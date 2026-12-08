@@ -49,8 +49,12 @@ function TraceMeta({ t }: { t: RunTrace }) {
   );
 }
 
+/** Finishing is not success: only the user's check says the goal was reached. */
 function statusOf(r: RunSummary) {
-  return { cls: r.status === 'done' ? 'ok' : r.status === 'error' ? 'bad' : '', text: statusLabel[r.status] ?? r.status };
+  if (r.verdict === 'ok') return { cls: 'ok', text: 'fez certo' };
+  if (r.verdict === 'wrong') return { cls: 'bad', text: 'fez errado' };
+  if (r.status === 'done') return { cls: '', text: 'terminou · sem verificação' };
+  return { cls: r.status === 'error' ? 'bad' : '', text: statusLabel[r.status] ?? r.status };
 }
 
 function History({ runs, settings, fail, onClose }: { runs: RunSummary[]; settings: Settings; fail: (m: string) => void; onClose?: () => void }) {
@@ -80,6 +84,21 @@ function History({ runs, settings, fail, onClose }: { runs: RunSummary[]; settin
             {t.answer && <p className="sb-answer">{t.answer}</p>}
             {t.notes.length > 0 && <ul className="sb-notes small">{t.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             <Steps trace={t} />
+          </div>
+        </section>
+        <section className="group">
+          <h3>Ele fez o que você pediu?</h3>
+          <div className="group-body pad">
+            <p className="muted small">Só conta como acerto no placar o que você confirmar aqui. Terminar sem erro não basta.</p>
+            <div className="row-actions">
+              {(['ok', 'wrong'] as const).map((v) => (
+                <button key={v} className={`btn ${t.verdict === v ? 'primary' : ''}`} onClick={() => attempt(() => {
+                  const next = t.verdict === v ? '' : v;
+                  call('runsVerdict', { id: t.id, verdict: next });
+                  setOpen({ ...t, verdict: next || null });
+                }, fail)}>{v === 'ok' ? 'Fez certo' : 'Fez errado'}</button>
+              ))}
+            </div>
           </div>
         </section>
         <section className="group">
@@ -160,13 +179,13 @@ function Score({ runs }: { runs: RunSummary[] }) {
   const rows = useMemo(() => { try { return call<ScoreRow[]>('runsScore') ?? []; } catch { return []; } }, [runs]);
   return (
     <div className="stack">
-      {rows.length === 0 ? <p className="muted small">Use modelos diferentes no chat para comparar quem termina mais pedidos, com menos passos.</p> : (
+      {rows.length === 0 ? <p className="muted small">Use modelos diferentes no chat e marque em cada pedido do histórico se ele fez certo, para comparar.</p> : (
         <div className="sb-table">
-          <div className="sb-tr sb-th"><span>Modelo</span><span>Concluiu</span><span>Passos</span><span>Tempo</span><span>Tokens</span></div>
+          <div className="sb-tr sb-th"><span>Modelo</span><span>Acerto</span><span>Passos</span><span>Tempo</span><span>Tokens</span></div>
           {rows.map((r) => (
             <div key={r.provider + r.model} className="sb-tr">
-              <span><span className="mono">{r.model}</span><small>{r.provider} · {r.runs} pedidos</small>{r.topFailures.length > 0 && <small className="muted">{r.topFailures.join(' · ')}</small>}</span>
-              <span className="mono">{Math.round(r.successRate * 100)}% ({r.finished}/{r.runs})</span>
+              <span><span className="mono">{r.model}</span><small>{r.provider} · {r.runs} pedidos · {r.unverified} sem verificação</small>{r.topFailures.length > 0 && <small className="muted">{r.topFailures.join(' · ')}</small>}</span>
+              <span className="mono">{r.successRate == null ? '—' : `${Math.round(r.successRate * 100)}% (${r.correct}/${r.verified})`}</span>
               <span className="mono">{r.avgSteps.toFixed(1)}</span>
               <span className="mono">{r.avgSeconds.toFixed(1)} s</span>
               <span className="mono">≈{Math.round(r.avgTokens)}</span>

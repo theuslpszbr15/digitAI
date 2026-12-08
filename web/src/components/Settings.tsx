@@ -348,6 +348,17 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
+          <Field
+            label="Tokens por pedido"
+            hint={(settings.runTokenLimit ?? 300000) === 0
+              ? 'Sem limite: o pedido só para pelos passos ou pelo tempo'
+              : `Para quando o pedido gastar cerca de ${Math.round((settings.runTokenLimit ?? 300000) / 1000)} mil tokens (estimados, ~4 caracteres cada). O consumo aparece ao lado de Pausar`}
+          >
+            <input
+              type="range" min={0} max={1000000} step={50000} value={settings.runTokenLimit ?? 300000}
+              onChange={(e) => call('updateAgent', { runTokenLimit: Number(e.target.value) })}
+            />
+          </Field>
         </div>
       </Group>
       <Group title="Políticas de aprovação">

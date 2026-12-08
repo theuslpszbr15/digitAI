@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos, session.plan,
+                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens,
             )
                 .debounce(40)
                 .collect { pushState() }

@@ -31,7 +31,9 @@ fun browserTools(browser: HeadlessBrowser): List<Tool> = listOf(
     },
     simple("browser_back", "Volta para a página anterior no navegador interno.", schema {}) { ToolOutput(browser.back()) },
     simple("browser_eval", "Executa JavaScript na página do navegador interno e devolve o resultado (use JSON.stringify para objetos).",
-        schema { string("script", "Expressão JS", required = true) }, approval = { true }) { a ->
+        // Arbitrary JavaScript can submit forms or read session data: always asked, even with confirmation off.
+        schema { string("script", "Expressão JS", required = true) }, approval = { true }, must = { true }, risk = Risk.HIGH,
+        detail = { a -> "Rodar JavaScript na página:\n${a.reqStr("script").take(600)}" }) { a ->
         ToolOutput(browser.eval(a.reqStr("script")).ifEmpty { "(sem retorno)" }.take(12_000))
     },
     simple("browser_screenshot", "Captura a página atual do navegador interno como imagem.", schema {}) {

@@ -25,6 +25,7 @@ class RunsApi(private val history: RunHistory, private val copy: (String) -> Uni
         val id = (a["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         when (method) {
             "runsDelete" -> history.delete(id)
+            "runsVerdict" -> history.setVerdict(id, (a["verdict"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
             "runsTrace" -> return history.raw(id)?.let { Json.parseToJsonElement(it) } ?: JsonNull
             "runsExport" -> copy(history.raw(id) ?: throw IllegalArgumentException("Execução não encontrada"))
             "runsScore" -> return json.encodeToJsonElement(ListSerializer(ScoreRow.serializer()), history.scoreboard())

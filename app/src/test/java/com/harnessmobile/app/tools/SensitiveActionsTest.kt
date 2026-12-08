@@ -22,6 +22,14 @@ class SensitiveActionsTest {
     }
 
     @Test
+    fun `asking for help and switching phone settings do not ask for approval`() {
+        listOf("Pedir ajuda", "Ligar o modo escuro", "Desligar Wi-Fi", "Ligar a lanterna", "Ligar Bluetooth", "Ligar não perturbe")
+            .forEach { assertFalse(it, SensitiveActions.isSensitiveLabel(it)) }
+        listOf("Ligar para Maria", "Pedir agora", "Ligar", "Chamar Uber")
+            .forEach { assertTrue(it, SensitiveActions.isSensitiveLabel(it)) }
+    }
+
+    @Test
     fun `the approval card names the button, the app and the form contents`() {
         val text = SensitiveActions.describeTap(listOf("Nome", "Enviar"), "com.exemplo.app", "• Nome: Ana\n• Senha: ••••••")
         assertTrue(text.startsWith("Tocar em «Enviar» no app com.exemplo.app"))

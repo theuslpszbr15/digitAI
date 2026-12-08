@@ -276,12 +276,24 @@ export default function App() {
             {needsProvider
               ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><span className="status bad" /><span className="mchip-name plain">Conectar modelo</span></button>
               : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
-            {!needsProvider && !state.question && (
-              <button className={`plan-chip ${planFirst ? 'on' : ''}`} aria-pressed={planFirst} onClick={() => setPlanFirst((v) => !v)} disabled={state.running} title="Mostra o plano antes de tocar em qualquer coisa">
+            {!needsProvider && !state.question && !state.running && (
+              <button className={`plan-chip ${planFirst ? 'on' : ''}`} aria-pressed={planFirst} onClick={() => setPlanFirst((v) => !v)} title="Mostra o plano antes de tocar em qualquer coisa">
                 Planejar
               </button>
             )}
             <span className="grow" />
+            {state.running && !state.question && (
+              <>
+                {(state.tokens ?? 0) > 0 && (
+                  <span className="tok-meter mono" title="Tokens estimados deste pedido">
+                    <AnimatedNumber value={state.tokens ?? 0} format={fmtK} />{state.tokenLimit ? <>/{fmtK(state.tokenLimit)}</> : null}
+                  </span>
+                )}
+                <button className={`plan-chip ${state.paused ? 'on' : ''}`} onClick={() => call('pause', { on: !state.paused })} aria-pressed={!!state.paused}>
+                  {state.paused ? 'Retomar' : 'Pausar'}
+                </button>
+              </>
+            )}
             {settings.voiceAvailable && !text.trim() && !state.running && (
               <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
             )}
@@ -389,6 +401,8 @@ function statusText(s: string) {
   if (tool) return toolMeta[tool]?.label ?? 'Agindo';
   return s.replace(/…$/, '');
 }
+
+const fmtK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(Math.round(n)));
 
 function applyInsets(i: Insets) {
   const s = document.documentElement.style;

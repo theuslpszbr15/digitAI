@@ -4,6 +4,22 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.10.1] — 2026-12-08
+
+### Segurança
+- O atualizador e o download do Linux embutido passam pelo `CleartextGuard`, como os outros cinco clientes HTTP: um redirecionamento para `http://` público é recusado.
+- `browser_eval` (JavaScript no navegador interno) é ação de risco alto: pede aprovação sempre, mesmo com *Pedir confirmação* desligado, e o cartão mostra o script.
+- A trava por rótulo deixou de pedir aprovação para "Pedir ajuda" e para ligar/desligar ajustes do aparelho ("Ligar o modo escuro", "Desligar Wi-Fi"); "Ligar para Maria" e "Chamar Uber" continuam pedindo.
+
+### Mudou
+- **Placar mede acerto, não término.** Um pedido que terminou sem erro fica "sem verificação"; só conta como acerto o que você marcar como *Fez certo* no histórico (ou *Fez errado*). A taxa de acerto é sobre os pedidos verificados.
+- **Limite de tokens por pedido** em Configurações › Agente (padrão ≈300 mil estimados; 0 = sem limite). O consumo aparece ao vivo no campo de mensagem e fica no trace.
+- **Pausar e Retomar** no campo de mensagem enquanto o agente trabalha: ele termina a ação em curso e espera antes da próxima.
+- **Links** nas respostas abrem um painel com *Abrir* (no navegador do celular), *Copiar* e *Compartilhar*. Links em markdown (`[texto](url)`) e o ponto final depois do link são tratados.
+
+### Testes
+- `FormFlowTest`: "preenche esse formulário" de ponta a ponta no modo real com modelo roteirizado e a política verdadeira (confirmação desligada): digitar pergunta uma vez, *Enviar* pergunta sempre, negar não envia, aprovar envia exatamente o digitado, o placar não conta o pedido como acerto sem verificação, o limite de tokens para o pedido e a pausa segura o próximo passo.
+
 ## [0.10.0] — 2026-12-08
 
 ### Adicionado
@@ -60,7 +76,7 @@ As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branc
 - Cartão de aprovação com nível de risco, motivo e a tela no momento (tela falsa na sandbox; captura mascarada no celular real).
 
 ### Pendente (ver REQUISITOS RF86 a RF105)
-- Shell dentro da sandbox, limite de custo em dinheiro, cenários por `connectedAndroidTest`, desfazer no celular real, WorkManager e gatilho por notificação, roteador de modelos, ferramentas gravadas pelo usuário.
+- (Sandbox removida na 0.9.0.) Limite de custo em dinheiro, cenários por `connectedAndroidTest`, desfazer no celular real, WorkManager e gatilho por notificação, roteador de modelos, ferramentas gravadas pelo usuário.
 
 ## [0.7.2] — 2026-12-08
 ### Corrigido

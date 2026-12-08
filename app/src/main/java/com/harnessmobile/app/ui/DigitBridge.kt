@@ -122,6 +122,7 @@ class DigitBridge(
             "voiceInput" -> activity.runOnUiThread { activity.startVoice() }
             "takePrefill" -> return (pendingPrefill ?: JsonNull).also { pendingPrefill = null }
             "stop" -> session.stop()
+            "pause" -> session.pause(a.b("on") == true)
             "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel")
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
@@ -197,6 +198,7 @@ class DigitBridge(
             "updateAgent" -> app.settings.update { s ->
                 s.copy(
                     maxSteps = a.i("maxSteps")?.coerceIn(1, 200) ?: s.maxSteps,
+                    runTokenLimit = a.i("runTokenLimit")?.coerceIn(0, 5_000_000) ?: s.runTokenLimit,
                     confirmSensitive = a.b("confirmSensitive") ?: s.confirmSensitive,
                     extraInstructions = a.s("extraInstructions") ?: s.extraInstructions,
                     theme = a.s("theme") ?: s.theme,
@@ -234,7 +236,18 @@ class DigitBridge(
             "linuxTest" -> scope.launch { app.linux.selfTest() }
             "checkUpdate" -> app.updater.check()
             "installUpdate" -> app.updater.install()
-            "openUrl" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.s("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "openUrl" -> {
+                val uri = Uri.parse(a.s("url").orEmpty().trim())
+                require(uri.scheme in setOf("http", "https", "mailto", "tel")) { "Só abro links http, https, e-mail e telefone" }
+                activity.runOnUiThread {
+                    runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { push("attachmentError", buildJsonObject { put("message", "Nenhum app abre esse link") }) }
+                }
+            }
+            "shareText" -> activity.runOnUiThread {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.s("text").orEmpty())
+                activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Digit", a.s("text").orEmpty()))
@@ -359,6 +372,9 @@ class DigitBridge(
 
     fun stateJson(): JsonObject = buildJsonObject {
         put("running", session.running.value)
+        put("paused", session.paused.value)
+        put("tokens", session.tokens.value)
+        put("tokenLimit", session.tokenLimit)
         put("status", session.status.value)
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {
@@ -480,6 +496,7 @@ class DigitBridge(
             put("fallbackProviderId", s.fallbackProvider?.id)
             put("stallSeconds", s.stallSeconds)
             putJsonArray("blockedApps") { s.blockedApps.forEach { add(JsonPrimitive(it)) } }
+            put("runTokenLimit", s.runTokenLimit)
             put("contextBudgetTokens", s.contextBudgetTokens)
             put("extraInstructions", s.extraInstructions)
             put("theme", s.theme.takeIf { it in setOf("escuro", "claro", "sistema") } ?: "escuro")

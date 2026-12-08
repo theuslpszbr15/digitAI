@@ -35,7 +35,7 @@ class LinuxEnvironment(private val context: Context) {
     val rootfs = File(base, "rootfs")
     private val marker = File(base, "installed")
     private val mutex = Mutex()
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     private val _state = MutableStateFlow(LinuxState(installed = isInstalled()))
     val state: StateFlow<LinuxState> = _state.asStateFlow()

@@ -49,6 +49,11 @@ data class RunTrace(
     var error: String? = null,
     /** running, done, stopped, error, cancelled. */
     var status: String = "running",
+    /**
+     * Whether the goal was actually reached, as checked by the user after the run: "ok", "wrong" or null (not checked).
+     * Finishing without an error is not success: the model may have answered wrong or given up.
+     */
+    var verdict: String? = null,
 ) {
     val durationMillis get() = (if (endedAt > 0) endedAt else System.currentTimeMillis()) - startedAt
 }
@@ -92,10 +97,11 @@ class TraceRecorder(val trace: RunTrace, private val onChange: (RunTrace) -> Uni
 data class RunSummary(
     val id: String, val prompt: String, val provider: String, val model: String, val startedAt: Long,
     val durationMillis: Long, val steps: Int, val tokens: Int, val status: String, val stopReason: String?,
+    val verdict: String? = null,
 )
 
 fun RunTrace.summary() = RunSummary(
-    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error,
+    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error, verdict,
 )
 
 /** Traces under [root]/<run-id>/trace.json. */
@@ -126,28 +132,43 @@ class TraceStore(val root: File) {
         .mapNotNull { load(it.name)?.summary() }
 
     fun delete(id: String) { dir(id).deleteRecursively() }
+
+    /** Records whether the run reached its goal ("ok", "wrong" or null to clear). */
+    fun setVerdict(id: String, verdict: String?) {
+        require(verdict == null || verdict == "ok" || verdict == "wrong") { "veredito inválido" }
+        val trace = load(id) ?: throw IllegalArgumentException("Execução não encontrada")
+        trace.verdict = verdict
+        save(trace)
+    }
 }
 
-/** Per-model results on this phone: how often each model finished what was asked, and at what cost. */
+/**
+ * Per-model results on this phone. Success counts only runs the user checked as right ("Fez certo"); runs that ended
+ * without an error but were never checked are "sem verificação", never success.
+ */
 @Serializable
 data class ScoreRow(
-    val provider: String, val model: String, val runs: Int, val finished: Int,
-    val successRate: Double, val avgSteps: Double, val avgSeconds: Double, val avgTokens: Double, val topFailures: List<String>,
+    val provider: String, val model: String, val runs: Int, val verified: Int, val correct: Int, val unverified: Int,
+    /** correct / verified; null while nothing was checked. */
+    val successRate: Double?,
+    val avgSteps: Double, val avgSeconds: Double, val avgTokens: Double, val topFailures: List<String>,
 )
 
 object Scoreboard {
-    /** A run counts as a success when it ended on its own: not stopped by a limit, cancelled or failed with an error. */
     fun compute(runs: List<RunSummary>): List<ScoreRow> =
         runs.filter { it.status != "running" }
             .groupBy { it.provider to it.model }
             .map { (key, list) ->
-                val done = list.count { it.status == "done" }
-                val failures = list.filter { it.status != "done" }.mapNotNull { it.stopReason?.take(60) ?: it.status }
+                val checked = list.filter { it.verdict != null }
+                val correct = checked.count { it.verdict == "ok" }
+                val failures = list.filter { it.verdict == "wrong" || it.status !in setOf("done") }
+                    .map { r -> if (r.verdict == "wrong") "fez errado" else r.stopReason?.take(60) ?: r.status }
                 ScoreRow(
-                    key.first, key.second, list.size, done, done.toDouble() / list.size,
+                    key.first, key.second, list.size, checked.size, correct, list.size - checked.size,
+                    if (checked.isEmpty()) null else correct.toDouble() / checked.size,
                     list.map { it.steps }.average(), list.map { it.durationMillis / 1000.0 }.average(), list.map { it.tokens }.average(),
                     failures.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { "${it.key} (${it.value}×)" },
                 )
             }
-            .sortedWith(compareByDescending<ScoreRow> { it.successRate }.thenBy { it.avgSteps })
+            .sortedWith(compareByDescending<ScoreRow> { it.successRate ?: -1.0 }.thenBy { it.avgSteps })
 }

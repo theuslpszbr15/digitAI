@@ -7,6 +7,9 @@ export type Item =
 
 export interface AgentState {
   running: boolean;
+  paused?: boolean;
+  tokens?: number;
+  tokenLimit?: number;
   status: string;
   approval: { id: number; tool: string; summary: string; risk?: string; reason?: string; image?: string | null } | null;
   plan?: { id: number; steps: string[] } | null;
@@ -98,6 +101,7 @@ export interface Settings {
   mcpServers: McpServer[];
   disabledToolGroups: string[];
   blockedApps?: string[];
+  runTokenLimit?: number;
 }
 
 export interface Diagnostics {
@@ -115,13 +119,13 @@ export interface RunTrace {
   id: string; prompt: string; provider: string; model: string;
   startedAt: number; endedAt: number; maxSteps: number; maxMillis: number; maxTokens: number; stepwise: boolean;
   plan: string[]; steps: TraceStep[]; messages: string[]; notes: string[]; modelCalls: number; tokensIn: number; tokensOut: number;
-  answer?: string | null; stopReason?: string | null; error?: string | null; status: string;
+  answer?: string | null; stopReason?: string | null; error?: string | null; status: string; verdict?: 'ok' | 'wrong' | null;
 }
 export interface RunSummary {
   id: string; prompt: string; provider: string; model: string;
-  startedAt: number; durationMillis: number; steps: number; tokens: number; status: string; stopReason?: string | null;
+  startedAt: number; durationMillis: number; steps: number; tokens: number; status: string; stopReason?: string | null; verdict?: 'ok' | 'wrong' | null;
 }
-export interface ScoreRow { provider: string; model: string; runs: number; finished: number; successRate: number; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
+export interface ScoreRow { provider: string; model: string; runs: number; verified: number; correct: number; unverified: number; successRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[] }
 export interface RunsState { runs: RunSummary[] }
 
 export interface Attachment { id: string; thumb: string }
@@ -205,7 +209,7 @@ const mockSettings: Settings = {
 const day = 86_400_000;
 const mockChats: Record<string, Item[]> = {
   a: [{ id: 1, kind: 'user', text: 'Qual a bateria agora?' }, { id: 2, kind: 'assistant', text: 'Está em 82%, carregando.' }],
-  b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`.' }],
+  b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`. Veja em https://github.com/theuslpszbr15/digitAI.' }],
 };
 const mockState: AgentState = {
   running: false, status: '', approval: null, items: [], currentId: null, sync: { busy: false, error: null }, question: null, todos: [],
@@ -247,7 +251,9 @@ function mock(method: string, a: any): unknown {
       oem: { family: 'Android', steps: ['Configurações › Apps › Digit › Bateria › Sem restrições.'], canOpen: false },
       report: 'Relatório simulado',
     };
-    case 'openBatterySettings': return null;
+    case 'openBatterySettings': case 'shareText': return null;
+    case 'openUrl': window.open(a.url, '_blank'); return null;
+    case 'pause': mockState.paused = !!a.on; mockState.status = a.on ? 'Pausado' : mockState.status; emit('state', mockState); return null;
     case 'pickImage': setTimeout(() => emit('attachment', { id: String(seq++), thumb: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="%23888"/></svg>' }), 300); return null;
     case 'removeAttachment': return null;
     case 'linuxInstall': case 'linuxRemove': case 'linuxTest': case 'checkUpdate': return null;

@@ -48,7 +48,7 @@ data class UpdateState(
 class Updater(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder()).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val prefs = context.getSharedPreferences("updater", Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(UpdateState(lastCheckAt = prefs.getLong("lastCheckAt", 0)))
