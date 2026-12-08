@@ -89,6 +89,8 @@ const scenarios = {
     { tools: [call('find_and_tap', { text: 'Parar' })] },
     { text: 'Fim do teste da bolha.' },
   ],
+  // Bubble end state: works in Settings, then keeps reading the screen until the token limit stops it.
+  limite: [{ tools: [call('open_settings', { page: 'settings' })] }].concat(Array.from({ length: 12 }, () => ({ tools: [call('type_text', { text: 'teste da bolha', index: 0 }), call('read_screen', {})] }))).concat([{ text: 'Terminei.' }]),
   default: [{ text: 'Oi. Sou o modelo de teste. Palavras que entendo: config, web, pergunta, memoria, lanterna, longo, lento, erro503, bolha.' }],
 };
 

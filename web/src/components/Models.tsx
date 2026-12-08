@@ -76,8 +76,8 @@ function fromCatalog(c: CatalogProvider): Draft {
 type Live = { models: string[]; message?: string } | 'loading' | null;
 
 /** The models the key can use, listed by the provider itself: tap a name to use it, tick the ones to keep at hand in the chat. */
-function ModelPicker({ draft, onUse, onFav, onLive, autoFetch }: {
-  draft: Draft; onUse: (id: string) => void; onFav: (id: string) => void; onLive: (models: string[]) => void; autoFetch: boolean;
+function ModelPicker({ draft, onUse, onType, onFav, onLive, onBase, autoFetch }: {
+  draft: Draft; onUse: (id: string) => void; onType: (id: string) => void; onFav: (id: string) => void; onLive: (models: string[]) => void; onBase: (url: string) => void; autoFetch: boolean;
 }) {
   const [state, setState] = useState<Live>(null);
   const [filter, setFilter] = useState('');
@@ -85,11 +85,14 @@ function ModelPicker({ draft, onUse, onFav, onLive, autoFetch }: {
 
   const liveRef = useRef(onLive);
   liveRef.current = onLive;
+  const baseRef = useRef(onBase);
+  baseRef.current = onBase;
   useEffect(
     () => onNative((type, p) => {
       if (type !== 'models') return;
       const models: string[] = p.models ?? [];
       setState({ models, message: p.ok ? p.message : p.message ?? 'Falhou' });
+      if (p.baseUrl) baseRef.current(p.baseUrl);
       if (models.length) liveRef.current(models);
     }),
     [],
@@ -126,6 +129,10 @@ function ModelPicker({ draft, onUse, onFav, onLive, autoFetch }: {
       {state === null && !draft.model && <p className="empty-hint">Cole a chave e os modelos dela aparecem aqui</p>}
       {state === 'loading' && <div className="mlist"><div className="mrow skeleton" /><div className="mrow skeleton" /><div className="mrow skeleton" /></div>}
       {state && state !== 'loading' && state.message && <span className={`field-hint ${list.length ? '' : 'test bad'}`}>{state.message}</span>}
+      {state && state !== 'loading' && list.length === 0 && (
+        <input className="mono" value={draft.model} placeholder="Digite o ID do modelo (ex.: gpt-4o-mini)" autoCapitalize="off" spellCheck={false}
+          aria-label="ID do modelo" onChange={(e) => onType(e.target.value.trim())} />
+      )}
 
       {list.length > 0 && (
         <>
@@ -259,19 +266,36 @@ export function Models({ settings }: { settings: Settings }) {
           <h3>{draft.id ? draft.name : draft.name ? `Conectar ${draft.name}` : 'Novo provedor'}</h3>
           <p className="muted">{draft.note ?? (draft.baseUrl && draft.baseUrl !== 'https://' ? hostOf(draft.baseUrl) : 'Qualquer API compatível com OpenAI ou Anthropic')}</p>
         </header>
-        <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
-          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
-        </Field>
-        <ModelPicker draft={draft} onUse={use} onFav={toggleFav} onLive={onLive} autoFetch={!!draft.autoFetch} />
-
-        <details className="adv" open={!draft.preset && !draft.id}>
-          <summary>Conexão e ajustes<Icon.chevron className="chev" width={16} height={16} /></summary>
-          <div className="adv-body">
-            <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-            <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
+        {!draft.preset && (
+          <>
+            <Field label="Nome do provedor" hint="Como ele aparece no app (ex.: MaiToken)">
+              <input value={draft.name} placeholder="Meu provedor" onChange={(e) => set({ name: e.target.value })} />
+            </Field>
+            <Field label="URL base" hint="O endereço da API, normalmente terminando em /v1 (ex.: https://api.maitoken.net/v1)">
+              <input className="mono" value={draft.baseUrl === 'https://' ? '' : draft.baseUrl} placeholder="https://api.exemplo.com/v1" inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value.trim() })} />
+            </Field>
             <Field label="Protocolo" group>
               <Tabs value={draft.kind} options={[{ key: 'OPENAI_COMPATIBLE', label: 'Compatível com OpenAI' }, { key: 'ANTHROPIC', label: 'Anthropic' }]} onChange={(k) => set({ kind: k })} />
             </Field>
+          </>
+        )}
+        <Field label="Chave de API" hint={draft.id ? 'Vazio mantém a chave salva' : draft.keyHint}>
+          <input className="mono" type="password" value={draft.apiKey} autoComplete="off" placeholder={draft.id ? '••••••••' : 'Cole a chave aqui'} onChange={(e) => set({ apiKey: e.target.value })} />
+        </Field>
+        <ModelPicker draft={draft} onUse={use} onType={(model) => set({ model, favorites: model ? [model] : [] })} onFav={toggleFav} onLive={onLive} onBase={(baseUrl) => set({ baseUrl })} autoFetch={!!draft.autoFetch} />
+
+        <details className="adv">
+          <summary>Conexão e ajustes<Icon.chevron className="chev" width={16} height={16} /></summary>
+          <div className="adv-body">
+            {!!draft.preset && (
+              <>
+                <Field label="Nome"><input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+                <Field label="URL base"><input className="mono" value={draft.baseUrl} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} /></Field>
+                <Field label="Protocolo" group>
+                  <Tabs value={draft.kind} options={[{ key: 'OPENAI_COMPATIBLE', label: 'Compatível com OpenAI' }, { key: 'ANTHROPIC', label: 'Anthropic' }]} onChange={(k) => set({ kind: k })} />
+                </Field>
+              </>
+            )}
             <Field label="ID do modelo" hint="Só se o provedor não listar os modelos">
               <input className="mono" value={draft.model} aria-label="Modelo em uso" autoCapitalize="off" spellCheck={false} onChange={(e) => set({ model: e.target.value })} />
             </Field>

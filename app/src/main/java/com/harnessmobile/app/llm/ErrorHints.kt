@@ -13,9 +13,9 @@ object ErrorHints {
         return when {
             "sem responder" in m -> "Os modelos de raciocínio e os planos gratuitos podem demorar para começar. Aumente \"Esperar o modelo\" em Agente, ou escolha um modelo mais rápido."
             status == 401 || status == 403 -> "A chave foi recusada. Confira o provedor e a chave em Modelos › Editar (use Testar)."
-            (status == 404 || status == 410) && ("model" in m || "end of life" in m) -> "O modelo não existe nesse provedor, ou foi aposentado. Use Buscar modelos e escolha outro."
+            (status == 404 || status == 410) && ("model" in m || "end of life" in m || "function '" in m || "page not found" in m) -> "O modelo não existe nesse provedor, ou foi aposentado. Use Buscar modelos e escolha outro."
             (status == 400 || status == 422) && ("tool" in m || "function" in m) &&
-                ("not support" in m || "unsupported" in m || "does not support" in m) ->
+                ("not support" in m || "unsupported" in m || "does not support" in m || "tool choice requires" in m || "tool-call-parser" in m) ->
                 "Este modelo parece não aceitar ferramentas, e o Digit precisa delas para controlar o celular. Escolha um modelo com suporte a function calling."
             status == 413 || ((status == 400) && ("context" in m || "too long" in m || "maximum" in m && "token" in m)) ->
                 "A conversa ficou maior que a janela do modelo. Comece uma nova conversa ou use um modelo com contexto maior."

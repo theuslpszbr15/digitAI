@@ -345,14 +345,32 @@ class DigitBridge(
         )
         scope.launch {
             val payload = try {
-                val models = withTimeout(20_000) { config.createClient(key).listModels() }
+                var base = config.baseUrl.trimEnd('/')
+                val models = try {
+                    withTimeout(20_000) { config.createClient(key).listModels() }
+                } catch (e: com.harnessmobile.app.llm.LlmException) {
+                    // Most OpenAI-compatible gateways live under /v1; a 404 at <host>/models usually means it was left out.
+                    if (e.statusCode != 404 || base.endsWith("/v1") || config.kind != ProviderKind.OPENAI_COMPATIBLE) throw e
+                    base = "$base/v1"
+                    withTimeout(20_000) { config.copy(baseUrl = base).createClient(key).listModels() }
+                }
                 buildJsonObject {
                     put("ok", true)
                     putJsonArray("models") { models.forEach { add(JsonPrimitive(it)) } }
-                    if (models.isEmpty()) put("message", "O provedor não devolveu a lista; digite o nome do modelo.")
+                    if (base != config.baseUrl.trimEnd('/')) {
+                        put("baseUrl", base)
+                        put("message", "Corrigi a URL base para $base (faltava /v1).")
+                    } else if (models.isEmpty()) put("message", "O provedor não devolveu a lista; digite o ID do modelo.")
                 }
             } catch (e: Exception) {
-                buildJsonObject { put("ok", false); put("message", e.message ?: e.toString()) }
+                val hint = (e as? com.harnessmobile.app.llm.LlmException)?.statusCode?.let { code ->
+                    when (code) {
+                        401, 403 -> " — a chave foi recusada; confira se copiou inteira."
+                        404 -> " — endereço não encontrado; confira a URL base (normalmente termina em /v1)."
+                        else -> ""
+                    }
+                }.orEmpty()
+                buildJsonObject { put("ok", false); put("message", (e.message ?: e.toString()).take(200) + hint) }
             }
             push("models", payload)
         }

@@ -53,6 +53,18 @@ class OpenAiCompatibleClient(
 
     private val chatUrl get() = "${baseUrl.trimEnd('/')}/chat/completions"
 
+    /**
+     * Cleared once the provider refuses an image (text-only model on a provider marked "Enxerga imagens", e.g. NVIDIA
+     * "multimodal processing is not enabled", Groq "content must be a string"): from then on screenshots stay out.
+     */
+    @Volatile
+    private var imagesAccepted = true
+    private val sendImages get() = supportsVision && imagesAccepted
+
+    /** Called once when images are dropped, so the app can switch "Enxerga imagens" off for this provider. */
+    @Volatile
+    var onImagesRejected: (() -> Unit)? = null
+
     /** Set once a provider refuses the `tool` role: the history is then sent as plain user/assistant text. */
     @Volatile
     private var flatTools = false
@@ -82,11 +94,24 @@ class OpenAiCompatibleClient(
         val badRequest = e.statusCode == 400 || e.statusCode == 422
         when {
             isBadGeneration(e) -> throw e
+            badRequest && sendImages && hasImages(messages) && isImageRejection(msg) -> {
+                imagesAccepted = false
+                runCatching { onImagesRejected?.invoke() }
+                block()
+            }
             sendReasoning && e.statusCode == 400 && rejected -> { sendReasoning = false; block() }
             badRequest && !flatTools && messages.any { it is ChatMessage.ToolResult } -> { flatTools = true; block() }
             else -> throw e
         }
     }
+
+    private fun hasImages(messages: List<ChatMessage>) = messages.any {
+        (it is ChatMessage.ToolResult && it.image != null) || (it is ChatMessage.User && it.images.isNotEmpty())
+    }
+
+    private fun isImageRejection(msg: String) = listOf(
+        "multimodal", "image", "vision", "content must be a string", "media could not be", "image_url", "does not support images",
+    ).any { msg.contains(it, ignoreCase = true) }
 
     private fun isBadGeneration(e: LlmException): Boolean = e.statusCode == 400 &&
         listOf("failed_generation", "tool_use_failed", "parsing failed", "tool call validation failed", "could not be parsed")
@@ -169,7 +194,7 @@ class OpenAiCompatibleClient(
                 }
                 is ChatMessage.ToolResult -> ChatMessage.User(
                     "[resultado de ${names[m.callId] ?: m.name}] ${m.content.ifBlank { "(sem saída)" }}",
-                    if (m.image != null && supportsVision) listOf(m.image) else emptyList(),
+                    if (m.image != null && sendImages) listOf(m.image) else emptyList(),
                 )
                 is ChatMessage.User -> m
             }
@@ -201,7 +226,7 @@ class OpenAiCompatibleClient(
             when (message) {
                 is ChatMessage.User -> addJsonObject {
                     put("role", "user")
-                    val images = if (supportsVision) message.images else emptyList()
+                    val images = if (sendImages) message.images else emptyList()
                     if (images.isEmpty()) {
                         put("content", message.text)
                     } else {
@@ -237,7 +262,7 @@ class OpenAiCompatibleClient(
                         put("tool_call_id", message.callId)
                         put("content", message.content)
                     }
-                    if (message.image != null && supportsVision) pendingImages += message.image
+                    if (message.image != null && sendImages) pendingImages += message.image
                 }
             }
         }

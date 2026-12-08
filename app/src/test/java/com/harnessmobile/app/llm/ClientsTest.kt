@@ -133,6 +133,24 @@ class ClientsTest {
     }
 
     @Test
+    fun `a text-only model that refuses the screenshot gets the request again without images, and the app is told`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"message":"Received multimodal data but multimodal processing is not enabled."}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK2"}}]}"""))
+            val client = OpenAiCompatibleClient(server.url("/").toString(), "k", "m", supportsVision = true)
+            var told = 0
+            client.onImagesRejected = { told++ }
+            assertEquals("OK", client.complete("s", conversation, listOf(tool)).text)
+            assertTrue(server.takeRequest().body.readUtf8().contains("image_url"))
+            assertTrue(!server.takeRequest().body.readUtf8().contains("image_url"))
+            assertEquals("OK2", client.complete("s", conversation, listOf(tool)).text)
+            assertTrue("remembered for the rest of the conversation", !server.takeRequest().body.readUtf8().contains("image_url"))
+            assertEquals(1, told)
+        }
+    }
+
+    @Test
     fun `http errors surface status code and body`() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid key"}"""))

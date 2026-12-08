@@ -4,6 +4,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.10.3] — 2026-12-08
+
+### Corrigido
+- **"Received multimodal data but multimodal processing is not enabled"** e erros parecidos (Groq "content must be a string"): quando o modelo não aceita imagens, o Digit reenvia o pedido sem a captura, segue só com o texto da tela e desliga "Enxerga imagens" para ele. O preset da NVIDIA vem com imagens desligadas. Testado com as chaves reais da Groq e da NVIDIA: todos os modelos que aceitam ferramentas passaram a funcionar com captura no histórico.
+- Tela de provedor com o teclado aberto: o botão "Escolha um modelo" subia e cobria os campos. Agora fica no fim do formulário.
+- **Provedor personalizado:** Nome, URL base e Protocolo aparecem no topo (antes ficavam escondidos em "Conexão e ajustes"). Se a URL der 404 em `/models`, o Digit tenta com `/v1` e corrige sozinho; sem lista, aparece o campo para digitar o ID do modelo.
+- Mensagens de erro mais claras para modelo que não aceita ferramentas e modelo inexistente para a chave.
+
+### Adicionado
+- **MaiToken** na lista de provedores (`https://api.maitoken.net/v1`).
+- **Bolha:** mostra o que o agente está fazendo em palavras ao lado do ícone ("Digitando “oi”", "Abrindo WhatsApp"), com Pausar/Retomar; quando o pedido termina, para num limite ou dá erro, a bolha fica com o motivo por 12 s (com *Abrir Digit*) em vez de sumir.
+- `ProviderProbe`: testa todos os modelos de uma chave real (ferramenta + captura), só com as chaves no ambiente.
+
 ## [0.10.2] — 2026-12-08
 
 ### Adicionado

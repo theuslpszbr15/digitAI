@@ -47,6 +47,7 @@ class AgentBubble(
 ) {
     private data class Snapshot(
         val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?, val plan: PlanRequest?,
+        val call: com.harnessmobile.app.llm.ToolCall? = null, val outcome: com.harnessmobile.app.agent.RunOutcome? = null,
     )
 
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -54,6 +55,9 @@ class AgentBubble(
     private val density = service.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
     private val foreground = MutableStateFlow<String?>(null)
+    /** How the last run ended, kept on screen for a few seconds after it stops (a limit hit must not just vanish). */
+    private val shownOutcome = MutableStateFlow<com.harnessmobile.app.agent.RunOutcome?>(null)
+    private var pill: TextView? = null
 
     private var root: LinearLayout? = null
     private var card: LinearLayout? = null
@@ -78,18 +82,29 @@ class AgentBubble(
     fun start() {
         scope.launch {
             combine(session.running, session.status, session.pendingApproval, session.question, session.plan) { r, s, a, q, p -> Snapshot(r, s, a, q, p) }
+                .combine(session.currentCall) { v, c -> v.copy(call = c) }
+                .combine(shownOutcome) { v, o -> v.copy(outcome = o) }
                 .combine(foreground) { v, fg -> v to fg }
                 .combine(settings.settings) { (v, fg), s -> Triple(v, fg, s.bubbleEnabled) }
                 .collect { (v, fg, on) -> render(v, if (on) fg else null) }
         }
         // Which app is in front decides whether the bubble shows: never on top of Digit itself.
         scope.launch {
-            session.running.collect { running ->
-                while (running && isActive && session.running.value) {
-                    foreground.value = runCatching { service.foregroundPackage() }.getOrNull()
-                    delay(600)
-                }
-                if (!running) foreground.value = null
+            while (isActive) {
+                if (session.running.value || shownOutcome.value != null) foreground.value = runCatching { service.foregroundPackage() }.getOrNull()
+                else foreground.value = null
+                delay(600)
+            }
+        }
+        // The end of a run stays for 12 s (or until dismissed) when the user is in another app.
+        scope.launch {
+            session.outcome.collect { o ->
+                if (o == null) return@collect
+                val fg = foreground.value
+                if (fg == null || fg == service.packageName || !settings.settings.value.bubbleEnabled) return@collect
+                shownOutcome.value = o
+                expanded = true
+                launch { delay(12_000); if (shownOutcome.value?.id == o.id) { shownOutcome.value = null; expanded = false } }
             }
         }
     }
@@ -126,13 +141,15 @@ class AgentBubble(
 
     private fun render(v: Snapshot, fg: String?) {
         state = v
-        val show = v.running && fg != null && fg != service.packageName
+        val show = (v.running || v.outcome != null) && fg != null && fg != service.packageName
         if (!show) { remove(); expanded = false; return }
         if (root == null) add()
+        updatePill(v)
         val attentionId = v.approval?.id ?: v.question?.id ?: v.plan?.id
         if (attentionId != null && attentionId != lastAttention) root?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         lastAttention = attentionId
-        ring?.attention = attentionId != null
+        ring?.attention = attentionId != null || v.outcome?.kind in setOf("stopped", "error")
+        ring?.finished = !v.running && v.outcome != null
         fillCard(v, attentionId != null || expanded)
     }
 
@@ -151,6 +168,17 @@ class AgentBubble(
             visibility = View.GONE
         }
         val r = RingView(ctx).apply { elevation = dp(8).toFloat() }
+        // What the agent is doing, in words, beside the ring while the card is closed.
+        val label = TextView(ctx).apply {
+            setTextColor(TXT); textSize = 12f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(190)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = rounded(CARD, dp(12), stroke = LINE)
+            elevation = dp(6).toFloat()
+            setOnClickListener { expanded = true; state?.let { fillCard(it, true); updatePill(it) } }
+        }
+        box.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        pill = label
         box.addView(c, LinearLayout.LayoutParams(dp(272), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         box.addView(r, LinearLayout.LayoutParams(dp(60), dp(60)))
 
@@ -176,7 +204,11 @@ class AgentBubble(
                         val frac = params.y.toFloat() / service.resources.displayMetrics.heightPixels
                         settings.update { s -> s.copy(bubbleY = frac.coerceIn(0.05f, 0.85f)) }
                     }
-                    if (!dragged) { expanded = !expanded; state?.let { fillCard(it, it.approval != null || it.question != null || it.plan != null || expanded) } }
+                    if (!dragged) {
+                        expanded = !expanded
+                        if (!expanded && state?.outcome != null) shownOutcome.value = null
+                        state?.let { fillCard(it, it.approval != null || it.question != null || it.plan != null || expanded); updatePill(it) }
+                    }
                     true
                 }
                 else -> false
@@ -191,7 +223,7 @@ class AgentBubble(
     private fun remove() {
         root?.let { runCatching { wm.removeView(it) } }
         ring?.stopPulse()
-        root = null; card = null; ring = null; lastAttention = null
+        root = null; card = null; ring = null; pill = null; lastAttention = null
     }
 
     private fun fillCard(v: Snapshot, open: Boolean) {
@@ -232,10 +264,25 @@ class AgentBubble(
                     "Aprovar" to { session.decidePlan(p.id, "all") },
                 ))
             }
+            !v.running && v.outcome != null -> {
+                val o = v.outcome
+                c.addView(title(when (o.kind) {
+                    "done" -> "Concluído"
+                    "stopped" -> "Parei: limite atingido"
+                    "error" -> "Deu erro"
+                    else -> "Parado"
+                }))
+                c.addView(fullDetail(o.text))
+                c.addView(buttons("Fechar" to { shownOutcome.value = null; expanded = false }, "Abrir Digit" to { shownOutcome.value = null; openApp() }))
+            }
             else -> {
-                c.addView(title(humanStatus(v.status)))
-                c.addView(detail("O Digit está agindo neste app. Toque no anel para esconder.", 2))
-                c.addView(buttons("Abrir Digit" to ::openApp, "Parar" to { session.stop() }))
+                c.addView(title(v.call?.let(::describe) ?: humanStatus(v.status)))
+                c.addView(detail(if (session.paused.value) "Pausado. Toque em Retomar para continuar." else "O Digit está agindo neste app. Toque no anel para esconder.", 2))
+                c.addView(buttons(
+                    (if (session.paused.value) "Retomar" else "Pausar") to { session.pause(!session.paused.value); state?.let { fillCard(it, true) } },
+                    "Parar" to { session.stop() },
+                ))
+                c.addView(buttons("Abrir Digit" to ::openApp, primaryLast = false))
             }
         }
         if (c.visibility != View.VISIBLE) {
@@ -243,6 +290,31 @@ class AgentBubble(
             c.alpha = 0f; c.scaleX = 0.96f; c.scaleY = 0.96f; c.pivotX = c.width.toFloat()
             c.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(EASE).start()
         }
+    }
+
+    private fun updatePill(v: Snapshot) {
+        val p = pill ?: return
+        val cardOpen = card?.visibility == View.VISIBLE
+        val text = when {
+            !v.running && v.outcome != null -> null
+            v.approval != null -> "Precisa de você: ${v.approval.toolName}"
+            v.question != null -> "Tem uma pergunta"
+            session.paused.value -> "Pausado"
+            v.call != null -> describe(v.call)
+            else -> humanStatus(v.status)
+        }
+        p.text = text.orEmpty()
+        p.visibility = if (text == null || cardOpen) View.GONE else View.VISIBLE
+    }
+
+    /** "Digitando “oi” ", "Abrindo WhatsApp", "Tocando em #4": the action in words, with what it acts on. */
+    private fun describe(call: com.harnessmobile.app.llm.ToolCall): String {
+        val a = call.arguments
+        fun s(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        val label = TOOL_LABELS[call.name] ?: call.name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        val what = s("text")?.let { "“${it.take(40)}”" } ?: s("app") ?: s("url")?.removePrefix("https://")?.take(40) ?: s("query")?.let { "“${it.take(40)}”" }
+            ?: s("command")?.take(40) ?: s("index")?.let { "#$it" } ?: s("direction")
+        return if (what != null) "$label $what" else label
     }
 
     private fun openApp() {
@@ -344,6 +416,9 @@ class AgentBubble(
         }
         var attention = false
             set(value) { field = value; invalidate() }
+        /** The run is over: the ring stops pulsing. */
+        var finished = false
+            set(value) { field = value; if (value) pulse.pause() else pulse.resume(); invalidate() }
 
         init { pulse.start(); contentDescription = "Digit trabalhando" }
 
@@ -386,7 +461,11 @@ class AgentBubble(
         val TOOL_LABELS = mapOf(
             "read_screen" to "Lendo a tela", "screenshot" to "Olhando a tela", "tap_element" to "Tocando", "tap" to "Tocando",
             "find_and_tap" to "Tocando", "type_text" to "Digitando", "swipe" to "Deslizando", "scroll" to "Rolando",
-            "open_app" to "Abrindo app", "press_key" to "Botão do sistema", "wait" to "Aguardando", "wait_for_text" to "Esperando",
+            "open_app" to "Abrindo", "press_key" to "Botão do sistema", "wait" to "Aguardando", "wait_for_text" to "Esperando",
+            "swipe_on" to "Deslizando", "open_url" to "Abrindo", "web_search" to "Pesquisando", "fetch_url" to "Lendo",
+            "browser_open" to "Navegando em", "browser_click" to "Clicando em", "browser_type" to "Preenchendo", "http_request" to "Chamando",
+            "shell" to "Terminal:", "flashlight" to "Lanterna", "volume" to "Volume", "close_app" to "Fechando", "list_apps" to "Listando apps",
+            "todo" to "Anotando passo", "ask_user" to "Perguntando", "memory_save" to "Lembrando", "clipboard" to "Área de transferência",
         )
     }
 }

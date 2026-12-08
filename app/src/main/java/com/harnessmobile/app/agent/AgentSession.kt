@@ -72,6 +72,9 @@ data class PlanRequest(val id: Long, val steps: List<String>)
 
 data class QuestionRequest(val id: Long, val question: String, val options: List<String>)
 
+/** How a run ended, for the bubble: [kind] is done, stopped (a limit), error or cancelled. */
+data class RunOutcome(val id: Long, val kind: String, val text: String)
+
 data class SyncState(val busy: Boolean = false, val error: String? = null)
 
 /** Process-wide agent state shared by the UI, the foreground service and notification actions. */
@@ -120,6 +123,14 @@ class AgentSession(private val app: HarnessApp) {
     private val _cost = MutableStateFlow(0.0)
     /** Estimated dollars the current run has spent (0 when the provider has no price). */
     val cost: StateFlow<Double> = _cost.asStateFlow()
+
+    private val _currentCall = MutableStateFlow<ToolCall?>(null)
+    /** The action running right now (null while the model thinks), so the bubble can say what the agent is doing. */
+    val currentCall: StateFlow<ToolCall?> = _currentCall.asStateFlow()
+
+    private val _outcome = MutableStateFlow<RunOutcome?>(null)
+    /** The end of the last run (done, a limit hit, an error), shown by the bubble before it goes away. */
+    val outcome: StateFlow<RunOutcome?> = _outcome.asStateFlow()
 
     private val _lastRun = MutableStateFlow<String?>(null)
     /** Id of the run that just finished, so the chat can ask "Fez certo?" with one tap. */
@@ -271,6 +282,8 @@ class AgentSession(private val app: HarnessApp) {
             if (routed != null) add(UiItem.Info(nextId(), "Pedido simples: usando ${routed.name} · ${routed.model}. Se falhar, ${active?.model} assume."))
             val spentBefore = runCatching { app.runs.spentToday() }.getOrDefault(0.0)
             var costStop: String? = null
+            var errorText: String? = null
+            _outcome.value = null
             val rec = TraceRecorder(trace) { t ->
                 _tokens.value = t.tokensIn + t.tokensOut
                 t.costUsd = ModelRouter.costUsd(provider, t.tokensIn, t.tokensOut)
@@ -293,6 +306,12 @@ class AgentSession(private val app: HarnessApp) {
                 activeTools = tools
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val primary = provider.createClient(app.settings.apiKey(provider.id))
+                (primary as? com.harnessmobile.app.llm.OpenAiCompatibleClient)?.onImagesRejected = {
+                    // A text-only model: stop sending screenshots to it, now and next time.
+                    app.settings.update { s -> s.copy(providers = s.providers.map { if (it.id == provider.id) it.copy(vision = false) else it }) }
+                    add(UiItem.Info(nextId(), "${provider.model} não aceita imagens; continuei só com o texto da tela e desliguei \"Enxerga imagens\" para ele."))
+                    rec.note("Modelo recusou imagens; seguindo sem capturas")
+                }
                 // A routed request falls back to the active model; otherwise to the reserve model of Agente.
                 val backup = if (routed != null) active else settings.fallbackProvider
                 val reserve = backup?.let { it.createClient(app.settings.apiKey(it.id)) }
@@ -365,7 +384,8 @@ class AgentSession(private val app: HarnessApp) {
                     trace.status = "cancelled"; if (trace.stopReason == null) trace.stopReason = "Parado pelo usuário"
                 }
             } catch (e: Exception) {
-                add(UiItem.Info(nextId(), com.harnessmobile.app.llm.ErrorHints.explain(e), isError = true))
+                errorText = com.harnessmobile.app.llm.ErrorHints.explain(e)
+                add(UiItem.Info(nextId(), errorText!!, isError = true))
                 trace.status = "error"; trace.error = e.message ?: e.toString()
                 if (e is com.harnessmobile.app.llm.LlmException && ModelRetirement.isRetired(e)) {
                     val next = ModelRetirement.retire(app.settings, provider.id, provider.model)
@@ -376,6 +396,16 @@ class AgentSession(private val app: HarnessApp) {
                 trace.endedAt = System.currentTimeMillis()
                 // Real-mode traces stay on the phone (files/runs), with no screenshots; they feed the history and scoreboard.
                 runCatching { app.runs.save(trace) }
+                _currentCall.value = null
+                _outcome.value = RunOutcome(
+                    nextId(), trace.status,
+                    when (trace.status) {
+                        "done" -> trace.answer?.trim()?.takeIf { it.isNotEmpty() }?.let { "Pronto. ${it.take(220)}" } ?: "Pronto."
+                        "stopped" -> trace.stopReason ?: "Parei num limite."
+                        "error" -> errorText ?: "Deu erro: ${trace.error.orEmpty().take(200)}"
+                        else -> trace.stopReason ?: "Parado."
+                    },
+                )
                 _lastRun.value = if (!this@AgentSession.unattended && trace.status != "cancelled" && trace.steps.isNotEmpty()) trace.id else null
                 recorder = null
                 val repaired = AgentLoop.repairHistory(history)
@@ -471,6 +501,7 @@ class AgentSession(private val app: HarnessApp) {
             is AgentEvent.Thinking -> {
                 streamingId = null
                 _status.value = "Pensando (passo ${event.step})…"
+                _currentCall.value = null
             }
             is AgentEvent.AssistantDelta -> {
                 val id = streamingId
@@ -491,6 +522,7 @@ class AgentSession(private val app: HarnessApp) {
             }
             is AgentEvent.ToolStarted -> {
                 _status.value = "Executando ${event.call.name}…"
+                _currentCall.value = event.call
                 add(UiItem.Tool(nextId(), event.call.id, event.call.name, event.call.arguments.toString()))
             }
             is AgentEvent.ToolFinished -> _items.update { list ->

@@ -475,7 +475,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .star.on .box path { stroke-dashoffset: 0; }
 .adv summary { display: flex; align-items: center; justify-content: space-between; }
 .adv[open] summary .chev { transform: rotate(90deg); }
-.form-foot { position: sticky; bottom: -32px; margin: 0 -16px -32px; padding: 12px 16px calc(16px + var(--safe-bottom)); background: linear-gradient(to bottom, transparent, var(--bg) 24%); }
+.form-foot { padding: 8px 0 calc(8px + var(--safe-bottom)); }
 .form-foot .btn { width: 100%; }
 
 /* ---------- 0.8.1: settings home ---------- */
