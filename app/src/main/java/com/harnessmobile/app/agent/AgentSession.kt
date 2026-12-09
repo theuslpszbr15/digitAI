@@ -12,6 +12,8 @@ import com.harnessmobile.app.llm.FallbackClient
 import com.harnessmobile.app.llm.ImageData
 import com.harnessmobile.app.llm.ToolCall
 import com.harnessmobile.app.llm.createClient
+import com.harnessmobile.app.llm.isLocal
+import com.harnessmobile.app.llm.seesImages
 import com.harnessmobile.app.mcp.McpClient
 import com.harnessmobile.app.mcp.mcpTools
 import com.harnessmobile.app.tools.AgentHooks
@@ -194,12 +196,13 @@ class AgentSession(private val app: HarnessApp) {
 
     /** Builds the tool set for one run; MCP servers are contacted here, failures only drop that server. */
     private suspend fun buildTools(settings: AppSettings): ToolRegistry {
-        val off = settings.disabledToolGroups.toSet()
+        // Local mode: nothing the agent does may reach the internet (web, browser, image generation, remote MCP).
+        val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
             webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
-        val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.flatMap { server ->
+        val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
                 withTimeout(15_000) {
                     val headers = server.secret?.let { app.settings.integrationToken(it) }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
@@ -249,7 +252,7 @@ class AgentSession(private val app: HarnessApp) {
         val settings = app.settings.settings.value
         val active = settings.activeProvider
         val prompt = text.ifBlank { "Veja a imagem anexada." }
-        val routed = ModelRouter.pick(settings, prompt, images.isNotEmpty(), plan) { app.settings.hasApiKey(it.id) }
+        val routed = ModelRouter.pick(settings, prompt, images.isNotEmpty(), plan) { app.settings.hasApiKey(it.id) && (!settings.localOnly || it.isLocal) }
         val provider = routed ?: active
         if (_currentId.value == null) {
             _currentId.value = UUID.randomUUID().toString()
@@ -261,7 +264,11 @@ class AgentSession(private val app: HarnessApp) {
             add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
             return
         }
-        if (images.isNotEmpty() && !provider.vision) {
+        if (settings.localOnly && !provider.isLocal) {
+            add(UiItem.Info(nextId(), "Modo local ligado: ${provider.name} está na internet, então não mandei nada. Escolha um modelo da sua rede (Ollama, LM Studio) ou desligue o modo local em Configurações › Agente.", isError = true))
+            return
+        }
+        if (images.isNotEmpty() && !provider.seesImages) {
             add(UiItem.Info(nextId(), "O modelo ${provider.model} não está marcado como compatível com imagens. Edite o provedor e ligue \"Visão\", ou use um modelo com visão.", isError = true))
             return
         }
@@ -314,13 +321,15 @@ class AgentSession(private val app: HarnessApp) {
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 val primary = provider.createClient(app.settings.apiKey(provider.id))
                 (primary as? com.harnessmobile.app.llm.OpenAiCompatibleClient)?.onImagesRejected = {
-                    // A text-only model: stop sending screenshots to it, now and next time.
-                    app.settings.update { s -> s.copy(providers = s.providers.map { if (it.id == provider.id) it.copy(vision = false) else it }) }
-                    add(UiItem.Info(nextId(), "${provider.model} não aceita imagens; continuei só com o texto da tela e desliguei \"Enxerga imagens\" para ele."))
+                    // A text-only model: stop sending screenshots to this model only; others of the provider keep them.
+                    app.settings.update { s ->
+                        s.copy(providers = s.providers.map { if (it.id == provider.id) it.copy(textOnlyModels = (it.textOnlyModels + provider.model).distinct()) else it })
+                    }
+                    add(UiItem.Info(nextId(), "${provider.model} não aceita imagens; continuei só com o texto da tela. Os outros modelos do ${provider.name} continuam recebendo capturas."))
                     rec.note("Modelo recusou imagens; seguindo sem capturas")
                 }
                 // A routed request falls back to the active model; otherwise to the reserve model of Agente.
-                val backup = if (routed != null) active else settings.fallbackProvider
+                val backup = (if (routed != null) active else settings.fallbackProvider)?.takeIf { !settings.localOnly || it.isLocal }
                 val reserve = backup?.let { it.createClient(app.settings.apiKey(it.id)) }
                 val client = FallbackClient(primary, reserve, settings.stallSeconds * 1000L) { reason ->
                     add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${backup?.model}."))
@@ -621,6 +630,7 @@ class AgentSession(private val app: HarnessApp) {
 
     private fun cloud(): CloudClient? {
         val s = app.settings.settings.value
+        if (s.localOnly) return null
         val token = app.settings.cloudToken ?: return null
         if (s.cloudUrl.isBlank()) return null
         return CloudClient(s.cloudUrl, token)

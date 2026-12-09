@@ -40,14 +40,24 @@ data class ProviderConfig(
     /** Price in US dollars per 1 million input / output tokens, set by the user; 0 = unknown (local models are free). */
     val priceIn: Double = 0.0,
     val priceOut: Double = 0.0,
+    /** Models of this provider that turned out to refuse images; screenshots stay off for them only. */
+    val textOnlyModels: List<String> = emptyList(),
 )
+
+/** Whether [ProviderConfig.model] gets images: the provider's switch, minus the models known to refuse them. */
+val ProviderConfig.seesImages: Boolean get() = vision && model !in textOnlyModels
+
+/** Model runs on this phone or the local network (Ollama, LM Studio…), so nothing leaves for the internet. */
+val ProviderConfig.isLocal: Boolean
+    get() = runCatching { java.net.URI(baseUrl.trim()).host }.getOrNull()
+        ?.let { com.harnessmobile.app.net.CleartextGuard.isLocalHost(it) } == true
 
 fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
     ProviderKind.OPENAI_COMPATIBLE -> OpenAiCompatibleClient(
         baseUrl = baseUrl,
         apiKey = apiKey,
         model = model,
-        supportsVision = vision,
+        supportsVision = seesImages,
         extraHeaders = (if (baseUrl.contains("openrouter.ai")) mapOf("X-Title" to "Digit") else emptyMap()) + headers,
         // Gemini 3.x thinks at length by default; an agent step needs speed more than depth.
         reasoningEffort = reasoning.ifBlank { if (baseUrl.contains("generativelanguage.googleapis.com")) "low" else null },
@@ -62,7 +72,7 @@ fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
         ),
     )
     ProviderKind.ANTHROPIC -> AnthropicClient(
-        baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = vision,
+        baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = seesImages,
         maxTokens = maxTokens.takeIf { it > 0 } ?: 4096, extraHeaders = headers, retries = retries.coerceIn(0, 5),
     )
 }

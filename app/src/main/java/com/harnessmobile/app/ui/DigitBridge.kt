@@ -173,6 +173,9 @@ class DigitBridge(
                     maxTokens = decoded.maxTokens.coerceAtLeast(0),
                     retries = decoded.retries.coerceIn(0, 5),
                     systemRole = decoded.systemRole.takeIf { it in setOf("system", "developer") } ?: "system",
+                    // The editor does not carry this list: keep what was learned for the provider.
+                    textOnlyModels = if (raw.containsKey("textOnlyModels")) decoded.textOnlyModels
+                    else app.settings.settings.value.providers.firstOrNull { it.id == decoded.id }?.textOnlyModels.orEmpty(),
                 )
                 // null apiKey = keep the stored one; empty string = remove it.
                 app.settings.saveProvider(config, a.s("apiKey"))
@@ -191,6 +194,8 @@ class DigitBridge(
                             if (p.id != id) p else p.copy(
                                 model = model,
                                 vision = a.b("vision") ?: p.vision,
+                                // Turning vision on for a model is the user saying it does take images.
+                                textOnlyModels = if (a.b("vision") == true) p.textOnlyModels - model else p.textOnlyModels,
                                 contextWindow = a.i("contextWindow")?.coerceAtLeast(0) ?: p.contextWindow,
                                 reasoning = if (a.containsKey("reasoning")) a.s("reasoning").orEmpty() else p.reasoning,
                                 favorites = (p.favorites + model).distinct(),
@@ -211,6 +216,7 @@ class DigitBridge(
                     dailyCostLimitUsd = a.d("dailyCostLimitUsd")?.coerceIn(0.0, 10_000.0) ?: s.dailyCostLimitUsd,
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
                     autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
+                    localOnly = a.b("localOnly") ?: s.localOnly,
                     routerSimpleProviderId = if (a.containsKey("routerSimpleProviderId")) a.s("routerSimpleProviderId")?.takeIf { it.isNotBlank() } else s.routerSimpleProviderId,
                     imageProviderId = if (a.containsKey("imageProviderId")) a.s("imageProviderId")?.takeIf { it.isNotBlank() } else s.imageProviderId,
                     imageModel = a.s("imageModel")?.trim() ?: s.imageModel,
@@ -550,6 +556,7 @@ class DigitBridge(
             put("spentTodayUsd", runCatching { app.runs.spentToday() }.getOrDefault(0.0))
             put("bubbleEnabled", s.bubbleEnabled)
             put("autoOffInBanks", s.autoOffInBanks)
+            put("localOnly", s.localOnly)
             put("routerSimpleProviderId", s.routerSimpleProviderId)
             put("imageProviderId", s.imageProviderId)
             put("imageModel", s.imageModel)

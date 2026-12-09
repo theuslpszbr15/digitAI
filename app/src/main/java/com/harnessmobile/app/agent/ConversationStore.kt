@@ -113,12 +113,13 @@ class ConversationStore(private val dir: File) {
             put("exportedAt", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis()))
             put("conversations", ConversationJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Conversation.serializer()), all))
         }
-        return scrubSecrets(body.toString())
+        return scrub(body.toString())
     }
 
     /** Adds the conversations of an exported file; one that already exists here keeps the local copy. Returns how many were added. */
     fun importAll(text: String): Int {
-        val root = ConversationJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+        // A file from elsewhere may carry keys, passwords or CPFs that this phone never had: clean it on the way in too.
+        val root = ConversationJson.parseToJsonElement(scrub(text)) as? kotlinx.serialization.json.JsonObject
             ?: throw IllegalArgumentException("Arquivo inválido")
         require((root["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content == EXPORT_FORMAT) { "Este arquivo não é uma exportação de conversas do Digit" }
         val list = ConversationJson.decodeFromJsonElement(
@@ -139,5 +140,19 @@ class ConversationStore(private val dir: File) {
                 """AIza[0-9A-Za-z_-]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,})""",
         )
         fun scrubSecrets(text: String): String = SECRET.replace(text, "[chave removida]")
+
+        /** `senha: x`, `"password":"x"`, `api_key=x`, also inside JSON-escaped strings; the name stays, the value goes. */
+        private val LABELED = Regex(
+            """(?i)\b(api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|senha|password|passwd|pwd|pin)\b(\\?["']?\s*[:=]\s*\\?["']?)([^\s"'\\,;}\]]{4,})""",
+        )
+
+        /** Keys (known shapes and labeled ones), passwords, CPFs and card numbers. */
+        fun scrub(text: String): String {
+            val cleaned = LABELED.replace(scrubSecrets(text)) { m -> "${m.groupValues[1]}${m.groupValues[2]}[removido]" }
+            // CPF/card masking only inside JSON strings: a 13-digit timestamp can pass the card check.
+            return JSON_STRING.replace(cleaned) { m -> com.harnessmobile.app.tools.SensitiveData.mask(m.value) }
+        }
+
+        private val JSON_STRING = Regex(""""(?:[^"\\]|\\.)*"""")
     }
 }

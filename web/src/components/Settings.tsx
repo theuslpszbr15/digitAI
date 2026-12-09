@@ -358,6 +358,12 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             onChange={(v) => call('updateAgent', { autoOffInBanks: v })}
           />
           <button className="btn" onClick={() => call('disableAccessibility')}>Desligar Acessibilidade agora</button>
+          <Toggle
+            label="Modo local"
+            hint="Só usa modelos do celular ou da sua rede (Ollama, LM Studio). Pesquisa na web, navegador, geração de imagem, MCP na internet e sincronização na nuvem ficam desligados, e pedidos para um modelo na internet são recusados"
+            value={settings.localOnly ?? false}
+            onChange={(v) => call('updateAgent', { localOnly: v })}
+          />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>

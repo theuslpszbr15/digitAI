@@ -144,7 +144,7 @@ export default function App() {
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
         <div className="brand">
           <Logo size={22} className="mark" /><span className="wordmark">Digit</span>
-          {provider && isLocal(provider.baseUrl) && <span className="local-badge" title="O modelo roda na sua rede: texto e capturas não vão para a nuvem">LOCAL</span>}
+          {settings.localOnly && <span className="local-badge" title="Modo local: só modelos da sua rede, sem web e sem nuvem">LOCAL</span>}
         </div>
         <div className="top-actions">
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
@@ -422,14 +422,6 @@ function statusText(s: string) {
   const tool = /^Executando (\w+)/.exec(s)?.[1];
   if (tool) return toolMeta[tool]?.label ?? 'Agindo';
   return s.replace(/…$/, '');
-}
-
-/** A model on this phone or the home network (Ollama, LM Studio): nothing leaves for a cloud provider. */
-function isLocal(url: string) {
-  try {
-    const h = new URL(url).hostname.toLowerCase();
-    return h === 'localhost' || h.endsWith('.local') || h.endsWith('.lan') || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(h);
-  } catch { return false; }
 }
 
 const fmtK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(Math.round(n)));

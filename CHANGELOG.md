@@ -4,6 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.12.0] — 2026-12-09
+
+### Corrigido
+- Visão por modelo: quando um modelo recusa imagens, só ele para de receber capturas; os outros modelos do mesmo provedor continuam com visão. Ligar "Visão" de novo para o modelo desfaz.
+- Recusa de imagem mais estrita: só frases de "modelo não aceita imagem" disparam o modo sem capturas. Imagem grande demais, dimensão inválida ou outro erro 400 que só cita "image" não desligam mais a visão nem escondem o erro real.
+- Importar conversas também limpa chaves de API (formatos conhecidos e `api_key=`, `token:`), senhas (`senha:`, `"password":`), CPF e cartão — antes só a exportação limpava.
+
+### Novo
+- Modo local de verdade (Configurações › Agente): só aceita modelos do celular ou da rede local; desliga pesquisa na web, navegador, geração de imagem, MCP na internet e sincronização na nuvem; o modelo reserva e o roteador só usam modelos locais. O selo LOCAL passa a indicar o modo ligado.
+
+### Testes
+- 122 testes unitários (3 pulados por exigirem chaves), lint e build de release ok. Instalado no Xiaomi via adb.
 ## [0.11.2] — 2026-12-09
 
 ### Visual

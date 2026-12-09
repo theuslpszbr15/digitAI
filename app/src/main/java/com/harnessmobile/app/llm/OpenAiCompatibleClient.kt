@@ -109,9 +109,7 @@ class OpenAiCompatibleClient(
         (it is ChatMessage.ToolResult && it.image != null) || (it is ChatMessage.User && it.images.isNotEmpty())
     }
 
-    private fun isImageRejection(msg: String) = listOf(
-        "multimodal", "image", "vision", "content must be a string", "media could not be", "image_url", "does not support images",
-    ).any { msg.contains(it, ignoreCase = true) }
+    private fun isImageRejection(msg: String) = OpenAiCompatibleClient.isImageRejection(msg)
 
     private fun isBadGeneration(e: LlmException): Boolean = e.statusCode == 400 &&
         listOf("failed_generation", "tool_use_failed", "parsing failed", "tool call validation failed", "could not be parsed")
@@ -153,8 +151,24 @@ class OpenAiCompatibleClient(
         return parseModelIds(http.getJson(url, authHeaders()))
     }
 
-    private companion object {
-        val NO_STREAM = setOf(400, 404, 405, 415, 422, 501)
+    companion object {
+        private val NO_STREAM = setOf(400, 404, 405, 415, 422, 501)
+
+        /** Phrases providers use when a model cannot take images at all; a bare "image" is not enough (size, format…). */
+        private val IMAGE_UNSUPPORTED = listOf(
+            "multimodal", "does not support image", "doesn't support image", "do not support image", "not support vision",
+            "images are not supported", "image input is not supported", "image inputs are not supported", "not a vision model",
+            "vision is not supported", "content must be a string", "media could not be", "image_url is not supported",
+            "unsupported content type: image", "invalid content type. image_url", "unknown variant `image_url`", "unknown variant image_url",
+        )
+
+        /** Image problems that a text-only fallback would hide: the model does see images, this one is just bad. */
+        private val IMAGE_FIXABLE = listOf("too large", "too big", "exceeds", "dimension", "resolution", "invalid base64", "could not decode", "corrupt")
+
+        fun isImageRejection(msg: String): Boolean {
+            val m = msg.lowercase()
+            return IMAGE_UNSUPPORTED.any { it in m } && IMAGE_FIXABLE.none { it in m }
+        }
     }
 
     fun buildRequest(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): JsonObject = buildJsonObject {

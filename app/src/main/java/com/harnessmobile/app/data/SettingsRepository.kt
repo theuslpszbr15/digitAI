@@ -56,6 +56,8 @@ data class AppSettings(
     val trustedApps: List<String> = emptyList(),
     /** Turn Digit's Accessibility off by itself when a bank app opens (banks flag sideloaded Accessibility apps). */
     val autoOffInBanks: Boolean = true,
+    /** Local mode: only models on this phone or the local network, no web tools, no cloud sync. */
+    val localOnly: Boolean = false,
     /** Provider and model for generate_image (OpenAI-compatible /images/generations); null provider = the active one. */
     val imageProviderId: String? = null,
     val imageModel: String = "",

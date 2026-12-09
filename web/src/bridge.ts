@@ -112,6 +112,7 @@ export interface Settings {
   routerSimpleProviderId?: string | null;
   imageProviderId?: string | null;
   autoOffInBanks?: boolean;
+  localOnly?: boolean;
   imageModel?: string;
   trustedApps?: string[];
 }
