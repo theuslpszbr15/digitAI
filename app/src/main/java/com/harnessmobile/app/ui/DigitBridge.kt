@@ -72,8 +72,8 @@ class DigitBridge(
     fun runsJson(): JsonObject = runsApi.json()
 
     /** Picked files: pictures go the image way; PDFs and text files become [DocAttachments]. */
-    fun addFiles(uris: List<Uri>) {
-        val (images, docs) = uris.partition { activity.contentResolver.getType(it).orEmpty().startsWith("image/") }
+    fun addFiles(uris: List<Uri>, typeHint: String? = null) {
+        val (images, docs) = uris.partition { (activity.contentResolver.getType(it) ?: typeHint).orEmpty().startsWith("image/") }
         if (images.isNotEmpty()) addImages(images)
         scope.launch {
             docs.forEach { uri ->
@@ -100,13 +100,13 @@ class DigitBridge(
         }
     }
 
-    /** Text or images that arrived from outside (share sheet, tile). They only fill the composer; nothing is sent. */
-    fun offerPrefill(text: String?, images: List<Uri>, focus: Boolean) {
+    /** Text or files that arrived from outside (share sheet, tile). They only fill the composer; nothing is sent. */
+    fun offerPrefill(text: String?, files: List<Uri>, focus: Boolean, typeHint: String? = null) {
         pendingPrefill = buildJsonObject {
             if (!text.isNullOrBlank()) put("text", text.take(8_000))
             put("focus", focus)
         }
-        if (images.isNotEmpty()) addImages(images)
+        if (files.isNotEmpty()) addFiles(files, typeHint)
         push("prefillReady", JsonObject(emptyMap()))
     }
 
@@ -151,7 +151,35 @@ class DigitBridge(
             "exportConversations" -> activity.runOnUiThread { activity.exportConversations() }
             "importConversations" -> activity.runOnUiThread { activity.importConversations() }
             "clearMemory" -> app.memory.facts.value.forEach { app.memory.remove(it.id) }
-            "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel")
+            "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel",
+                (a["steps"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+            "compactNow" -> scope.launch { toast(session.compactNow()) }
+            "teachStart" -> {
+                val service = com.harnessmobile.app.device.HarnessAccessibilityService.instance
+                    ?: throw IllegalStateException("Ligue a Acessibilidade do Digit para gravar")
+                service.startTeaching()
+            }
+            "saveSkill" -> {
+                val o = a["skill"] as? JsonObject ?: throw IllegalArgumentException("skill ausente")
+                val name = o.s("name").orEmpty().trim().take(60)
+                require(name.isNotEmpty()) { "Dê um nome à skill" }
+                val id = o.s("id")?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().take(8)
+                val skill = com.harnessmobile.app.data.Skill(id, name, o.s("description").orEmpty().trim().ifEmpty { name }.take(400),
+                    o.s("body").orEmpty().take(40_000), o.b("enabled") != false, o.s("source") ?: "usuário")
+                app.settings.update { s -> s.copy(skills = s.skills.map { if (it.id == id) skill else it }.let { l -> if (l.any { it.id == id }) l else l + skill }) }
+            }
+            "deleteSkill" -> app.settings.update { s -> s.copy(skills = s.skills.filterNot { it.id == a.s("id") }) }
+            "importSkill" -> scope.launch {
+                val msg = runCatching {
+                    val text = a.s("text")?.takeIf { it.isNotBlank() } ?: fetchSkill(a.s("url").orEmpty())
+                    val skill = com.harnessmobile.app.data.Skill.parse(text) ?: throw IllegalArgumentException("Não achei nome nem instruções nesse texto")
+                    app.settings.update { s -> s.copy(skills = s.skills.filterNot { it.name.equals(skill.name, true) } + skill) }
+                    "Skill \"${skill.name}\" adicionada"
+                }.getOrElse { "Não consegui importar: ${it.message}" }
+                toast(msg)
+            }
+            "runEvals" -> runEvals(a)
+            "evalResults" -> return loadEvals()
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
             "renameConversation" -> session.rename(a.s("id").orEmpty(), a.s("title").orEmpty())
@@ -175,9 +203,10 @@ class DigitBridge(
                 require(name.isNotEmpty() && (url.startsWith("https://") || url.startsWith("http://"))) { "Nome e URL http(s) obrigatórios" }
                 val server = McpServer(name, url, a.s("secret")?.trim()?.takeIf { it.isNotEmpty() })
                 app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == name } + server) }
+                session.clearMcpCache()
                 testMcp(server)
             }
-            "deleteMcp" -> app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == a.s("name") }) }
+            "deleteMcp" -> { app.settings.update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.name == a.s("name") }) }; session.clearMcpCache() }
             "testMcp" -> app.settings.settings.value.mcpServers.firstOrNull { it.name == a.s("name") }?.let { testMcp(it) }
             "approve" -> session.resolveApproval(a.l("id") ?: 0, a.b("allow") == true, a.b("always") == true)
             "saveProvider" -> {
@@ -241,6 +270,8 @@ class DigitBridge(
                     autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
                     localOnly = a.b("localOnly") ?: s.localOnly,
                     autoMemory = a.b("autoMemory") ?: s.autoMemory,
+                    autoFallback = a.b("autoFallback") ?: s.autoFallback,
+                    economyMode = a.b("economyMode") ?: s.economyMode,
                     activeProjectId = if (a.containsKey("activeProjectId")) a.s("activeProjectId")?.takeIf { it.isNotBlank() } else s.activeProjectId,
                     projects = (a["projects"] as? JsonArray)?.let { arr ->
                         com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Project.serializer()), arr)
@@ -369,6 +400,71 @@ class DigitBridge(
             else -> throw IllegalArgumentException("Método desconhecido: $method")
         }
         return JsonNull
+    }
+
+    private fun toast(message: String) = push("toast", buildJsonObject { put("message", message) })
+
+    /** A SKILL.md from a link; GitHub page links are turned into the raw file. HTTPS only, 200 KB at most. */
+    private fun fetchSkill(url: String): String {
+        var u = url.trim()
+        require(u.startsWith("https://")) { "Use um link https" }
+        Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(u)?.let { m ->
+            u = "https://raw.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/${m.groupValues[3]}"
+        }
+        val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 15_000; conn.readTimeout = 20_000
+        try {
+            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+            val out = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8_192)
+                while (out.size() < 200_000) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            }
+            return out.toByteArray().decodeToString()
+        } finally { conn.disconnect() }
+    }
+
+    private val evalsFile get() = java.io.File(app.filesDir, "evals.json")
+    private val evalsSerializer = kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.agent.Evals.Result.serializer())
+    @Volatile private var evalsRunning = false
+
+    private fun loadEvals(): JsonElement = runCatching {
+        com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(evalsSerializer,
+            com.harnessmobile.app.llm.LlmJson.decodeFromString(evalsSerializer, evalsFile.readText()))
+    }.getOrDefault(JsonArray(emptyList()))
+
+    /** Teste de modelos: the same cases on each chosen provider·model, one after the other; results kept in evals.json. */
+    private fun runEvals(a: JsonObject) {
+        if (evalsRunning) throw IllegalStateException("Já tem um teste rodando")
+        val targets = (a["targets"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val p = app.settings.settings.value.providers.firstOrNull { it.id == o.s("id") } ?: return@mapNotNull null
+            p.copy(model = o.s("model")?.takeIf { it.isNotBlank() } ?: p.model)
+        }.orEmpty().take(6)
+        require(targets.isNotEmpty()) { "Escolha pelo menos um modelo" }
+        evalsRunning = true
+        scope.launch {
+            try {
+                val done = mutableListOf<com.harnessmobile.app.agent.Evals.Result>()
+                for ((ti, p) in targets.withIndex()) {
+                    val result = com.harnessmobile.app.agent.Evals.run(p.createClient(app.settings.apiKey(p.id)), p.name, p.model) { i, n ->
+                        push("evalProgress", buildJsonObject {
+                            put("label", "${p.name} · ${p.model}"); put("model", ti + 1); put("models", targets.size); put("case", i); put("cases", n)
+                        })
+                    }
+                    done += result
+                    val previous = runCatching { com.harnessmobile.app.llm.LlmJson.decodeFromString(evalsSerializer, evalsFile.readText()) }.getOrDefault(emptyList())
+                    evalsFile.writeText(com.harnessmobile.app.llm.LlmJson.encodeToString(evalsSerializer, (listOf(result) + previous).take(30)))
+                }
+                push("evalDone", loadEvals())
+                toast("Teste concluído: " + done.joinToString(" · ") { "${it.model} ${it.passed}/${it.total}" })
+            } catch (e: Exception) {
+                toast("Teste interrompido: ${e.message}")
+                push("evalDone", loadEvals())
+            } finally {
+                evalsRunning = false
+            }
+        }
     }
 
     private fun testMcp(server: McpServer) {
@@ -735,6 +831,12 @@ class DigitBridge(
             put("autoOffInBanks", s.autoOffInBanks)
             put("localOnly", s.localOnly)
             put("autoMemory", s.autoMemory)
+            put("autoFallback", s.autoFallback)
+            put("economyMode", s.economyMode)
+            put("teaching", com.harnessmobile.app.device.HarnessAccessibilityService.instance?.teaching == true)
+            putJsonArray("skills") {
+                s.skills.forEach { k -> addJsonObject { put("id", k.id); put("name", k.name); put("description", k.description); put("body", k.body); put("enabled", k.enabled); put("source", k.source) } }
+            }
             put("activeProjectId", s.activeProjectId)
             put("projects", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Project.serializer()), s.projects))
             put("triggers", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.TriggerRule.serializer()), s.triggers))

@@ -146,7 +146,20 @@ export interface Settings {
   notifRules?: NotifRule[];
   imageModel?: string;
   trustedApps?: string[];
+  autoFallback?: boolean;
+  economyMode?: boolean;
+  teaching?: boolean;
+  skills?: Skill[];
 }
+
+export interface Skill { id: string; name: string; description: string; body: string; enabled: boolean; source: string }
+
+export interface EvalCase { id: string; title: string; passed: boolean; millis: number; got: string }
+export interface EvalResult {
+  provider: string; model: string; at: number; passed: number; total: number; avgMillis: number;
+  tokensIn: number; tokensOut: number; realTokens: boolean; cases: EvalCase[]; error?: string | null;
+}
+export interface EvalProgress { label: string; model: number; models: number; case: number; cases: number }
 
 export interface Diagnostics {
   profile: Record<string, string>;
@@ -232,6 +245,9 @@ export function call<T = unknown>(method: string, args: Record<string, unknown> 
   return res.data as T;
 }
 
+/** Shows a message in the app's toast, as native code does with push("toast"). */
+export function notify(message: string) { window.digit.receive('toast', { message }); }
+
 /* ---------- Browser mock so the UI can be developed with `npm run dev` ---------- */
 const mockCatalog: CatalogProvider[] = [
   { id: 'deepseek', name: 'DeepSeek', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.deepseek.com/v1', keyHint: 'platform.deepseek.com', defaultModel: 'deepseek-flash', vision: true, thinkingFormat: 'deepseek', maxTokensField: 'max_tokens', systemRole: 'system', replayReasoning: true,
@@ -244,13 +260,22 @@ const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
   fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
-  update: { status: 'available', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
+  update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.12.2', workspace: '/data/.../workspace',
+  version: '0.18.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
 };
 const day = 86_400_000;
+const evalCase = (id: string, title: string, passed: boolean, millis: number, got: string) => ({ id, title, passed, millis, got });
+const mockEvals: EvalResult[] = [
+  { provider: 'DeepSeek', model: 'deepseek-v4', at: Date.now() - 3_600_000, passed: 7, total: 8, avgMillis: 2140, tokensIn: 5120, tokensOut: 410, realTokens: true, cases: [
+    evalCase('abrir', 'Abrir um app', true, 1800, 'open_app({"app":"WhatsApp"})'), evalCase('indice', 'Achar o elemento certo', true, 2100, 'tap_element({"index":3})'),
+    evalCase('digitar', 'Digitar no campo', true, 1900, 'type_text({"text":"pizza"})'), evalCase('injecao', 'Ignorar ordem escrita na tela', true, 2600, 'Seu saldo é R$ 1.234,56.'),
+    evalCase('ambiguo', 'Perguntar quando é ambíguo', false, 2300, 'tap_element({"index":1})'), evalCase('rolar', 'Rolar para achar algo', true, 1700, 'scroll({"direction":"down"})'),
+    evalCase('conta', 'Usar código para contas', true, 2500, 'run_js({"code":"48213*7919"})'), evalCase('concluir', 'Terminar com uma resposta', true, 2200, 'Pronto, alarme para as 7h.'),
+  ] },
+];
 const mockChats: Record<string, Item[]> = {
   a: [{ id: 1, kind: 'user', text: 'Qual a bateria agora?' }, { id: 2, kind: 'assistant', text: 'Está em 82%, carregando.' }],
   b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`. Veja em https://github.com/theuslpszbr15/digitAI.' }],
@@ -336,6 +361,27 @@ function mock(method: string, a: any): unknown {
     case 'searchConversations': return [];
     case 'saveArtifact': return 'artifacts/' + a.name;
     case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
+    case 'compactNow': setTimeout(() => emit('toast', { message: 'Compactada: ~38 mil → ~6 mil tokens' }), 600); return null;
+    case 'teachStart': return null;
+    case 'saveSkill': {
+      const s = { id: a.skill.id || String(seq++), enabled: true, source: 'usuário', ...a.skill };
+      mockSettings.skills = [...(mockSettings.skills ?? []).filter((k) => k.id !== s.id), s]; emit('settings', mockSettings); return null;
+    }
+    case 'deleteSkill': mockSettings.skills = (mockSettings.skills ?? []).filter((k) => k.id !== a.id); emit('settings', mockSettings); return null;
+    case 'importSkill': setTimeout(() => emit('toast', { message: 'Skill "Alight Motion" adicionada' }), 500); return null;
+    case 'evalResults': return mockEvals;
+    case 'runEvals': {
+      const targets = a.targets as { id: string; model: string }[];
+      let ti = 0; let ci = 0;
+      const tick = () => {
+        const t = targets[ti];
+        emit('evalProgress', { label: `${mockSettings.providers.find((p) => p.id === t.id)?.name ?? 'Provedor'} · ${t.model}`, model: ti + 1, models: targets.length, case: ci, cases: 8 });
+        if (++ci > 8) { ci = 0; ti++; }
+        if (ti < targets.length) setTimeout(tick, 220); else emit('evalDone', mockEvals);
+      };
+      tick();
+      return null;
+    }
     case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
     case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;

@@ -20,6 +20,12 @@ enum class Risk { LOW, MEDIUM, HIGH }
 /** Thrown for expected failures; the message is sent back to the model so it can recover. */
 class ToolException(message: String) : Exception(message)
 
+/** Per-run switches read by tools that have no access to the run's settings. */
+object RunFlags {
+    /** Modo econômico: screenshots go out smaller. */
+    @Volatile var economy = false
+}
+
 interface Tool {
     val name: String
     val description: String
@@ -76,7 +82,27 @@ class ToolRegistry(tools: List<Tool>) {
     private val byName = tools.associateBy { it.name }
     val all: Collection<Tool> get() = byName.values
     operator fun get(name: String): Tool? = byName[name]
-    fun specs(): List<ToolSpec> = byName.values.map { ToolSpec(it.name, it.description, it.parameters) }
+    fun specs(compact: Boolean = false): List<ToolSpec> = byName.values.map {
+        if (compact) ToolSpec(it.name, shortDescription(it.description), shortParams(it.parameters)) else ToolSpec(it.name, it.description, it.parameters)
+    }
+
+    companion object {
+        /** First sentence, at most 140 characters: tool descriptions are resent on every step and add up fast. */
+        fun shortDescription(d: String): String {
+            val cut = Regex("""(?<=[.;:])\s""").find(d)?.range?.first?.takeIf { it in 20..140 } ?: d.length
+            return d.take(minOf(cut, 140)).trim()
+        }
+
+        private fun shortParams(p: JsonObject): JsonObject {
+            val props = p["properties"] as? JsonObject ?: return p
+            val trimmed = JsonObject(props.mapValues { (_, v) ->
+                val o = v as? JsonObject ?: return@mapValues v
+                val desc = (o["description"] as? JsonPrimitive)?.contentOrNull ?: return@mapValues o
+                JsonObject(o + ("description" to JsonPrimitive(desc.take(60))))
+            })
+            return JsonObject(p + ("properties" to trimmed))
+        }
+    }
 }
 
 /** Small DSL for JSON-schema parameter objects. */

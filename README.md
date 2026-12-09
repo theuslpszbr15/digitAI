@@ -58,6 +58,17 @@ Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) 
 ## Atalhos
 
 O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram até lá (abrir o app, tocar em "Projetos", tocar em "Paisagem") viram um atalho, guardado pelo nome dos botões. Na próxima vez que o pedido combinar ("continua a paisagem"), o agente roda o atalho em segundos com `run_shortcut` e só pensa a partir de onde ele termina. Ele também salva atalhos com nome por conta própria (`save_shortcut`) ao chegar num lugar que você deve querer de novo. Os atalhos ficam em **Configurações › Atalhos** e na tela inicial. Cada passo passa pelas mesmas aprovações, e uma tarefa que digitou senha, CPF ou cartão nunca vira atalho.
+
+**Me ensina fazendo** (Atalhos › Começar a gravar): você faz a tarefa uma vez e o Digit grava o app aberto, os botões tocados e o texto digitado, pelo nome. Toque em Salvar na faixa do topo. Senhas não são gravadas.
+
+## Skills, economia e teste de modelos
+
+- **Skills** (Configurações › Skills): manuais por app ou tipo de tarefa. Só o nome e a frase de uso vão em cada pedido; o agente chama `load_skill` quando a tarefa combina. Dá para importar um `SKILL.md` por link, e o agente pode criar uma com `save_skill` (pede aprovação).
+- **Modo econômico** (Agente): descrições de ferramenta curtas, só a tela mais recente no contexto, saídas menores, resumo mais cedo e capturas menores.
+- **Trocar de modelo sozinho** (Agente › Modelos e limites): se o modelo bater no limite diário, ficar sem saldo ou cair, a tarefa continua no reserva e depois em qualquer outro provedor com chave.
+- **Compactar a conversa** (Agente › Conversas): troca o começo de uma conversa longa por um resumo.
+- **Teste de modelos** (Configurações): 8 decisões fixas (abrir app, achar o botão, digitar, ignorar ordem escrita na tela, perguntar quando é ambíguo, rolar, conta com código, concluir). Nada é executado no celular.
+- **Circular** (bloco das Configurações rápidas): circule algo na tela e o recorte abre no Digit para você perguntar.
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

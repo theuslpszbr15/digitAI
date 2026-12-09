@@ -29,8 +29,17 @@ class FallbackClient(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Time allowed before the first byte arrives: queues and "thinking" models are slow to start, then stream steadily. */
     private val firstByteMs: Long = stallMs * 3,
+    /** Further reserves tried in order after [fallback] (other providers with a key), so a daily cap does not end the task. */
+    private val more: List<LlmClient> = emptyList(),
+    /** Called with the index that failed and the one taking over (0 = primary, 1 = [fallback], 2.. = [more]). */
+    private val onChain: (from: Int, to: Int, reason: String) -> Unit = { _, _, _ -> },
     private val onSwitch: (String) -> Unit = {},
 ) : LlmClient {
+    private val chain: List<LlmClient> = listOf(primary) + listOfNotNull(fallback) + more
+
+    /** The model that answered last. A switch sticks for the rest of the run: the failed one is not asked again every step. */
+    @Volatile var current = 0
+        private set
 
     override suspend fun complete(system: String, messages: List<ChatMessage>, tools: List<ToolSpec>): LlmReply =
         completeStreaming(system, messages, tools) {}
@@ -41,16 +50,19 @@ class FallbackClient(
         tools: List<ToolSpec>,
         onText: (String) -> Unit,
     ): LlmReply {
-        var delivered = false
-        try {
-            return guarded { touch ->
-                primary.completeStreaming(system, messages, tools) { delivered = true; touch(); onText(it) }
+        while (true) {
+            val index = current
+            var delivered = false
+            try {
+                return guarded { touch ->
+                    chain[index].completeStreaming(system, messages, tools) { delivered = true; touch(); onText(it) }
+                }
+            } catch (e: LlmException) {
+                if (index + 1 >= chain.size || delivered || !shouldFallBack(e)) throw e
+                current = index + 1
+                onChain(index, index + 1, e.message ?: "falha")
+                onSwitch(e.message ?: "falha")
             }
-        } catch (e: LlmException) {
-            val other = fallback
-            if (other == null || delivered || !shouldFallBack(e)) throw e
-            onSwitch(e.message ?: "falha")
-            return guarded { touch -> other.completeStreaming(system, messages, tools) { touch(); onText(it) } }
         }
     }
 

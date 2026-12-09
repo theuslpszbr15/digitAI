@@ -39,6 +39,9 @@ export default function App() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
+  const [planDraft, setPlanDraft] = useState<string[] | null>(null);
+  const planId = state.plan?.id;
+  useEffect(() => { setPlanDraft(null); }, [planId]);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -257,11 +260,25 @@ export default function App() {
               {state.plan && (
                 <motion.div key={`p${state.plan.id}`} className="approval" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
                   <div className="approval-head"><Icon.shield width={16} height={16} /><span>Plano (nada foi executado ainda)</span></div>
-                  <ol className="sb-plan">{state.plan.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                  {planDraft ? (
+                    <div className="plan-edit">
+                      {planDraft.map((s, i) => (
+                        <div key={i} className="plan-edit-row">
+                          <span className="mono muted small">{i + 1}</span>
+                          <input value={s} aria-label={`Passo ${i + 1}`} onChange={(e) => setPlanDraft(planDraft.map((x, j) => (j === i ? e.target.value : x)))} />
+                          <button className="icon-btn" aria-label={`Tirar o passo ${i + 1}`} onClick={() => setPlanDraft(planDraft.filter((_, j) => j !== i))}><Icon.close width={14} height={14} /></button>
+                        </div>
+                      ))}
+                      <button className="btn sm" onClick={() => setPlanDraft([...planDraft, ''])}><Icon.plus width={14} height={14} /> Passo</button>
+                    </div>
+                  ) : (
+                    <ol className="sb-plan">{state.plan.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                  )}
                   <div className="actions">
-                    <button className="btn" onClick={() => call('decidePlan', { id: state.plan!.id, mode: 'cancel' })}>Cancelar</button>
-                    <button className="btn" onClick={() => call('decidePlan', { id: state.plan!.id, mode: 'step' })}>Passo a passo</button>
-                    <button className="btn primary" onClick={() => call('decidePlan', { id: state.plan!.id, mode: 'all' })}>Aprovar tudo</button>
+                    <button className="btn" onClick={() => { setPlanDraft(null); call('decidePlan', { id: state.plan!.id, mode: 'cancel' }); }}>Cancelar</button>
+                    {!planDraft && <button className="btn" onClick={() => setPlanDraft([...state.plan!.steps])}>Editar</button>}
+                    <button className="btn" onClick={() => { call('decidePlan', { id: state.plan!.id, mode: 'step', steps: planDraft ?? undefined }); setPlanDraft(null); }}>Passo a passo</button>
+                    <button className="btn primary" onClick={() => { call('decidePlan', { id: state.plan!.id, mode: 'all', steps: planDraft ?? undefined }); setPlanDraft(null); }}>Aprovar tudo</button>
                   </div>
                 </motion.div>
               )}

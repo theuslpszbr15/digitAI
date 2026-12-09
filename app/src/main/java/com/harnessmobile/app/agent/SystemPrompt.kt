@@ -14,6 +14,8 @@ object SystemPrompt {
         unattended: Boolean = false,
         shortcuts: List<Shortcut> = emptyList(),
         lastPlace: String? = null,
+        skills: List<com.harnessmobile.app.data.Skill> = emptyList(),
+        economy: Boolean = false,
     ): String = buildString {
         appendLine(
             """
@@ -78,6 +80,16 @@ object SystemPrompt {
                 appendLine("- \"${s.name}\"" + (if (s.app.isNotBlank()) " · app ${s.app}" else "") + " · ${s.steps.size} passos" + (if (s.needsReview) " · falhou nas últimas vezes" else ""))
             }
             appendLine("Ao chegar num lugar que o usuário deve querer de novo (um projeto, uma conversa, uma tela funda), salve com save_shortcut antes de continuar.")
+        }
+        if (skills.isNotEmpty()) {
+            appendLine()
+            appendLine("SKILLS (instruções do usuário para apps e tipos de tarefa; se a tarefa combinar, chame load_skill antes de começar)")
+            skills.take(40).forEach { appendLine("- ${it.name}: ${it.description.take(200)}") }
+        }
+        if (economy) {
+            appendLine()
+            appendLine("MODO ECONÔMICO: o usuário quer gastar poucos tokens. Use read_screen (texto) e só peça screenshot se o texto não bastar; " +
+                "não leia a tela de novo sem ter agido; prefira atalhos; respostas e frases curtas.")
         }
         if (!lastPlace.isNullOrBlank()) {
             appendLine()

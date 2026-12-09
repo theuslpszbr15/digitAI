@@ -109,22 +109,33 @@ class MainActivity : ComponentActivity() {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                 val stream = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                bridge.offerPrefill(text, listOfNotNull(stream).filter { intent.type?.startsWith("image/") == true }, focus = true)
+                bridge.offerPrefill(text, listOfNotNull(stream), focus = true, typeHint = intent.type)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val streams = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                bridge.offerPrefill(intent.getStringExtra(Intent.EXTRA_TEXT), streams.orEmpty().take(ImageAttachments.MAX_ATTACHMENTS), focus = true)
+                bridge.offerPrefill(intent.getStringExtra(Intent.EXTRA_TEXT), streams.orEmpty().take(ImageAttachments.MAX_ATTACHMENTS), focus = true, typeHint = intent.type)
             }
             else -> when {
                 intent.getBooleanExtra(EXTRA_VOICE, false) -> window.decorView.postDelayed({ startVoice() }, 500)
                 intent.getBooleanExtra(EXTRA_QUICK, false) -> bridge.offerPrefill(null, emptyList(), focus = true)
+                intent.getStringExtra(EXTRA_CIRCLE) != null -> {
+                    val file = java.io.File(intent.getStringExtra(EXTRA_CIRCLE)!!)
+                    // Only pictures Digit itself wrote to its cache are accepted here.
+                    if (file.canonicalPath.startsWith(java.io.File(cacheDir, "circle").canonicalPath) && file.exists()) {
+                        bridge.offerPrefill("Sobre o que circulei: ", emptyList(), focus = true)
+                        bridge.addImages(listOf(Uri.fromFile(file)))
+                    }
+                }
+                intent.getStringExtra(EXTRA_NOTICE) != null -> push("toast", buildJsonObject { put("message", intent.getStringExtra(EXTRA_NOTICE)!!.take(300)) })
             }
         }
         // Handled once: a rotation or a task switch must not refill the composer.
         intent.action = null
         intent.removeExtra(EXTRA_QUICK)
         intent.removeExtra(EXTRA_VOICE)
+        intent.removeExtra(EXTRA_CIRCLE)
+        intent.removeExtra(EXTRA_NOTICE)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -335,6 +346,8 @@ class MainActivity : ComponentActivity() {
         const val APP_HOST = "appassets.androidplatform.net"
         const val EXTRA_QUICK = "digit.quick"
         const val EXTRA_VOICE = "digit.voice"
+        const val EXTRA_CIRCLE = "digit.circle"
+        const val EXTRA_NOTICE = "digit.notice"
         private val ONE_OFF_EVENTS = setOf("attachment", "attachmentError", "voice", "prefillReady")
     }
 }

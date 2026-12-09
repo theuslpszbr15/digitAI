@@ -64,6 +64,8 @@ class AgentLoop(
     /** Saved paths the model can replay with run_shortcut, and the recorder that turns this run into a new one. */
     private val shortcuts: ShortcutStore? = null,
     private val recorder: ShortcutRecorder? = null,
+    /** Modo econômico: short tool descriptions and only the newest screen kept whole. */
+    private val economy: Boolean = false,
 ) {
     private val policy = policy ?: PolicyEngine(confirmOptional = requireApproval)
     private var tokens = 0
@@ -80,12 +82,12 @@ class AgentLoop(
     }
 
     private suspend fun steps(history: MutableList<ChatMessage>) {
-        val specs = tools.specs()
+        val specs = tools.specs(compact = economy)
         for (step in 1..maxSteps) {
             pauseGate()
             steering().forEach { history += ChatMessage.User("[Correção do usuário enquanto você trabalhava] $it") }
             onEvent(AgentEvent.Thinking(step))
-            val trimmed = Compaction.dropStaleScreens(pruneImages(history, keepImages))
+            val trimmed = Compaction.dropStaleScreens(pruneImages(history, keepImages), keep = if (economy) 1 else 2)
             history.clear()
             history.addAll(trimmed)
             Compaction.compact(client, systemPrompt, history, contextBudgetTokens)?.let { onEvent(AgentEvent.Compacted(it)) }

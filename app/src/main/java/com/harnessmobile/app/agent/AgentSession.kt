@@ -241,7 +241,34 @@ class AgentSession(private val app: HarnessApp) {
     @Volatile private var lastAsk: Pair<String, String>? = null
     private var recorder: TraceRecorder? = null
 
-    fun decidePlan(id: Long, mode: String) { if (_plan.value?.id == id) planAnswer?.complete(mode) }
+    /** Steps the user changed on the plan card before approving; null keeps the model's plan. */
+    @Volatile private var editedPlan: List<String>? = null
+
+    fun decidePlan(id: Long, mode: String, steps: List<String>? = null) {
+        if (_plan.value?.id != id) return
+        editedPlan = steps?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(30)?.takeIf { it.isNotEmpty() }
+        planAnswer?.complete(mode)
+    }
+
+    /**
+     * Compactar agora: replaces everything before the last request with a model-written summary, so the next requests
+     * of a long conversation cost less. Returns what happened, for a toast.
+     */
+    suspend fun compactNow(): String {
+        if (_running.value) return "Espere a tarefa terminar"
+        val provider = app.settings.settings.value.activeProvider ?: return "Configure um provedor primeiro"
+        val before = Compaction.estimateTokens("", history)
+        if (history.size < 4 || before < 2_000) return "A conversa ainda é curta; não há o que compactar"
+        val client = provider.createClient(app.settings.apiKey(provider.id))
+        val work = history.toMutableList()
+        val did = Compaction.compact(client, "", work, budget = (before / 3).coerceAtLeast(1_500))
+        val after = Compaction.estimateTokens("", work)
+        if (did == null || after >= before) return "Não consegui reduzir a conversa"
+        history.clear(); history.addAll(work)
+        persist()
+        add(UiItem.Info(nextId(), "Conversa compactada: ~${before / 1000} mil → ~${maxOf(1, after / 1000)} mil tokens por pedido ($did)."))
+        return "Compactada: ~${before / 1000} mil → ~${maxOf(1, after / 1000)} mil tokens"
+    }
 
     private val hooks = object : AgentHooks {
         override suspend fun ask(question: String, options: List<String>): String {
@@ -282,14 +309,15 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + com.harnessmobile.app.tools.RunJs(app) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.skillTools(app.settings) + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
-                withTimeout(15_000) {
+                val key = "${server.name}|${server.url}|${server.secret}"
+                mcpCache[key]?.takeIf { System.currentTimeMillis() - it.first < MCP_CACHE_MS }?.second ?: withTimeout(15_000) {
                     val headers = server.secret?.let { app.settings.integrationToken(it) }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
                     mcpTools(server, McpClient(server.url, headers))
-                }
+                }.also { mcpCache[key] = System.currentTimeMillis() to it }
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException) {
                     add(UiItem.Info(nextId(), "MCP ${server.name}: sem resposta em 15 s", isError = true)); emptyList()
@@ -304,7 +332,12 @@ class AgentSession(private val app: HarnessApp) {
 
     val workspace: File by lazy { File(app.filesDir, "workspace").apply { mkdirs() } }
 
+    /** MCP tool lists per server: asking every server on every request added up to 15 s before the first step. */
+    private val mcpCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<com.harnessmobile.app.tools.Tool>>>()
+    fun clearMcpCache() = mcpCache.clear()
+
     private companion object {
+        const val MCP_CACHE_MS = 10 * 60_000L
         const val WAKE_LOCK_MS = 15 * 60_000L
         /** Hard ceiling for one real run; the run stops and records why instead of running forever. */
         const val RUN_TIME_LIMIT_MS = 15 * 60_000L
@@ -341,6 +374,10 @@ class AgentSession(private val app: HarnessApp) {
         val chosen = routed ?: active
         // A provider that hit its daily quota stays closed until it resets: go straight to the reserve if there is one.
         val reserveOpen = settings.fallbackProvider?.takeIf { it.id != chosen?.id && it.blockedUntil <= System.currentTimeMillis() && app.settings.hasApiKey(it.id) }
+            ?: settings.providers.takeIf { settings.autoFallback }?.firstOrNull {
+                it.id != chosen?.id && it.blockedUntil <= System.currentTimeMillis() && app.settings.hasApiKey(it.id) &&
+                    (!settings.localOnly || it.isLocal) && (images.isEmpty() || it.seesImages)
+            }
         val capped = chosen != null && chosen.blockedUntil > System.currentTimeMillis()
         val provider = if (capped && reserveOpen != null) reserveOpen else chosen
         if (_currentId.value == null) {
@@ -444,12 +481,25 @@ class AgentSession(private val app: HarnessApp) {
                 // A routed request falls back to the active model; otherwise to the reserve model of Agente.
                 val backup = (if (routed != null) active else settings.fallbackProvider)?.takeIf { !settings.localOnly || it.isLocal }
                 val reserve = backup?.let { it.createClient(app.settings.apiKey(it.id)) }
-                val client = FallbackClient(primary, reserve, settings.stallSeconds * 1000L) { reason ->
-                    if ("402" in reason || "balance" in reason.lowercase()) markNoBalance(provider.id)
-                    if ("429" in reason) markCapped(provider.id, reason)
-                    add(UiItem.Info(nextId(), "Modelo principal indisponível ($reason). Usando ${backup?.model}."))
-                    rec.note("Modelo reserva assumiu: $reason")
+                // Then, with "Trocar sozinho", every other provider that has a key and is not at its daily limit.
+                val now0 = System.currentTimeMillis()
+                val extras = if (!settings.autoFallback) emptyList() else settings.providers.filter { p ->
+                    p.id != provider.id && p.id != backup?.id && p.blockedUntil <= now0 && app.settings.hasApiKey(p.id) &&
+                        (!settings.localOnly || p.isLocal) && (images.isEmpty() || p.seesImages) && p.caps[p.model]?.tools != false
                 }
+                val chainProviders = listOf(provider) + listOfNotNull(backup) + extras
+                val client = FallbackClient(
+                    primary, reserve, settings.stallSeconds * 1000L,
+                    more = extras.map { it.createClient(app.settings.apiKey(it.id)) },
+                    onChain = { from, to, reason ->
+                        val failed = chainProviders[from]
+                        val next = chainProviders[to]
+                        if ("402" in reason || "balance" in reason.lowercase()) markNoBalance(failed.id)
+                        markCapped(failed.id, reason)
+                        add(UiItem.Info(nextId(), "${failed.name} · ${failed.model} indisponível (${reason.take(120)}). Continuando com ${next.name} · ${next.model}."))
+                        rec.note("Reserva assumiu: ${next.name} · ${next.model} ($reason)")
+                    },
+                )
                 var stepwise = false
                 if (plan && !unattended) {
                     _status.value = "Planejando (nada é executado)…"
@@ -457,6 +507,7 @@ class AgentSession(private val app: HarnessApp) {
                         ?.let(com.harnessmobile.app.tools.SensitiveData::mask)
                     val steps = Planner.plan(client, prompt, screen)
                     val request = PlanRequest(nextId(), steps)
+                    editedPlan = null
                     val answer = CompletableDeferred<String>().also { planAnswer = it }
                     _plan.value = request
                     _status.value = "Aguardando você aprovar o plano"
@@ -467,9 +518,12 @@ class AgentSession(private val app: HarnessApp) {
                         return@launch
                     }
                     stepwise = mode == "step"
-                    add(UiItem.Info(nextId(), "Plano aprovado (${steps.size} passos${if (stepwise) ", passo a passo" else ""}):\n" +
-                        steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")))
-                    history[history.lastIndex] = ChatMessage.User(Planner.approvedPrompt(prompt, steps), images)
+                    val edited = editedPlan?.takeIf { it != steps }
+                    val finalSteps = edited ?: steps
+                    if (edited != null) rec.note("Plano editado pelo usuário")
+                    add(UiItem.Info(nextId(), "Plano ${if (edited != null) "editado e " else ""}aprovado (${finalSteps.size} passos${if (stepwise) ", passo a passo" else ""}):\n" +
+                        finalSteps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")))
+                    history[history.lastIndex] = ChatMessage.User(Planner.approvedPrompt(prompt, finalSteps), images)
                 }
                 val policy = PolicyEngine(
                     confirmOptional = settings.confirmSensitive,
@@ -501,12 +555,16 @@ class AgentSession(private val app: HarnessApp) {
                         unattended,
                         shortcuts = ShortcutRules.relevant(app.shortcuts.all.value, prompt),
                         lastPlace = lastPlace,
+                        skills = settings.skills.filter { it.enabled },
+                        economy = settings.economyMode,
                     ),
                     maxSteps = settings.maxSteps,
+                    maxToolOutputChars = if (settings.economyMode) 5_000 else 12_000,
                     approver = ::requestApproval,
                     // A small model cannot take the slider's budget: never plan for more than 60% of its real window.
-                    contextBudgetTokens = provider.contextWindow.takeIf { it > 0 }
-                        ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens,
+                    contextBudgetTokens = (provider.contextWindow.takeIf { it > 0 }
+                        ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens)
+                        .let { if (settings.economyMode) minOf(it, 20_000) else it },
                     onEvent = { rec.on(it); onEvent(it); if (settings.recordFrames) captureFrame(it, trace) },
                     policy = policy,
                     limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit),
@@ -514,7 +572,10 @@ class AgentSession(private val app: HarnessApp) {
                     steering = ::drainSteering,
                     shortcuts = app.shortcuts,
                     recorder = shortcutRec,
+                    economy = settings.economyMode,
                 )
+                com.harnessmobile.app.tools.RunFlags.economy = settings.economyMode
+                if (settings.economyMode) rec.note("Modo econômico")
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
                 // A task that finished on its own becomes a shortcut the next similar request can replay.

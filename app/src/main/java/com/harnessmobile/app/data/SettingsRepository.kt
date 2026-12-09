@@ -71,6 +71,12 @@ data class AppSettings(
     val activeProjectId: String? = null,
     /** Gatilhos: a routine that runs when the phone starts charging, a headset is plugged in or Wi-Fi connects. */
     val triggers: List<TriggerRule> = emptyList(),
+    /** When the main model and the reserve fail (limit, no balance, down), try any other provider that has a key. */
+    val autoFallback: Boolean = true,
+    /** Modo econômico: shorter tool descriptions, one screen kept, smaller tool outputs, earlier summaries, smaller screenshots. */
+    val economyMode: Boolean = false,
+    /** Skills: instruction packs the agent loads with load_skill when a task matches their description. */
+    val skills: List<Skill> = emptyList(),
     /** Provider and model for generate_image (OpenAI-compatible /images/generations); null provider = the active one. */
     val imageProviderId: String? = null,
     val imageModel: String = "",
@@ -179,3 +185,37 @@ data class Project(val id: String, val name: String, val instructions: String = 
 /** [event]: "charging", "headset", "wifi". The routine runs like a scheduled task (anything that asks is refused). */
 @kotlinx.serialization.Serializable
 data class TriggerRule(val id: String, val event: String, val routine: String, val enabled: Boolean = true)
+
+/** A skill: [description] says when to use it (it goes in every prompt); [body] is loaded only on demand. */
+@kotlinx.serialization.Serializable
+data class Skill(val id: String, val name: String, val description: String, val body: String, val enabled: Boolean = true, val source: String = "usuário") {
+    companion object {
+        /**
+         * Reads a SKILL.md: YAML-like front matter with name and description, then the instructions. Without front
+         * matter, the first heading is the name and the first paragraph the description.
+         */
+        fun parse(text: String, id: String = java.util.UUID.randomUUID().toString().take(8), source: String = "usuário"): Skill? {
+            val t = text.replace("\r\n", "\n").trim()
+            if (t.isEmpty()) return null
+            var name: String? = null
+            var description: String? = null
+            var body = t
+            if (t.startsWith("---")) {
+                val end = t.indexOf("\n---", 3)
+                if (end > 0) {
+                    t.substring(3, end).lines().forEach { line ->
+                        val k = line.substringBefore(':').trim().lowercase()
+                        val v = line.substringAfter(':', "").trim().trim('"', '\'')
+                        if (k == "name" && v.isNotEmpty()) name = v
+                        if (k == "description" && v.isNotEmpty()) description = v
+                    }
+                    body = t.substring(end + 4).trim()
+                }
+            }
+            if (name == null) name = body.lineSequence().firstOrNull { it.startsWith("#") }?.trimStart('#', ' ')
+            if (description == null) description = body.split(Regex("\n\\s*\n")).map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }?.replace('\n', ' ')
+            val n = name?.take(60)?.takeIf { it.isNotBlank() } ?: return null
+            return Skill(id, n, (description ?: n).take(400), body.take(40_000), source = source)
+        }
+    }
+}

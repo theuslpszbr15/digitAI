@@ -21,6 +21,27 @@ class ExplainTileService : TileService() {
     override fun onClick() = DigitActions.explainScreen(this)
 }
 
+/** Quick Settings tile "Circular": draw around something on screen and ask Digit about it. */
+class CircleTileService : TileService() {
+    override fun onStartListening() {
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = "Circular"
+            if (Build.VERSION.SDK_INT >= 29) subtitle = "Perguntar sobre a tela"
+            updateTile()
+        }
+    }
+
+    override fun onClick() {
+        val service = com.harnessmobile.app.device.HarnessAccessibilityService.instance
+        if (service == null) {
+            com.harnessmobile.app.agent.AgentService.postMessage(this, "Digit", "Ligue a Acessibilidade do Digit para circular coisas na tela.")
+            return
+        }
+        service.startCircle()
+    }
+}
+
 /** Quick Settings tile "Falar com o Digit": opens the app already listening. */
 class VoiceTileService : TileService() {
     override fun onStartListening() {

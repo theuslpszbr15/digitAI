@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { call, onNative } from '../bridge';
+import { call, notify, onNative } from '../bridge';
 import { Icon } from './Icons';
 import { HoldButton } from './ui';
 
@@ -32,21 +32,34 @@ export function stepText(s: ShortcutStep): string {
 }
 
 /** Configurações › Atalhos: paths the agent learned, to rename, delete or run again. */
-export function ShortcutsPanel({ onRun }: { onRun: (name: string) => void }) {
+export function ShortcutsPanel({ onRun, teaching }: { onRun: (name: string) => void; teaching?: boolean }) {
   const [list, setList] = useState<Shortcut[]>(loadShortcuts);
   const [open, setOpen] = useState<string | null>(null);
   const refresh = () => setList(loadShortcuts());
   useEffect(() => onNative((type) => { if (type === 'state') refresh(); }), []);
+  const teach = (
+    <div className="pcard teach-card">
+      <div className="pcard-head"><span className="pcard-name">Me ensina fazendo</span></div>
+      <div className="pcard-meta">Faça a tarefa você mesmo uma vez: o Digit vai para a tela inicial e grava o app que você abrir, os botões que tocar e o que digitar. Toque em Salvar na faixa do topo quando terminar. Senhas não são gravadas.</div>
+      <div className="row-actions">
+        <button className="btn primary" disabled={teaching} onClick={() => { try { call('teachStart'); } catch (e) { notify((e as Error).message); } }}>
+          {teaching ? 'Gravando…' : 'Começar a gravar'}
+        </button>
+      </div>
+    </div>
+  );
   if (list.length === 0) {
     return (
       <div className="stack">
         <p className="muted sec-lead">Nenhum atalho ainda. Quando uma tarefa termina bem, o caminho que o agente fez (abrir o app, entrar no projeto…) vira um atalho, e na próxima vez ele repete em segundos em vez de procurar tudo de novo. Também dá para pedir: "salva esse caminho como atalho".</p>
+        {teach}
       </div>
     );
   }
   return (
     <div className="stack">
       <p className="muted sec-lead">Caminhos que o agente já fez e repete sem pensar. Enviar, pagar e apagar continuam pedindo aprovação.</p>
+      {teach}
       {list.map((s) => (
         <div key={s.id} className={`pcard ${s.failures >= 3 ? 'warn' : ''}`}>
           <div className="pcard-head" onClick={() => setOpen(open === s.id ? null : s.id)}>

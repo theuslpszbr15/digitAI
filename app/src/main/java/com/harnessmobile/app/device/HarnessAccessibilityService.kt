@@ -42,6 +42,15 @@ class HarnessAccessibilityService : AccessibilityService() {
     }
 
     private var triggers: TriggerWatcher? = null
+    private val teach by lazy { TeachController(this) }
+    private val circle by lazy { CircleController(this) }
+
+    /** Me ensina fazendo: goes to the home screen and records what the user does until Salvar or Cancelar. */
+    fun startTeaching() = teach.start()
+    val teaching get() = teach.active
+
+    /** Circule pra perguntar (Quick Settings tile). */
+    fun startCircle() = circle.start()
 
     override fun onDestroy() {
         triggers?.stop(); triggers = null
@@ -106,6 +115,7 @@ class HarnessAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null && teach.active) runCatching { teach.onEvent(event) }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         // Banks treat any sideloaded app with Accessibility on as malware and may lock the account. When a bank app
@@ -474,10 +484,15 @@ class HarnessAccessibilityService : AccessibilityService() {
         return out
     }
 
-    /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
-    suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {
+    /** Full-resolution capture with passwords and card fields blacked out (Circule pra perguntar). */
+    suspend fun captureMasked(): Bitmap {
+        val raw = capture()
+        return withContext(Dispatchers.Default) { maskSensitive(raw) }
+    }
+
+    private suspend fun capture(): Bitmap =
         // The bubble steps aside for the capture: the model and the approval card see only the real screen.
-        val bitmap = bubble.hiddenWhile { suspendCancellableCoroutine<Bitmap> { cont ->
+        bubble.hiddenWhile { suspendCancellableCoroutine<Bitmap> { cont ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
                     val buffer = result.hardwareBuffer
@@ -493,6 +508,10 @@ class HarnessAccessibilityService : AccessibilityService() {
                 }
             })
         } }
+
+    /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
+    suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {
+        val bitmap = capture()
         return withContext(Dispatchers.Default) {
             val masked = maskSensitive(bitmap)
             val scale = minOf(1f, maxSide.toFloat() / maxOf(masked.width, masked.height))

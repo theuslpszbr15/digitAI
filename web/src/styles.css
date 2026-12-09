@@ -625,3 +625,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .health-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .health-grid > div { display: grid; gap: 2px; }
 .health-grid .mono { font-size: 15px; }
+
+/* v0.18: plano editável, teste de modelos, ensinar fazendo */
+.plan-edit { display: flex; flex-direction: column; gap: 8px; }
+.plan-edit-row { display: grid; grid-template-columns: 16px 1fr 32px; align-items: center; gap: 8px; }
+.plan-edit-row input { height: 40px; font-size: 14px; }
+.plan-edit .btn.sm { align-self: flex-start; gap: 4px; }
+.eval-progress { display: flex; flex-direction: column; gap: 8px; }
+.eval-progress .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 0; }
+.eval-progress .bar span { display: block; height: 100%; background: var(--txt); border-radius: 2px; transition: width 0.2s var(--ease); }
+.eval-score { font-size: 15px; color: var(--sub); padding-right: 8px; font-variant-numeric: tabular-nums; }
+.eval-score.top { color: var(--live); }
+.eval-cases { list-style: none; margin: 4px 0 0; padding: 0 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.eval-cases li { display: flex; align-items: flex-start; gap: 8px; }
+.eval-cases li > span:first-child { padding-top: 2px; }
+.eval-cases li.ok > span:first-child { color: var(--live); }
+.eval-cases li.bad > span:first-child { color: var(--danger); }
+.eval-cases .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.teach-card { cursor: default; }
+.switch-inline { display: flex; align-items: center; padding-right: 8px; }
+.switch-inline input { width: 20px; height: 20px; accent-color: var(--txt); }

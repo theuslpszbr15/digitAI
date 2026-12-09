@@ -6,13 +6,14 @@ import { Icon } from './Icons';
 import { InstallGuide } from './InstallGuide';
 import { BrowserPanel } from './BrowserPanel';
 import { ShortcutsPanel } from './Shortcuts';
+import { EvalsPanel, SkillsPanel } from './Skills';
 import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
@@ -21,6 +22,8 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
   { key: 'projects', label: 'Projetos', icon: 'file', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? `${s.projects?.length ?? 0} projeto(s)` },
   { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
+  { key: 'skills', label: 'Skills', icon: 'book', sub: (s) => (s.skills?.length ? `${s.skills.filter((k) => k.enabled).length} ligada(s)` : 'Manuais de apps que o agente carrega sozinho') },
+  { key: 'evals', label: 'Teste de modelos', icon: 'check', sub: () => 'Qual modelo acerta mais e gasta menos' },
   { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
   { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
@@ -93,7 +96,9 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               {tab === 'perms' && <Perms settings={settings} />}
         {tab === 'browser' && <BrowserPanel />}
         {tab === 'projects' && <ProjectsPanel settings={settings} />}
-        {tab === 'shortcuts' && <ShortcutsPanel onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
+        {tab === 'shortcuts' && <ShortcutsPanel teaching={!!settings.teaching} onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
+        {tab === 'skills' && <SkillsPanel settings={settings} />}
+        {tab === 'evals' && <EvalsPanel settings={settings} />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -395,6 +400,12 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.autoMemory ?? true}
             onChange={(v) => call('updateAgent', { autoMemory: v })}
           />
+          <Toggle
+            label="Modo econômico"
+            hint="Gasta menos tokens: descrições de ferramenta curtas, só a tela mais recente no contexto, saídas menores, resumo da conversa mais cedo e capturas menores. Pode errar um pouco mais em telas complicadas"
+            value={settings.economyMode ?? false}
+            onChange={(v) => call('updateAgent', { economyMode: v })}
+          />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
@@ -458,6 +469,12 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
               ))}
             </select>
           </Field>
+          <Toggle
+            label="Trocar de modelo sozinho"
+            hint="Se o modelo em uso e o reserva baterem no limite, ficarem sem saldo ou saírem do ar, a tarefa continua no próximo provedor com chave, sem você precisar mandar de novo"
+            value={settings.autoFallback ?? true}
+            onChange={(v) => call('updateAgent', { autoFallback: v })}
+          />
           <Field label="Roteador: modelo para pedidos simples" hint="Pedidos curtos de um passo (abrir app, ligar lanterna, ver a hora) vão para este modelo, mais barato, rápido ou local; o resto vai para o modelo em uso. Se ele falhar, o modelo em uso assume">
             <select value={settings.routerSimpleProviderId ?? ''} onChange={(e) => call('updateAgent', { routerSimpleProviderId: e.target.value })}>
               <option value="">Desligado</option>
@@ -497,6 +514,10 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           <div className="row-actions">
             <button className="btn" onClick={() => call('exportConversations')}>Exportar</button>
             <button className="btn" onClick={() => call('importConversations')}>Importar</button>
+          </div>
+          <p className="muted small">Conversa longa ficando cara? Compactar troca o começo da conversa aberta por um resumo; os próximos pedidos dela gastam bem menos.</p>
+          <div className="row-actions">
+            <button className="btn" onClick={() => call('compactNow')}>Compactar a conversa aberta</button>
           </div>
         </div>
       </Group>

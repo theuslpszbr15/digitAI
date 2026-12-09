@@ -77,4 +77,18 @@ class FallbackClientTest {
         val slow = Fake("p") { onText -> repeat(8) { delay(100); onText("x") }; ok }
         assertEquals("pronto", run(slow, null).text)
     }
+
+    @Test
+    fun `walks the reserve chain and sticks to the one that answered`() = runBlocking {
+        val capped = Fake("p") { throw LlmException("Daily prompt token cap reached", 429) }
+        val reserveDown = Fake("r") { throw LlmException("HTTP 503", 503) }
+        val third = Fake("t") { ok }
+        val hops = mutableListOf<Pair<Int, Int>>()
+        val client = FallbackClient(capped, reserveDown, stallMs = 300, watchIntervalMs = 50, more = listOf(third), onChain = { a, b, _ -> hops += a to b })
+        assertEquals("pronto", client.complete("s", emptyList(), emptyList()).text)
+        assertEquals("pronto", client.complete("s", emptyList(), emptyList()).text)
+        assertEquals(listOf(0 to 1, 1 to 2), hops)
+        assertEquals(1, capped.calls)
+        assertEquals(2, third.calls)
+    }
 }

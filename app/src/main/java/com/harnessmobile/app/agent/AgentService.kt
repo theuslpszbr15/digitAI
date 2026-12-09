@@ -64,6 +64,12 @@ class AgentService : Service() {
                 if (question != null) nm.notify(NOTIF_QUESTION, questionNotification(question)) else nm.cancel(NOTIF_QUESTION)
             }
         }
+        // The title follows what the agent says it is doing; the bar, the step; paused/resumed swaps the button.
+        scope.launch {
+            combine(session.intent, session.paused, session.tokens) { _, _, _ -> }.collect {
+                if (session.running.value) nm.notify(NOTIF_PROGRESS, progressNotification(session.status.value))
+            }
+        }
     }
 
     private data class Quad(val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?)
@@ -107,16 +113,27 @@ class AgentService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun progressNotification(status: String): Notification =
-        Notification.Builder(this, CHANNEL_PROGRESS)
+    private fun progressNotification(status: String): Notification {
+        val session = (application as HarnessApp).session
+        val max = (application as HarnessApp).settings.settings.value.maxSteps.coerceAtLeast(1)
+        val step = session.currentStep.coerceIn(0, max)
+        val paused = session.paused.value
+        val tokens = session.tokens.value
+        val builder = Notification.Builder(this, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Agente trabalhando")
+            .setContentTitle(session.intent.value ?: "Agente trabalhando")
             .setContentText(status)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent())
             .addAction(Notification.Action.Builder(null, "Parar", actionIntent(ACTION_STOP, 1)).build())
-            .build()
+            .addAction(Notification.Action.Builder(null, if (paused) "Continuar" else "Pausar", actionIntent(if (paused) ACTION_RESUME else ACTION_PAUSE, 4)).build())
+        if (step > 0) builder.setProgress(max, step, false).setSubText("Passo $step de $max" + if (tokens > 0) " · ${tokenText(tokens)}" else "")
+        else builder.setProgress(0, 0, true)
+        return builder.build()
+    }
+
+    private fun tokenText(t: Int) = if (t >= 1_000_000) "%.1f mi tokens".format(t / 1_000_000.0) else "${(t + 500) / 1000} mil tokens"
 
     private fun approvalNotification(request: ApprovalRequest): Notification =
         Notification.Builder(this, CHANNEL_APPROVAL)
@@ -142,6 +159,8 @@ class AgentService : Service() {
         const val ACTION_ALLOW = "com.harnessmobile.app.ALLOW"
         const val ACTION_DENY = "com.harnessmobile.app.DENY"
         const val ACTION_ANSWER = "com.harnessmobile.app.ANSWER"
+        const val ACTION_PAUSE = "com.harnessmobile.app.PAUSE"
+        const val ACTION_RESUME = "com.harnessmobile.app.RESUME"
         const val EXTRA_ID = "id"
         const val EXTRA_TEXT = "text"
         private val messageIds = java.util.concurrent.atomic.AtomicInteger(100)
@@ -178,6 +197,8 @@ class AgentActionReceiver : BroadcastReceiver() {
         val id = intent.getLongExtra(AgentService.EXTRA_ID, 0)
         when (intent.action) {
             AgentService.ACTION_STOP -> session.stop()
+            AgentService.ACTION_PAUSE -> session.pause(true)
+            AgentService.ACTION_RESUME -> session.pause(false)
             AgentService.ACTION_ALLOW -> session.resolveApproval(id, true)
             AgentService.ACTION_DENY -> session.resolveApproval(id, false)
             AgentService.ACTION_ANSWER -> session.answerQuestion(id, intent.getStringExtra(AgentService.EXTRA_TEXT).orEmpty())

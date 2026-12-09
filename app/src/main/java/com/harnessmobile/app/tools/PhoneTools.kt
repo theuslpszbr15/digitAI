@@ -34,7 +34,7 @@ private object Screenshot : Tool {
         "Captura a tela como imagem. Use quando read_screen não mostrar o que você precisa (jogos, imagens, mapas, WebViews)."
     override val parameters = schema {}
     override suspend fun execute(args: JsonObject): ToolOutput {
-        val (image, info) = HarnessAccessibilityService.require().screenshot()
+        val (image, info) = HarnessAccessibilityService.require().screenshot(maxSide = if (RunFlags.economy) 720 else 1280)
         return ToolOutput(info, image)
     }
 }

@@ -4,6 +4,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.18.0] — 2026-12-09
+
+### Novo
+- **Trocar de modelo sozinho**: se o modelo bater no limite diário, ficar sem saldo ou cair, a tarefa continua no reserva e depois em qualquer outro provedor com chave, e fica nele até o fim (antes voltava a tentar o principal a cada passo). Se o principal já está no limite, o pedido começa direto em outro.
+- **Modo econômico** (Agente): descrições de ferramenta curtas, só a tela mais recente no contexto, saídas menores, resumo da conversa a partir de 20 mil tokens e capturas menores.
+- **Compactar a conversa** (Agente › Conversas): troca o começo de uma conversa longa por um resumo.
+- **Plano editável**: no cartão do plano, "Editar" deixa mudar, tirar e adicionar passos antes de aprovar.
+- **Me ensina fazendo** (Atalhos): você faz a tarefa uma vez e o Digit grava como atalho (app, botões e texto, pelo nome). Senhas não são gravadas.
+- **Circular** (bloco das Configurações rápidas): circule algo na tela; o recorte abre no Digit para você perguntar.
+- **Compartilhar** agora aceita PDF e arquivos de texto, além de imagem e texto.
+- **Skills** (Configurações): manuais por app que o agente carrega com `load_skill` quando a tarefa combina; importar SKILL.md por link; o agente cria com `save_skill` (pede aprovação).
+- **Notificação de progresso**: título com o que o agente está fazendo, barra de passos, tokens gastos e botão Pausar/Continuar.
+- **Teste de modelos** (Configurações): 8 decisões fixas em cada modelo escolhido, com acertos, tempo e tokens. Nada é executado no celular.
+- MCP: a lista de ferramentas de cada servidor fica guardada por 10 minutos (o pedido não espera mais até 15 s por servidor).
 ## [0.17.0] — 2026-12-09
 
 ### Novo (harness)
