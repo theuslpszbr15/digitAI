@@ -21,6 +21,10 @@ object ErrorHints {
                 "Este modelo parece não aceitar ferramentas, e o Digit precisa delas para controlar o celular. Escolha um modelo com suporte a function calling."
             status == 413 || ((status == 400) && ("context" in m || "too long" in m || "maximum" in m && "token" in m)) ->
                 "A conversa ficou maior que a janela do modelo. Comece uma nova conversa ou use um modelo com contexto maior."
+            status == 429 && QuotaCap.isLongCap(message) ->
+                "Você atingiu o limite diário deste provedor" + (QuotaCap.resetText(message)?.let { "; ele libera de novo $it" } ?: "") +
+                    ". Esperar alguns minutos não resolve: troque de modelo (ou defina um modelo reserva em Agente)" +
+                    (QuotaCap.link(message)?.let { ". O provedor pede para visitar $it" } ?: "") + "."
             status == 429 -> "Limite de uso ou cota do provedor atingido. Aguarde um pouco ou troque de modelo."
             status != null && status >= 500 -> "O provedor está instável agora. Tente de novo em instantes ou troque de modelo."
             "falha de rede" in m || "conexão interrompida" in m -> "Sem conexão com o provedor. Confira a internet (e a URL, se for um servidor próprio)."

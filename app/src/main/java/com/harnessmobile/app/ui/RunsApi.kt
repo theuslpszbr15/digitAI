@@ -13,7 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 
 /** The run history part of the JS bridge: methods named runs* and the "runs" push. */
-class RunsApi(private val history: RunHistory, private val copy: (String) -> Unit) {
+class RunsApi(private val history: RunHistory, private val copy: (String) -> Unit, private val saveGif: (ByteArray, String) -> String = { _, _ -> "" }) {
     private val json = Json { encodeDefaults = true }
 
     fun json(): JsonObject = buildJsonObject {
@@ -29,6 +29,11 @@ class RunsApi(private val history: RunHistory, private val copy: (String) -> Uni
             "runsTrace" -> return history.raw(id)?.let { Json.parseToJsonElement(it) } ?: JsonNull
             "runsExport" -> copy(history.raw(id) ?: throw IllegalArgumentException("Execução não encontrada"))
             "runsScore" -> return json.encodeToJsonElement(ListSerializer(ScoreRow.serializer()), history.scoreboard())
+            "runsFrames" -> return JsonPrimitive(com.harnessmobile.app.agent.RunFrames.count(history.store, id))
+            "runsGif" -> {
+                val bytes = com.harnessmobile.app.agent.RunFrames.gif(history.store, id) ?: throw IllegalArgumentException("Esta execução não tem prints gravados")
+                return JsonPrimitive(saveGif(bytes, "digit-execucao-$id.gif"))
+            }
             "runsRefresh" -> history.refresh()
             else -> return null
         }

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { call, onNative, type CatalogModel, type CatalogProvider, type Provider, type Settings } from '../bridge';
+import { call, onNative, type Balance, type CatalogModel, type CatalogProvider, type ModelCaps, type Provider, type Usage, type Settings } from '../bridge';
 import { Icon } from './Icons';
 import { Field, HoldButton, Tabs, Toggle } from './ui';
 
@@ -191,6 +191,12 @@ export function Models({ settings }: { settings: Settings }) {
 
   useEffect(() => { try { setCatalog(call<CatalogProvider[]>('catalog') ?? []); } catch { /* the editor still works without presets */ } }, []);
   useEffect(() => onNative((type, p) => type === 'providerTest' && setTests((t) => ({ ...t, [p.id]: p }))), []);
+  const [probes, setProbes] = useState<Record<string, { done: number; total: number; finished?: boolean }>>({});
+  const [balances, setBalances] = useState<Record<string, Balance>>({});
+  useEffect(() => onNative((type, p) => {
+    if (type === 'probe') setProbes((s) => ({ ...s, [p.id]: p }));
+    if (type === 'balance') setBalances((s) => ({ ...s, [p.id]: p }));
+  }), []);
 
   // Never shown as a list: only used to fill vision and context window when the provider's model happens to be known.
   const metaFor = (d: Draft, id: string): CatalogModel | undefined =>
@@ -356,6 +362,7 @@ export function Models({ settings }: { settings: Settings }) {
   return (
     <div className="stack">
       <p className="muted sec-lead">Cole a chave de um provedor. Os modelos vêm da própria API dele.</p>
+      {settings.usageToday && settings.usageToday.runs > 0 && <p className="usage-total mono">Hoje: {usageText(settings.usageToday)}</p>}
 
       {settings.providers.length > 0 && (
         <div className="pcards">
@@ -380,6 +387,9 @@ export function Models({ settings }: { settings: Settings }) {
                 {test && test !== 'pending' && !test.ok && (
                   <button className="btn sm fix" onClick={(e) => { e.stopPropagation(); open(toDraft(p, { autoFetch: true })); }}>Trocar modelo</button>
                 )}
+                <UsageLine p={p} />
+                <BalanceLine p={p} live={balances[p.id]} />
+                {p.hasKey && <CapsMatrix p={p} progress={probes[p.id]} />}
               </div>
             );
           })}
@@ -432,4 +442,68 @@ export function Models({ settings }: { settings: Settings }) {
       </AnimatePresence>
     </div>
   );
+}
+
+
+/** Balance from the provider's API (DeepSeek, OpenRouter, one-api gateways) or from a recent "no credit" refusal. */
+function BalanceLine({ p, live }: { p: Provider; live?: Balance }) {
+  const b = live ?? p.balance ?? null;
+  if (!p.hasKey) return null;
+  const money = (b: Balance) => b.amount == null ? '' : ` ${b.amount.toFixed(2)}`;
+  return (
+    <div className={`pcard-balance ${b?.low ? 'bad' : ''}`} onClick={(e) => e.stopPropagation()}>
+      {b ? <span>{b.exhausted ? 'Sem saldo' : `Saldo ${money(b)}`}{b.low && !b.exhausted ? ' · baixo' : ''}<small className="muted"> · {b.source}</small></span>
+        : <span className="muted">Saldo: o provedor não informa</span>}
+      <button className="link-btn" onClick={() => call('checkBalance', { id: p.id })}>Ver saldo</button>
+    </div>
+  );
+}
+
+const mark = (v: boolean | null | undefined) => v === true ? <Icon.check width={14} height={14} className="cap-ok" /> : v === false ? <Icon.close width={14} height={14} className="cap-bad" /> : <span className="muted">—</span>;
+
+/** "Testar modelos": what each model really did with a tool call and an image. */
+function CapsMatrix({ p, progress }: { p: Provider; progress?: { done: number; total: number; finished?: boolean } }) {
+  const rows = Object.entries(p.caps ?? {}).sort((a, b) => a[0].localeCompare(b[0])) as [string, ModelCaps][];
+  const busy = !!progress && !progress.finished;
+  return (
+    <div className="caps" onClick={(e) => e.stopPropagation()}>
+      {rows.length > 0 && (
+        <table className="caps-table">
+          <thead><tr><th>Modelo</th><th>Ferramentas</th><th>Imagem</th><th>Tempo</th></tr></thead>
+          <tbody>
+            {rows.map(([m, c]) => (
+              <tr key={m} title={c.error ?? ''}>
+                <td className="mono">{m}{m === p.model ? ' ·' : ''}</td>
+                <td>{mark(c.tools)}</td>
+                <td>{mark(c.vision)}</td>
+                <td className="mono muted">{c.error ? 'erro' : `{(c.millis / 1000).toFixed(1)} s`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.some(([, c]) => c.error) && <small className="muted">Passe o dedo na linha com erro para ver o motivo: {rows.find(([, c]) => c.error)?.[1].error}</small>}
+      <button className="btn sm outline" disabled={busy} onClick={() => call('probeModels', { id: p.id })}>
+        {busy ? `Testando ${progress!.done}/${progress!.total}…` : rows.length ? 'Testar de novo' : 'Testar modelos'}
+      </button>
+    </div>
+  );
+}
+
+const fmtTok = (n: number) => (n >= 1_000_000 ? `M` : n >= 1000 ? `k` : String(n));
+function usageText(u: Usage) {
+  return ` tokens · ${u.costUsd > 0 ? `US$ ${u.costUsd.toFixed(u.costUsd < 0.1 ? 3 : 2)}` : 'sem preço'} · ${u.runs} pedido${u.runs === 1 ? '' : 's'}`;
+}
+
+/** Today's spend on this provider, and what the provider itself says is left (headers or its quota error). */
+function UsageLine({ p }: { p: Provider }) {
+  const q = p.quota;
+  const lines: string[] = [];
+  if (p.today && p.today.runs > 0) lines.push(`Hoje: ${usageText(p.today)}`);
+  if (q?.dailyLimit) lines.push(`Cota diária: ${fmtTok(q.dailyUsed ?? 0)} de ${fmtTok(q.dailyLimit)} usados`);
+  if (q?.remainingTokens != null) lines.push(`Restam ${fmtTok(q.remainingTokens)}${q.limitTokens ? ` de ${fmtTok(q.limitTokens)}` : ''} tokens${q.resetTokens ? ` (renova em ${q.resetTokens})` : ''}`);
+  if (q?.remainingRequests != null) lines.push(`Restam ${q.remainingRequests}${q.limitRequests ? `/${q.limitRequests}` : ''} pedidos`);
+  if (p.blockedUntil && p.blockedUntil > Date.now()) lines.push(`Limite diário atingido · libera às ${new Date(p.blockedUntil).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
+  if (!lines.length) return null;
+  return <div className="pcard-usage mono">{lines.map((l) => <span key={l} className={l.startsWith('Limite') ? 'bad' : ''}>{l}</span>)}</div>;
 }

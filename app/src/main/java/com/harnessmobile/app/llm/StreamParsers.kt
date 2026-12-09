@@ -20,6 +20,7 @@ internal class OpenAiStream(private val onText: (String) -> Unit, private val ke
     private val reasoning = StringBuilder()
     private val calls = linkedMapOf<Int, PartialCall>()
     private var lastIndex = -1
+    private var usage: TokenUsage? = null
 
     /** True once anything usable arrived, so callers know a fallback would duplicate output. */
     var started = false
@@ -29,6 +30,7 @@ internal class OpenAiStream(private val onText: (String) -> Unit, private val ke
         if (data == "[DONE]" || data.isEmpty()) return
         val obj = runCatching { LlmJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
         errorMessage(obj)?.let { throw LlmException("Erro do provedor: $it") }
+        usageOf(obj)?.let { usage = it }
         val delta = ((obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("delta") as? JsonObject ?: return
         if (keepReasoning) Reasoning.textOf(delta)?.let { reasoning.append(it) }
         (delta["content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
@@ -62,6 +64,7 @@ internal class OpenAiStream(private val onText: (String) -> Unit, private val ke
             ToolCall(p.id ?: "call_$i", p.name, parseArguments(p.args.toString()))
         },
         reasoning.toString().takeIf { keepReasoning && it.isNotEmpty() },
+        usage,
     )
 }
 
@@ -69,6 +72,8 @@ internal class OpenAiStream(private val onText: (String) -> Unit, private val ke
 internal class AnthropicStream(private val onText: (String) -> Unit) {
     private val text = StringBuilder()
     private val calls = linkedMapOf<Int, PartialCall>()
+    private var input = 0
+    private var output = 0
 
     var started = false
         private set
@@ -77,6 +82,8 @@ internal class AnthropicStream(private val onText: (String) -> Unit) {
         val obj = runCatching { LlmJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
         when ((obj["type"] as? JsonPrimitive)?.contentOrNull) {
             "error" -> throw LlmException("Erro do provedor: ${errorMessage(obj) ?: data.take(300)}")
+            "message_start" -> usageOf(obj["message"] as? JsonObject)?.let { input = it.input; output = maxOf(output, it.output) }
+            "message_delta" -> usageOf(obj)?.let { output = maxOf(output, it.output); if (it.input > 0) input = it.input }
             "content_block_start" -> {
                 val block = obj["content_block"] as? JsonObject ?: return
                 if ((block["type"] as? JsonPrimitive)?.contentOrNull == "tool_use") {
@@ -108,5 +115,6 @@ internal class AnthropicStream(private val onText: (String) -> Unit) {
     fun result(): LlmReply = LlmReply(
         text.toString().takeIf { it.isNotBlank() },
         calls.entries.map { (i, p) -> ToolCall(p.id ?: "call_$i", p.name, parseArguments(p.args.toString())) },
+        usage = if (input > 0 || output > 0) TokenUsage(input, output) else null,
     )
 }

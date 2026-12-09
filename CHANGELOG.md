@@ -4,6 +4,29 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.13.0] — 2026-12-09
+
+### Novo
+- **Matriz de capacidade por modelo** (Modelos › cartão do provedor › Testar modelos): duas chamadas reais por modelo — chamar uma ferramenta e dizer a cor de um quadrado vermelho. Mostra ✓/✗ para ferramentas e imagem, tempo e erro. Modelos que recusam imagem entram em `textOnlyModels`; o roteador nunca escolhe um modelo que falhou em ferramentas, e o chat avisa se o modelo em uso falhou.
+- **Saldo e consumo**: saldo pela API de DeepSeek (`/user/balance`), OpenRouter (`/credits`) e gateways one-api/new-api (como MaiToken); antes de cada pedido avisa saldo baixo/esgotado. No cartão: tokens, US$ e pedidos de hoje, e o que o provedor informa que resta (`x-ratelimit-*`, `anthropic-ratelimit-*` e o `used`/`limit` de erros de cota). Total do dia no topo de Modelos.
+- **Tokens reais**: o app passa a usar o `usage` que o provedor devolve (OpenAI e Anthropic, também em streaming) no medidor, no custo e nos limites; estimativa só quando o provedor não informa.
+- **Roteador v2**: nota de complexidade (ações, encadeamentos, verbos pesados, tamanho, imagens, plano) em vez de sim/não, e fica mais rígido sozinho quando o modelo barato errou em 40% das últimas execuções roteadas.
+- **Navegador visível** (Configurações › Navegador, e "Ver o navegador" no chat): a página que o agente está usando, atualizada a cada ~1 s, com endereço, voltar, avançar, recarregar e parar; tocar na imagem clica na página. Histórico de páginas visitadas.
+- **Ferramentas estilo Playwright**: `browser_click_by` e `browser_fill` (by=text/role+name/label/placeholder/testid/css, com espera automática), `browser_wait`, `browser_expect` (PASSOU/FALHOU para título, URL ou texto), `browser_forward`, `browser_reload`. O trace grava URL, título e localizador de cada passo do navegador.
+- **Automação por notificação** (Agente): escolha apps; para cada um, "Resumir" (o modelo resume e o Digit notifica) ou "Rotina" (roda sua rotina como tarefa agendada, sem aprovar nada sensível). Máximo uma reação por app a cada 2 min, tudo em Execuções. Precisa de "Acesso a notificações".
+- **Voz contínua** (Agente): enquanto o agente trabalha, diga "para", "pausa", "continua" ou fale uma correção. Também dá para digitar uma correção durante a execução — ela entra antes do próximo passo.
+- **Vídeo da execução**: com "Gravar prints das tarefas" ligado, um print mascarado depois de cada ação; em Execuções, "Salvar GIF na galeria".
+- **Bolha mais clara**: mostra o que o agente diz que está fazendo ("Desenhando as estrelas"), ou a etapa atual da lista de tarefas, em vez de só "Pensando".
+
+### Corrigido
+- Limite diário do provedor (HTTP 429 com "Daily … cap" / `resets_at`): não fica tentando de novo, diz a hora local em que libera e o link pedido pelo provedor, e o provedor fica marcado até lá — o próximo pedido vai direto para o modelo reserva.
+- Consumo de tokens: leituras de tela antigas (read_screen, páginas do navegador) eram reenviadas inteiras a cada passo; agora só as 2 mais recentes vão completas. Uma tarefa longa num app como o Alight Motion chegava a ~260 mil tokens de entrada.
+- Navegador interno: erro de rede, HTTP ou certificado agora encerra a espera na hora com a mensagem, em vez de aguardar 25 s.
+
+### Testes
+- 129 testes unitários (3 pulados por exigirem chaves), lint e build de release ok.
+- Testes no aparelho (`connectedDebugAndroidTest`, emulador Android 14): Playwright (preencher por rótulo, clicar por texto e por role, esperar, expect PASSOU/FALHOU), GIF a partir de prints reais e pesquisa web passaram; leitura da tela pulada (Acessibilidade desligada no emulador); `headlessBrowserOpensClicksAndCaptures` falhou: o Chrome 113 do emulador não completa TLS com example.com nesta rede (net_error -101), o mesmo site abre por OkHttp.
+- Falta testar no celular: voz contínua, automação por notificação, saldo da MaiToken/DeepSeek, matriz de capacidade com chaves reais, navegador visível.
 ## [0.12.2] — 2026-12-09
 
 ### Instalação e Play Protect

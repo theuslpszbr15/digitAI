@@ -166,6 +166,6 @@ class AnthropicClient(
                 )
             }
         }
-        return LlmReply(texts.joinToString("\n").takeIf { it.isNotBlank() }, calls)
+        return LlmReply(texts.joinToString("\n").takeIf { it.isNotBlank() }, calls, usage = usageOf(response))
     }
 }

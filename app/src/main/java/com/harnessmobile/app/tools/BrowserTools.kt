@@ -40,7 +40,47 @@ fun browserTools(browser: HeadlessBrowser): List<Tool> = listOf(
         val (image, info) = browser.screenshot()
         ToolOutput(info, image)
     },
+    simple("browser_click_by", "Clica num elemento achado como no Playwright (getByText/getByRole/getByLabel…), esperando ele aparecer. " +
+        "by=text (texto visível), role (button, link, textbox, checkbox, heading… com name opcional), label, placeholder, testid ou css.",
+        locatorSchema { },
+        risk = Risk.MEDIUM,
+        must = { a -> SensitiveActions.isSensitiveLabel(a.str("name") ?: a.str("value")) },
+        detail = { a -> "Clicar no navegador interno em ${a.str("by")}=\"${a.str("value")}\"${a.str("name")?.let { " ($it)" } ?: ""}" }) { a ->
+        ToolOutput(browser.clickBy(a.reqStr("by"), a.reqStr("value"), a.str("name"), a.int("nth") ?: 0, waitMs(a)))
+    },
+    simple("browser_fill", "Preenche um campo achado como no Playwright (fill): by=label, placeholder, role (textbox + name), text, testid ou css. submit=true envia.",
+        locatorSchema { string("text", "Valor a preencher", required = true); boolean("submit", "Enviar depois (Enter/submit)") },
+        risk = Risk.MEDIUM,
+        must = { a -> a.bool("submit") == true || SensitiveData.looksSensitive(a.str("text").orEmpty()) },
+        detail = { a -> "Preencher no navegador interno (${a.str("by")}=\"${a.str("value")}\")${if (a.bool("submit") == true) " e ENVIAR" else ""}:\n${SensitiveData.mask(a.str("text").orEmpty()).take(300)}" }) { a ->
+        ToolOutput(browser.fillBy(a.reqStr("by"), a.reqStr("value"), a.str("name"), a.int("nth") ?: 0, a.str("text").orEmpty(), a.bool("submit") == true, waitMs(a)))
+    },
+    simple("browser_wait", "Espera aparecer um elemento ou texto na página (waitForSelector/waitForText). by=text ou css; timeout em segundos (padrão 10).",
+        schema {
+            string("by", "text ou css", required = true, enum = listOf("text", "css"))
+            string("value", "Texto ou seletor", required = true)
+            integer("timeout", "Segundos (padrão 10, máx 30)")
+        }) { a -> ToolOutput(browser.waitFor(a.reqStr("by"), a.reqStr("value"), waitMs(a))) },
+    simple("browser_expect", "Confere a página como o expect do Playwright: title, url ou text deve conter value. Devolve PASSOU ou FALHOU. Use para verificar o resultado antes de dizer que terminou.",
+        schema {
+            string("what", "O que conferir", required = true, enum = listOf("title", "url", "text"))
+            string("value", "Trecho esperado", required = true)
+            integer("timeout", "Segundos de espera (padrão 5)")
+        }) { a -> ToolOutput(browser.expect(a.reqStr("what"), a.reqStr("value"), (a.int("timeout") ?: 5).coerceIn(0, 30) * 1000L)) },
+    simple("browser_forward", "Avança para a página seguinte no navegador interno.", schema {}) { ToolOutput(browser.forward()) },
+    simple("browser_reload", "Recarrega a página do navegador interno.", schema {}) { ToolOutput(browser.reload()) },
 )
+
+private fun waitMs(a: JsonObject) = (a.int("timeout") ?: 10).coerceIn(1, 30) * 1000L
+
+private fun locatorSchema(extra: SchemaBuilder.() -> Unit) = schema {
+    string("by", "Como achar", required = true, enum = listOf("text", "role", "label", "placeholder", "testid", "css"))
+    string("value", "Texto, papel (role), rótulo, placeholder, test-id ou seletor CSS", required = true)
+    string("name", "Com by=role: o nome visível (ex.: role=button, name=Entrar)")
+    integer("nth", "Qual ocorrência (padrão 0)")
+    integer("timeout", "Segundos esperando o elemento (padrão 10)")
+    extra()
+}
 
 /** A snapshot line looks like `button "Enviar" ...`; the quoted part is the visible label. */
 private fun quotedText(line: String): String = line.substringAfter('"', "").substringBefore('"')

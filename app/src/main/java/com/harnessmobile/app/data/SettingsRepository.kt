@@ -58,6 +58,12 @@ data class AppSettings(
     val autoOffInBanks: Boolean = true,
     /** Local mode: only models on this phone or the local network, no web tools, no cloud sync. */
     val localOnly: Boolean = false,
+    /** Keep a small masked screenshot after each action, to export the run as a GIF. Off by default (privacy). */
+    val recordFrames: Boolean = false,
+    /** Continuous voice while the agent works: stop, pause, resume or correct it by speaking. */
+    val voiceMode: Boolean = false,
+    /** Apps whose notifications the agent summarizes or reacts to (Automação por notificação). */
+    val notifRules: List<NotifRule> = emptyList(),
     /** Provider and model for generate_image (OpenAI-compatible /images/generations); null provider = the active one. */
     val imageProviderId: String? = null,
     val imageModel: String = "",
@@ -155,3 +161,7 @@ class SettingsRepository(context: Context) {
         const val KEY = "app_settings"
     }
 }
+
+/** One app watched by the notification automation: [mode] "summary" (resume and notify) or "routine" (run [routine]). */
+@kotlinx.serialization.Serializable
+data class NotifRule(val pkg: String, val label: String = pkg, val mode: String = "summary", val routine: String = "", val enabled: Boolean = true)

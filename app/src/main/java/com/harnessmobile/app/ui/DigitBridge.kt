@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -60,12 +61,12 @@ class DigitBridge(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attachments = ImageAttachments(activity)
     private var pendingPrefill: JsonObject? = null
-    private val runsApi = RunsApi(app.runs) { text ->
+    private val runsApi = RunsApi(app.runs, { text ->
         activity.runOnUiThread {
             activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Digit trace", text))
         }
-    }
+    }) { bytes, name -> com.harnessmobile.app.tools.Gallery.save(activity, bytes, "image/gif", name) }
 
     fun runsJson(): JsonObject = runsApi.json()
 
@@ -176,6 +177,7 @@ class DigitBridge(
                     // The editor does not carry this list: keep what was learned for the provider.
                     textOnlyModels = if (raw.containsKey("textOnlyModels")) decoded.textOnlyModels
                     else app.settings.settings.value.providers.firstOrNull { it.id == decoded.id }?.textOnlyModels.orEmpty(),
+                    caps = if (raw.containsKey("caps")) decoded.caps else app.settings.settings.value.providers.firstOrNull { it.id == decoded.id }?.caps.orEmpty(),
                 )
                 // null apiKey = keep the stored one; empty string = remove it.
                 app.settings.saveProvider(config, a.s("apiKey"))
@@ -205,6 +207,8 @@ class DigitBridge(
                 }
             }
             "testProvider" -> testProvider(a.s("id").orEmpty())
+            "probeModels" -> probeModels(a.s("id").orEmpty())
+            "checkBalance" -> scope.launch { app.session.checkBalance(a.s("id").orEmpty(), force = true)?.let { push("balance", it.toJson(a.s("id").orEmpty())) } }
             "listModels" -> listModels(a)
             "saveIntegration" -> app.settings.saveIntegration(a.s("name").orEmpty().trim(), a.s("token").orEmpty().trim())
             "deleteIntegration" -> app.settings.deleteIntegration(a.s("name").orEmpty())
@@ -217,6 +221,12 @@ class DigitBridge(
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
                     autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
                     localOnly = a.b("localOnly") ?: s.localOnly,
+                    recordFrames = a.b("recordFrames") ?: s.recordFrames,
+                    voiceMode = a.b("voiceMode") ?: s.voiceMode,
+                    notifRules = (a["notifRules"] as? JsonArray)?.let { arr ->
+                        com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.NotifRule.serializer()), arr)
+                            .filter { it.pkg.isNotBlank() }.distinctBy { it.pkg }
+                    } ?: s.notifRules,
                     routerSimpleProviderId = if (a.containsKey("routerSimpleProviderId")) a.s("routerSimpleProviderId")?.takeIf { it.isNotBlank() } else s.routerSimpleProviderId,
                     imageProviderId = if (a.containsKey("imageProviderId")) a.s("imageProviderId")?.takeIf { it.isNotBlank() } else s.imageProviderId,
                     imageModel = a.s("imageModel")?.trim() ?: s.imageModel,
@@ -231,6 +241,11 @@ class DigitBridge(
                 )
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "browserSnapshot", "browserNav", "browserBack", "browserForward", "browserReload", "browserStop", "browserTap" -> browserAction(method, a)
+            "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }
+            "listApps" -> return JsonArray(runCatching { com.harnessmobile.app.tools.launchableApps(activity) }.getOrDefault(emptyList())
+                .sortedBy { it.label.lowercase() }.map { buildJsonObject { put("pkg", it.packageName); put("label", it.label) } })
             "disableAccessibility" -> {
                 session.stop()
                 com.harnessmobile.app.device.HarnessAccessibilityService.instance?.disableSelf()
@@ -404,6 +419,92 @@ class DigitBridge(
         }
     }
 
+    /** Tokens, money and requests of today's runs (local time) for one provider, or for all when [provider] is null. */
+    private fun usageToday(provider: String?): JsonObject {
+        val start = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val runs = app.runs.runs.filter { it.startedAt >= start && (provider == null || it.provider == provider) }
+        return buildJsonObject {
+            put("tokens", runs.sumOf { it.tokens }); put("costUsd", runs.sumOf { it.costUsd }); put("runs", runs.size)
+            put("real", runs.isNotEmpty() && runs.all { it.realTokens })
+        }
+    }
+
+    private var browsing: kotlinx.coroutines.Job? = null
+
+    /** The visible "Navegador" tab: the same off-screen browser the agent uses, as a live picture plus its controls. */
+    private fun browserAction(method: String, a: JsonObject) {
+        if (method == "browserSnapshot" && browsing?.isActive == true) return
+        browsing = scope.launch {
+            val b = app.browser
+            val error = runCatching {
+                when (method) {
+                    "browserNav" -> a.s("url").orEmpty().trim().takeIf { it.isNotEmpty() }?.let { b.open(if (it.startsWith("http")) it else "https://$it") }
+                    "browserBack" -> b.back()
+                    "browserForward" -> b.forward()
+                    "browserReload" -> b.reload()
+                    "browserStop" -> b.stopLoading()
+                    "browserTap" -> b.tapAt(a.d("x") ?: 0.5, a.d("y") ?: 0.5)
+                    else -> Unit
+                }
+            }.exceptionOrNull()?.message
+            push("browser", buildJsonObject {
+                put("url", b.currentUrl()); put("title", b.title())
+                put("image", runCatching { b.snapshot() }.getOrNull())
+                put("error", error)
+                putJsonArray("visits") { b.visits.takeLast(15).reversed().forEach { (u, t, at) -> addJsonObject { put("url", u); put("title", t); put("at", at) } } }
+            })
+        }
+    }
+
+    private var probing: kotlinx.coroutines.Job? = null
+
+    /** Runs [com.harnessmobile.app.llm.CapabilityProbe] on the provider's models (the ones in use, or up to 8 from its list). */
+    private fun probeModels(id: String) {
+        val provider = app.settings.settings.value.providers.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Provedor não existe")
+        if (probing?.isActive == true) return
+        probing = scope.launch {
+            val key = app.settings.apiKey(id)
+            var models = (provider.favorites + provider.model).filter { it.isNotBlank() }.distinct()
+            if (models.size < 3) {
+                val listed = runCatching { withTimeout(20_000) { provider.createClient(key).listModels() } }.getOrDefault(emptyList())
+                models = (models + listed.filterNot { it in models }).take(8)
+            }
+            models = models.take(12)
+            push("probe", buildJsonObject { put("id", id); put("done", 0); put("total", models.size) })
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            var done = 0
+            val results = kotlinx.coroutines.coroutineScope {
+                models.map { model ->
+                    async {
+                        gate.acquire()
+                        try {
+                            val cfg = provider.copy(model = model, vision = true, textOnlyModels = emptyList())
+                            val client = cfg.createClient(key)
+                            var dropped = false
+                            (client as? com.harnessmobile.app.llm.OpenAiCompatibleClient)?.onImagesRejected = { dropped = true }
+                            val caps = com.harnessmobile.app.llm.CapabilityProbe.probe(client, { dropped })
+                            synchronized(this@DigitBridge) { done++ }
+                            push("probe", buildJsonObject { put("id", id); put("done", done); put("total", models.size); put("model", model) })
+                            model to caps
+                        } finally { gate.release() }
+                    }
+                }.map { it.await() }
+            }
+            app.settings.update { s ->
+                s.copy(providers = s.providers.map { p ->
+                    if (p.id != id) p else p.copy(
+                        caps = p.caps + results,
+                        textOnlyModels = (p.textOnlyModels + results.filter { it.second.vision == false }.map { it.first } -
+                            results.filter { it.second.vision == true }.map { it.first }.toSet()).distinct(),
+                    )
+                })
+            }
+            push("probe", buildJsonObject { put("id", id); put("done", models.size); put("total", models.size); put("finished", true) })
+        }
+    }
+
     private fun testProvider(id: String) {
         val provider = app.settings.settings.value.providers.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Provedor não existe")
         scope.launch {
@@ -546,6 +647,9 @@ class DigitBridge(
                             com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(ProviderConfig.serializer(), p).jsonObject + mapOf(
                                 "hasKey" to JsonPrimitive(app.settings.hasApiKey(p.id)),
                                 "keyPreview" to (keyPreview(app.settings.apiKey(p.id))?.let { JsonPrimitive(it) } ?: JsonNull),
+                                "balance" to (session.knownBalance(p.id)?.toJson(p.id) ?: JsonNull),
+                                "quota" to (com.harnessmobile.app.llm.QuotaMeter.forUrl(p.baseUrl)?.toJson() ?: JsonNull),
+                                "today" to usageToday(p.name),
                             ),
                         ),
                     )
@@ -562,9 +666,15 @@ class DigitBridge(
             put("runCostLimitUsd", s.runCostLimitUsd)
             put("dailyCostLimitUsd", s.dailyCostLimitUsd)
             put("spentTodayUsd", runCatching { app.runs.spentToday() }.getOrDefault(0.0))
+            put("usageToday", usageToday(null))
             put("bubbleEnabled", s.bubbleEnabled)
             put("autoOffInBanks", s.autoOffInBanks)
             put("localOnly", s.localOnly)
+            put("recordFrames", s.recordFrames)
+            put("voiceMode", s.voiceMode)
+            put("micGranted", activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            put("notifAccess", com.harnessmobile.app.device.NotificationWatcher.isEnabled(activity))
+            put("notifRules", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.NotifRule.serializer()), s.notifRules))
             put("routerSimpleProviderId", s.routerSimpleProviderId)
             put("imageProviderId", s.imageProviderId)
             put("imageModel", s.imageModel)

@@ -562,3 +562,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .copyable { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; border-radius: 8px; background: var(--raise); color: var(--txt); font-size: 12px; text-align: left; border: 0; }
 .copyable span { overflow-wrap: anywhere; }
 .copyable svg { flex-shrink: 0; color: var(--muted); }
+
+.pcard-balance { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
+.pcard-balance.bad { color: var(--bad, #f28b82); }
+.caps { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
+.caps-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.caps-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 8px 4px 0; }
+.caps-table td { padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
+.caps-table td.mono { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-ok { color: var(--ok, #81c995); }
+.cap-bad { color: var(--bad, #f28b82); }
+
+.notif-rule { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.notif-head { display: flex; align-items: center; gap: 8px; }
+.notif-add { display: flex; gap: 8px; }
+.notif-add select { flex: 1; min-width: 0; }

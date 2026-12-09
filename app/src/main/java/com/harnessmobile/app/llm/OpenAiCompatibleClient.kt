@@ -311,6 +311,7 @@ class OpenAiCompatibleClient(
         return LlmReply(
             text?.takeIf { it.isNotBlank() }, toolCalls,
             if (tuning.replayReasoning) Reasoning.textOf(message) else null,
+            usageOf(response),
         )
     }
 }

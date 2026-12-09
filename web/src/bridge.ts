@@ -52,7 +52,20 @@ export interface Provider {
   favorites?: string[];
   priceIn?: number;
   priceOut?: number;
+  textOnlyModels?: string[];
+  caps?: Record<string, ModelCaps>;
+  balance?: Balance | null;
+  quota?: Quota | null;
+  today?: Usage;
+  blockedUntil?: number;
 }
+
+export interface Quota { limitTokens: number | null; remainingTokens: number | null; resetTokens: string | null; limitRequests: number | null; remainingRequests: number | null; dailyLimit: number | null; dailyUsed: number | null; at: number }
+export interface Usage { tokens: number; costUsd: number; runs: number; real: boolean }
+
+export interface NotifRule { pkg: string; label: string; mode: 'summary' | 'routine'; routine: string; enabled: boolean }
+export interface ModelCaps { tools: boolean | null; vision: boolean | null; error: string | null; millis: number; at: number }
+export interface Balance { id: string; amount: number | null; currency: string | null; exhausted: boolean; low: boolean; source: string; at: number }
 
 export interface CatalogModel { id: string; name: string; contextWindow: number; maxTokens: number; vision: boolean; reasoning: boolean; levels: string[] }
 
@@ -113,6 +126,12 @@ export interface Settings {
   imageProviderId?: string | null;
   autoOffInBanks?: boolean;
   localOnly?: boolean;
+  usageToday?: Usage;
+  recordFrames?: boolean;
+  voiceMode?: boolean;
+  micGranted?: boolean;
+  notifAccess?: boolean;
+  notifRules?: NotifRule[];
   imageModel?: string;
   trustedApps?: string[];
 }
@@ -286,6 +305,19 @@ function mock(method: string, a: any): unknown {
     case 'takePrefill': return null;
     case 'openAccessibility': mockSettings.permissions.accessibility = true; mockSettings.permissions.accessibilityConnected = true; emit('settings', mockSettings); return null;
     case 'testProvider': setTimeout(() => emit('providerTest', { id: a.id, ok: true, message: 'Conectado! (simulado)' }), 900); return null;
+    case 'probeModels': {
+      const p = mockSettings.providers.find((x) => x.id === a.id);
+      const models = [...new Set([...(p?.favorites ?? []), p?.model ?? ''])].filter(Boolean);
+      emit('probe', { id: a.id, done: 0, total: models.length });
+      setTimeout(() => {
+        mockSettings.providers = mockSettings.providers.map((x) => x.id !== a.id ? x : { ...x, caps: Object.fromEntries(models.map((m, i) => [m, { tools: i % 3 !== 2, vision: i % 2 === 0, error: null, millis: 1800 + i * 700, at: Date.now() }])) });
+        emit('settings', mockSettings);
+        emit('probe', { id: a.id, done: models.length, total: models.length, finished: true });
+      }, 1200);
+      return null;
+    }
+    case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
+    case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;
     case 'openConversation': mockState.currentId = a.id; mockState.items = mockChats[a.id] ?? []; emit('state', mockState); return null;
     case 'renameConversation': mockState.conversations = mockState.conversations.map((c) => (c.id === a.id ? { ...c, title: a.title } : c)); emit('state', mockState); return null;

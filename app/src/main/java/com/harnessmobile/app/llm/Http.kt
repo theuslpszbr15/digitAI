@@ -22,6 +22,7 @@ internal val LlmJson = Json { ignoreUnknownKeys = true; explicitNulls = false; e
 
 internal val defaultHttpClient: OkHttpClient by lazy {
     com.harnessmobile.app.net.CleartextGuard.install(OkHttpClient.Builder())
+        .addInterceptor(QuotaMeter.interceptor)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
@@ -39,7 +40,7 @@ internal suspend fun OkHttpClient.postJson(url: String, headers: Map<String, Str
         try {
             return postJsonOnce(url, headers, body)
         } catch (e: LlmException) {
-            if (e.statusCode !in RETRYABLE || attempt >= limit) throw e
+            if (e.statusCode !in RETRYABLE || attempt >= limit || QuotaCap.isLongCap(e.message.orEmpty())) throw e
             kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
         }
     }
@@ -69,7 +70,7 @@ internal suspend fun OkHttpClient.streamSse(
             streamSseOnce(url, headers, body, { delivered = true; onData(it) }, { delivered = true; onBody(it) })
             return
         } catch (e: LlmException) {
-            if (delivered || e.statusCode !in RETRYABLE || attempt >= limit) throw e
+            if (delivered || e.statusCode !in RETRYABLE || attempt >= limit || QuotaCap.isLongCap(e.message.orEmpty())) throw e
             kotlinx.coroutines.delay(RETRY_DELAYS_MS[attempt++])
         }
     }

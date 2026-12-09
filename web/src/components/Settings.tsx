@@ -1,21 +1,23 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { call, onNative, type Diagnostics, type Settings } from '../bridge';
+import { type NotifRule, call, onNative, type Diagnostics, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { InstallGuide } from './InstallGuide';
+import { BrowserPanel } from './BrowserPanel';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
 type IconName = keyof typeof Icon;
 const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
+  { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
   { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
   { key: 'integrations', label: 'APIs', icon: 'plug', sub: (s) => (s.integrations.length ? `${s.integrations.length} token${s.integrations.length > 1 ? 's' : ''} salvo${s.integrations.length > 1 ? 's' : ''}` : 'GitHub, Notion e outras com o seu token') },
@@ -85,6 +87,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               {tab === 'schedule' && <Schedule settings={settings} />}
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
+        {tab === 'browser' && <BrowserPanel />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -365,6 +368,20 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.localOnly ?? false}
             onChange={(v) => call('updateAgent', { localOnly: v })}
           />
+          <Toggle
+            label="Gravar prints das tarefas"
+            hint="Guarda um print pequeno (com senhas e CPF mascarados) depois de cada ação, só no celular. Em Execuções dá para salvar a tarefa como GIF"
+            value={settings.recordFrames ?? false}
+            onChange={(v) => call('updateAgent', { recordFrames: v })}
+          />
+          <Toggle
+            label="Voz contínua"
+            hint="Enquanto o agente trabalha, o Digit fica ouvindo: diga para, pausa ou continua, ou fale uma correção (ex.: manda para a Maria, não para o João)"
+            value={settings.voiceMode ?? false}
+            onChange={(v) => { if (v && !settings.micGranted) call('requestMic'); call('updateAgent', { voiceMode: v }); }}
+          />
+          {settings.voiceMode && !settings.micGranted && <button className="btn" onClick={() => call('requestMic')}>Permitir microfone</button>}
+          <NotifAutomation settings={settings} />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
@@ -702,5 +719,48 @@ function PermRow({ ok, title, text, action, onAction }: { ok: boolean; title: st
       </div>
       {!ok && <button className="btn sm" onClick={onAction}>{action}</button>}
     </div>
+  );
+}
+
+
+/** Automação por notificação: apps whose notifications the agent summarizes or reacts to, each with its own routine. */
+function NotifAutomation({ settings }: { settings: Settings }) {
+  const rules = settings.notifRules ?? [];
+  const [apps, setApps] = useState<{ pkg: string; label: string }[] | null>(null);
+  const [pick, setPick] = useState('');
+  const save = (next: NotifRule[]) => call('updateAgent', { notifRules: next });
+  const patch = (pkg: string, p: Partial<NotifRule>) => save(rules.map((r) => (r.pkg === pkg ? { ...r, ...p } : r)));
+  return (
+    <Field label="Automação por notificação" group hint="Quando chega notificação de um app escolhido, o agente resume e te avisa, ou roda a rotina que você escreveu. Rotinas rodam como tarefa agendada: o que pediria aprovação é negado. Tudo fica em Execuções">
+      {!settings.notifAccess && <button className="btn" onClick={() => call('openNotifAccess')}>Permitir acesso a notificações</button>}
+      {rules.map((r) => (
+        <div key={r.pkg} className="notif-rule">
+          <div className="notif-head">
+            <span>{r.label}</span>
+            <span className="grow" />
+            <Tabs value={r.mode} options={[{ key: 'summary', label: 'Resumir' }, { key: 'routine', label: 'Rotina' }]} onChange={(k) => patch(r.pkg, { mode: k as NotifRule['mode'] })} />
+            <button className="icon-btn sm" aria-label="Remover" onClick={() => save(rules.filter((x) => x.pkg !== r.pkg))}><Icon.close width={16} height={16} /></button>
+          </div>
+          {r.mode === 'routine' && (
+            <textarea rows={2} defaultValue={r.routine} placeholder="Ex.: se for pedido de orçamento, responda que retorno em 1 hora" onBlur={(e) => patch(r.pkg, { routine: e.target.value })} />
+          )}
+        </div>
+      ))}
+      {apps ? (
+        <div className="notif-add">
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Escolha um app</option>
+            {apps.filter((a) => !rules.some((r) => r.pkg === a.pkg)).map((a) => <option key={a.pkg} value={a.pkg}>{a.label}</option>)}
+          </select>
+          <button className="btn" disabled={!pick} onClick={() => {
+            const a = apps.find((x) => x.pkg === pick);
+            if (a) save([...rules, { pkg: a.pkg, label: a.label, mode: 'summary', routine: '', enabled: true }]);
+            setPick('');
+          }}>Adicionar</button>
+        </div>
+      ) : (
+        <button className="btn" onClick={() => { try { setApps(call<{ pkg: string; label: string }[]>('listApps') ?? []); } catch { setApps([]); } }}>Adicionar app</button>
+      )}
+    </Field>
   );
 }

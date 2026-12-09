@@ -48,6 +48,7 @@ class AgentBubble(
     private data class Snapshot(
         val running: Boolean, val status: String, val approval: ApprovalRequest?, val question: QuestionRequest?, val plan: PlanRequest?,
         val call: com.harnessmobile.app.llm.ToolCall? = null, val outcome: com.harnessmobile.app.agent.RunOutcome? = null,
+        val intent: String? = null,
     )
 
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -83,6 +84,7 @@ class AgentBubble(
         scope.launch {
             combine(session.running, session.status, session.pendingApproval, session.question, session.plan) { r, s, a, q, p -> Snapshot(r, s, a, q, p) }
                 .combine(session.currentCall) { v, c -> v.copy(call = c) }
+                .combine(session.intent) { v, i -> v.copy(intent = i) }
                 .combine(shownOutcome) { v, o -> v.copy(outcome = o) }
                 .combine(foreground) { v, fg -> v to fg }
                 .combine(settings.settings) { (v, fg), s -> Triple(v, fg, s.bubbleEnabled) }
@@ -300,6 +302,8 @@ class AgentBubble(
             v.approval != null -> "Precisa de você: ${v.approval.toolName}"
             v.question != null -> "Tem uma pergunta"
             session.paused.value -> "Pausado"
+            // What it is doing in the user's words ("Desenhando as estrelas"); the bare action only when it said nothing.
+            v.intent != null -> v.intent
             v.call != null -> describe(v.call)
             else -> humanStatus(v.status)
         }
@@ -404,7 +408,7 @@ class AgentBubble(
     }
 
     private fun humanStatus(s: String): String = when {
-        s.isBlank() || s.startsWith("Pensando") -> "Pensando"
+        s.isBlank() || s.startsWith("Pensando") -> "Pensando no próximo passo"
         s.startsWith("Executando ") -> TOOL_LABELS[s.removePrefix("Executando ").substringBefore('…').trim()] ?: "Agindo"
         else -> s.removeSuffix("…")
     }

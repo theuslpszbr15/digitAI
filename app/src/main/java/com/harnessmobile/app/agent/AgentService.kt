@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
  */
 class AgentService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var voiceLoop: VoiceLoop? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,9 +35,17 @@ class AgentService : Service() {
         super.onCreate()
         createChannels(this)
         val notification = progressNotification("Iniciando…")
+        val app = application as HarnessApp
+        val voice = app.settings.settings.value.voiceMode &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         // The special-use type only exists from Android 14; earlier versions reject an undeclared type.
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF_PROGRESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(NOTIF_PROGRESS, notification)
+        // Continuous voice adds the microphone type, which Android needs to let the mic work while another app is in front.
+        if (Build.VERSION.SDK_INT >= 34) {
+            val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or (if (voice) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            runCatching { startForeground(NOTIF_PROGRESS, notification, type) }
+                .onFailure { startForeground(NOTIF_PROGRESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        } else startForeground(NOTIF_PROGRESS, notification)
+        if (voice) voiceLoop = VoiceLoop(this) { app.session.voiceCommand(it) }.also { it.start() }
         val session = (application as HarnessApp).session
         val nm = getSystemService(NotificationManager::class.java)
         scope.launch {
@@ -81,6 +90,8 @@ class AgentService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
 
     override fun onDestroy() {
+        voiceLoop?.stop()
+        voiceLoop = null
         scope.cancel()
         super.onDestroy()
     }

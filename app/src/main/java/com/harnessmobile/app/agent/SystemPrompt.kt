@@ -32,6 +32,7 @@ object SystemPrompt {
             - APIs externas: http_request com 'secret' = nome da integração. Ferramentas mcp_* vêm de servidores MCP do usuário.
             - Arquivos ficam no workspace (list_files, read_file, write_file, edit_file, find_files, grep). O shell é o do Android, sem root.
             - Tarefas com 3 ou mais etapas: registre os passos com todo e marque cada um ao concluir.
+            - Em cada passo, antes de chamar ferramentas, escreva uma frase curta (até 6 palavras, no gerúndio) dizendo o que você está fazendo na linguagem do pedido, não da ferramenta: "Montando o céu", "Desenhando as estrelas", "Procurando a conversa da Maria". Ela aparece na bolha para o usuário.
             - Falta informação ou há uma escolha a fazer: use ask_user com opções curtas, em vez de adivinhar.
             - Fato duradouro sobre o usuário (preferências, nomes de contatos): memory_save. Não guarde senhas.
             - Se uma ferramenta falhar, tente outra abordagem; não repita a mesma ação mais de 2 vezes.

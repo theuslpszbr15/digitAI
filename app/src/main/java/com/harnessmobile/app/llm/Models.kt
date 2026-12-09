@@ -34,7 +34,20 @@ sealed interface ChatMessage {
 
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
 
-data class LlmReply(val text: String?, val toolCalls: List<ToolCall>, val reasoning: String? = null)
+/** Tokens the provider says it billed for one call; null fields when it did not report them. */
+data class TokenUsage(val input: Int, val output: Int)
+
+data class LlmReply(val text: String?, val toolCalls: List<ToolCall>, val reasoning: String? = null, val usage: TokenUsage? = null)
+
+/** Reads OpenAI (`prompt_tokens`/`completion_tokens`) and Anthropic (`input_tokens`/`output_tokens`) usage objects. */
+internal fun usageOf(obj: kotlinx.serialization.json.JsonObject?): TokenUsage? {
+    val u = obj?.get("usage") as? kotlinx.serialization.json.JsonObject ?: return null
+    fun n(vararg keys: String) = keys.firstNotNullOfOrNull { (u[it] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() }
+    val input = n("prompt_tokens", "input_tokens")
+    val output = n("completion_tokens", "output_tokens")
+    if (input == null && output == null) return null
+    return TokenUsage(input ?: 0, output ?: 0)
+}
 
 class LlmException(message: String, val statusCode: Int? = null) : Exception(message)
 

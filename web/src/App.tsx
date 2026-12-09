@@ -120,7 +120,12 @@ export default function App() {
       if (!v) return;
       call('answerQuestion', { id: state.question.id, answer: v });
     } else {
-      if (state.running) return;
+      if (state.running) {
+        // A message while it works corrects the run in progress.
+        if (v) call('send', { text: v });
+        setText('');
+        return;
+      }
       if (needsProvider) { setSheet({ tab: 'models' }); return; }
       if (attachments.length > 0 && !provider?.vision) {
         setNotice('Este modelo não aceita imagens. Em Modelos › Editar, ligue "Visão" se ele for compatível.');
@@ -187,6 +192,9 @@ export default function App() {
                 <ThinkingOrb state="solving" size={20} />
                 <TextMorph className="thinking-text">{statusText(state.status)}</TextMorph>
               </motion.div>
+            )}
+            {state.running && [...state.items].reverse().find((i) => i.kind === 'tool')?.name?.startsWith('browser_') && (
+              <button className="plan-chip" onClick={() => setSheet({ tab: 'browser' })}>Ver o navegador</button>
             )}
 
             <AnimatePresence>
@@ -285,7 +293,7 @@ export default function App() {
             ref={inputRef}
             rows={1}
             value={text}
-            placeholder={state.question ? 'Responder ao Digit' : 'Peça ao Digit'}
+            placeholder={state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit'}
             onChange={(e) => { setText(e.target.value); growInput(); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
@@ -320,7 +328,9 @@ export default function App() {
             {settings.voiceAvailable && !text.trim() && !state.running && (
               <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
             )}
-            {state.running && !(state.question && text.trim()) ? (
+            {state.running && !state.question && text.trim() ? (
+              <button className="send" onClick={() => send()} aria-label="Enviar correção"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>
+            ) : state.running && !(state.question && text.trim()) ? (
               <button className="send" onClick={() => call('stop')} aria-label="Parar"><SwapIcon k="stop"><Icon.stop width={16} height={16} /></SwapIcon></button>
             ) : (
               <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>

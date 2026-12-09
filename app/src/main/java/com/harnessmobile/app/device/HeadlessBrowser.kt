@@ -29,6 +29,7 @@ import kotlin.coroutines.resume
 class HeadlessBrowser(private val context: Context) {
     private var web: WebView? = null
     private var pageDone: CompletableDeferred<Unit>? = null
+    @Volatile private var loadError: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun view(): WebView = withContext(Dispatchers.Main) {
@@ -39,8 +40,24 @@ class HeadlessBrowser(private val context: Context) {
             settings.useWideViewPort = true
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             webViewClient = object : WebViewClient() {
+                override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) { loadError = error.description?.toString() ?: "erro ${error.errorCode}"; pageDone?.complete(Unit) }
+                }
+
+                override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                    // Never accept a bad certificate; say so instead of hanging until the timeout.
+                    handler.cancel()
+                    loadError = "certificado/conexão segura recusada (SSL ${error.primaryError})"
+                    pageDone?.complete(Unit)
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: android.webkit.WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                    if (request.isForMainFrame && response.statusCode >= 400) loadError = "HTTP ${response.statusCode}"
+                }
                 override fun onPageFinished(view: WebView, url: String) {
                     pageDone?.complete(Unit)
+                    if (visits.lastOrNull()?.first != url) visits += Triple(url, view.title.orEmpty(), System.currentTimeMillis())
+                    while (visits.size > 50) visits.removeAt(0)
                 }
             }
             layoutTo(this)
@@ -60,9 +77,14 @@ class HeadlessBrowser(private val context: Context) {
         val done = CompletableDeferred<Unit>()
         withContext(Dispatchers.Main) {
             pageDone = done
+            loadError = null
             view.loadUrl(url)
         }
         withTimeoutOrNull(25_000) { done.await() } ?: return "A página demorou mais de 25 s; conteúdo parcial:\n" + read()
+        loadError?.let { err ->
+            if (currentUrl().let { it.isNullOrEmpty() || it == "about:blank" }) throw ToolException("Não consegui abrir $url: $err")
+            return "Aviso: $err\n" + read()
+        }
         delay(600)
         return read()
     }
@@ -141,6 +163,105 @@ class HeadlessBrowser(private val context: Context) {
     }
 
     suspend fun currentUrl(): String? = withContext(Dispatchers.Main) { web?.url }
+
+    suspend fun title(): String? = withContext(Dispatchers.Main) { web?.title }
+
+    /** Pages visited in this browser (URL, title, when), newest last; the visible tab and the trace read it. */
+    val visits = java.util.concurrent.CopyOnWriteArrayList<Triple<String, String, Long>>()
+
+    suspend fun forward(): String {
+        val view = view()
+        val can = withContext(Dispatchers.Main) { view.canGoForward().also { if (it) view.goForward() } }
+        if (!can) throw ToolException("Não há página seguinte.")
+        return settleAndRead()
+    }
+
+    suspend fun reload(): String { requireOpen(); withContext(Dispatchers.Main) { web?.reload() }; return settleAndRead() }
+
+    suspend fun stopLoading() = withContext(Dispatchers.Main) { web?.stopLoading(); Unit }
+
+    /** The user tapped the visible tab at ([fx], [fy]) as fractions of the page view. */
+    suspend fun tapAt(fx: Double, fy: Double): String {
+        requireOpen()
+        eval("(function(){var e=document.elementFromPoint(${fx.coerceIn(0.0, 1.0)}*innerWidth,${fy.coerceIn(0.0, 1.0)}*innerHeight);if(!e)return 'none';(e.closest('a,button,input,textarea,select,label,[role=button],[onclick]')||e).click();if(e.focus)e.focus();return 'ok'})()")
+        return settleAndRead()
+    }
+
+    /**
+     * Playwright-style locator: [by] = text, role, label, placeholder, testid or css; [value] the text/role/selector;
+     * [name] narrows a role by its accessible name. Returns the matched element's index (marked as data-digit).
+     */
+    private suspend fun locate(by: String, value: String, name: String?, nth: Int): Int? {
+        requireOpen()
+        read()
+        val js = """
+            (function(by,v,name,nth){
+              function label(e){return (e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('alt')||'').replace(/\s+/g,' ').trim()}
+              function role(e){var r=e.getAttribute('role');if(r)return r;var t=e.tagName.toLowerCase();
+                if(t==='a'&&e.href)return 'link';if(t==='button'||(t==='input'&&/^(button|submit|reset)$/.test(e.type)))return 'button';
+                if(t==='input'&&e.type==='checkbox')return 'checkbox';if(t==='input'&&e.type==='radio')return 'radio';
+                if(t==='input'||t==='textarea')return 'textbox';if(t==='select')return 'combobox';if(/^h[1-6]$/.test(t))return 'heading';return ''}
+              function visible(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'}
+              var low=(v||'').toLowerCase(),all=[];
+              if(by==='css'){all=[].slice.call(document.querySelectorAll(v))}
+              else if(by==='testid'){all=[].slice.call(document.querySelectorAll('[data-testid="'+v+'"],[data-test-id="'+v+'"],[data-test="'+v+'"]'))}
+              else if(by==='label'){[].slice.call(document.querySelectorAll('label')).forEach(function(l){if(label(l).toLowerCase().indexOf(low)>=0){var c=l.control||l.querySelector('input,textarea,select');if(c)all.push(c)}});
+                [].slice.call(document.querySelectorAll('[aria-label]')).forEach(function(e){if(e.getAttribute('aria-label').toLowerCase().indexOf(low)>=0)all.push(e)})}
+              else if(by==='placeholder'){all=[].slice.call(document.querySelectorAll('[placeholder]')).filter(function(e){return e.getAttribute('placeholder').toLowerCase().indexOf(low)>=0})}
+              else if(by==='role'){all=[].slice.call(document.querySelectorAll('*')).filter(function(e){return role(e)===low&&(!name||label(e).toLowerCase().indexOf(name.toLowerCase())>=0)})}
+              else {var exact=[],part=[];[].slice.call(document.querySelectorAll('a,button,input,textarea,select,summary,label,[role],[onclick],h1,h2,h3,li,span,div,p,td'))
+                .forEach(function(e){var t=label(e).toLowerCase();if(!t)return;if(t===low)exact.push(e);else if(t.indexOf(low)>=0&&t.length<low.length+60)part.push(e)});
+                all=exact.concat(part).filter(function(e,i,a){return !a.some(function(o){return o!==e&&e.contains(o)})})}
+              all=all.filter(visible);var e=all[nth];if(!e)return -1;
+              var idx=e.getAttribute('data-digit');if(idx===null){idx=String(1000+nth);e.setAttribute('data-digit',idx)}
+              e.scrollIntoView({block:'center'});return idx})(${JsonPrimitive(by)},${JsonPrimitive(value)},${JsonPrimitive(name ?: "")},$nth)
+        """.trimIndent()
+        return eval(js).toIntOrNull()?.takeIf { it >= 0 }
+    }
+
+    /** Waits until the target exists (Playwright's auto-wait), up to [timeoutMs]. */
+    private suspend fun waitLocate(by: String, value: String, name: String?, nth: Int, timeoutMs: Long): Int {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            locate(by, value, name, nth)?.let { return it }
+            if (System.currentTimeMillis() > deadline) throw ToolException("Nada encontrado por $by=\"$value\"${name?.let { " ($it)" } ?: ""} em ${timeoutMs / 1000} s. Use browser_read para ver a página.")
+            delay(400)
+        }
+    }
+
+    suspend fun clickBy(by: String, value: String, name: String?, nth: Int, timeoutMs: Long): String = click(waitLocate(by, value, name, nth, timeoutMs))
+
+    suspend fun fillBy(by: String, value: String, name: String?, nth: Int, text: String, submit: Boolean, timeoutMs: Long): String =
+        type(waitLocate(by, value, name, nth, timeoutMs), text, submit)
+
+    suspend fun waitFor(by: String, value: String, timeoutMs: Long): String {
+        waitLocate(by, value, null, 0, timeoutMs)
+        return "Encontrado ($by=\"$value\").\n" + read()
+    }
+
+    /** Playwright `expect`: title, url or text must contain [value]; returns PASSOU/FALHOU with what was there. */
+    suspend fun expect(what: String, value: String, timeoutMs: Long): String {
+        requireOpen()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var got = ""
+        while (true) {
+            got = when (what) {
+                "title" -> title().orEmpty()
+                "url" -> currentUrl().orEmpty()
+                else -> eval("document.body?document.body.innerText:''")
+            }
+            if (got.contains(value, ignoreCase = true)) return "PASSOU: $what contém \"$value\"."
+            if (System.currentTimeMillis() > deadline) return "FALHOU: $what não contém \"$value\" (atual: ${got.replace('\n', ' ').take(300)})."
+            delay(400)
+        }
+    }
+
+    /** JPEG of the page for the visible tab; null when nothing is open. */
+    suspend fun snapshot(): String? {
+        if (currentUrl().isNullOrEmpty()) return null
+        val (image, _) = screenshot()
+        return "data:${image.mimeType};base64,${image.base64}"
+    }
 
     private suspend fun settleAndRead(): String {
         val view = view()

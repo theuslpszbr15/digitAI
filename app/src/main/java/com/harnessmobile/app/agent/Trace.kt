@@ -21,7 +21,7 @@ data class TraceStep(
 
 /**
  * Everything about one execution, saved as JSON in the app's private storage and never uploaded.
- * Tokens are estimates (about 4 characters each); providers do not all report real usage.
+ * Tokens are what the provider reported when it did ([realTokens]), otherwise estimates (about 4 characters each).
  */
 @Serializable
 data class RunTrace(
@@ -44,6 +44,8 @@ data class RunTrace(
     var modelCalls: Int = 0,
     var tokensIn: Int = 0,
     var tokensOut: Int = 0,
+    /** Calls whose tokens came from the provider's own usage report rather than an estimate. */
+    var realTokenCalls: Int = 0,
     var answer: String? = null,
     var stopReason: String? = null,
     var error: String? = null,
@@ -82,9 +84,18 @@ class TraceRecorder(val trace: RunTrace, private val onChange: (RunTrace) -> Uni
             }
             is AgentEvent.ToolFinished -> byCall[event.call.id]?.apply {
                 output = event.output.take(2_000); error = event.isError; millis = event.millis
+                // Browser trace: where the step ended (URL and title) and the locator it used.
+                if (event.call.name.startsWith("browser_")) {
+                    val url = Regex("""(?m)^URL: (\S+)""").find(event.output)?.groupValues?.get(1)
+                    val title = Regex("""(?m)^Título: (.+)$""").find(event.output)?.groupValues?.get(1)
+                    val by = event.call.arguments["by"]?.toString()?.trim('"')
+                    val value = event.call.arguments["value"]?.toString()?.trim('"')
+                    if (url != null || by != null) trace.notes += "Navegador: ${event.call.name}" +
+                        (by?.let { " [$it=\"$value\"]" } ?: "") + (url?.let { " → $it" } ?: "") + (title?.let { " ($it)" } ?: "")
+                }
             }
             is AgentEvent.AssistantText -> { trace.messages += event.text; trace.answer = event.text }
-            is AgentEvent.Usage -> { trace.modelCalls++; trace.tokensIn += event.tokensIn; trace.tokensOut += event.tokensOut }
+            is AgentEvent.Usage -> { trace.modelCalls++; trace.tokensIn += event.tokensIn; trace.tokensOut += event.tokensOut; if (event.real) trace.realTokenCalls++ }
             is AgentEvent.Suspicious -> trace.notes += "Instrução suspeita ignorada (${event.call.name}): ${event.excerpt.take(200)}"
             is AgentEvent.Compacted -> trace.notes += "Conversa compactada: ${event.what}"
             is AgentEvent.Finished -> if (event.stopped) { trace.stopReason = event.reason; trace.status = "stopped" }
@@ -103,10 +114,12 @@ data class RunSummary(
     val durationMillis: Long, val steps: Int, val tokens: Int, val status: String, val stopReason: String?,
     val verdict: String? = null,
     val costUsd: Double = 0.0,
+    val route: String? = null,
+    val realTokens: Boolean = false,
 )
 
 fun RunTrace.summary() = RunSummary(
-    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error, verdict, costUsd,
+    id, prompt.take(160), provider, model, startedAt, durationMillis, steps.size, tokensIn + tokensOut, status, stopReason ?: error, verdict, costUsd, route, modelCalls > 0 && realTokenCalls == modelCalls,
 )
 
 /** Traces under [root]/<run-id>/trace.json. */

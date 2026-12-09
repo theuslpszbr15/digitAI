@@ -42,7 +42,17 @@ data class ProviderConfig(
     val priceOut: Double = 0.0,
     /** Models of this provider that turned out to refuse images; screenshots stay off for them only. */
     val textOnlyModels: List<String> = emptyList(),
+    /** What "Testar modelos" found for each model: tool calls, images, the error and the time. */
+    val caps: Map<String, ModelCaps> = emptyMap(),
+    /** When a request last came back "no balance/credit" (HTTP 402), in ms; 0 = never. */
+    val noBalanceAt: Long = 0,
+    /** Daily/monthly quota hit (HTTP 429 with a reset time): closed until then, in ms; 0 = open. */
+    val blockedUntil: Long = 0,
 )
+
+/** Result of the capability test for one model; null = could not tell (see [error]). */
+@Serializable
+data class ModelCaps(val tools: Boolean? = null, val vision: Boolean? = null, val error: String? = null, val millis: Long = 0, val at: Long = 0)
 
 /** Whether [ProviderConfig.model] gets images: the provider's switch, minus the models known to refuse them. */
 val ProviderConfig.seesImages: Boolean get() = vision && model !in textOnlyModels

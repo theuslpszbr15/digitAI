@@ -30,6 +30,31 @@ object Compaction {
         }
     }
 
+    /** Tools whose output is a picture of a screen or page: once a newer one exists, the old ones describe a screen that is gone. */
+    val SCREEN_READS = setOf(
+        "read_screen", "wait_for_text", "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_back",
+        "browser_forward", "browser_reload", "browser_click_by", "browser_fill", "browser_wait",
+    )
+
+    /**
+     * Every step resends the whole history, so stale screen dumps are the main token cost of a long task (a 30-step
+     * run in a busy app easily reaches 250k prompt tokens). Keeps the newest [keep] screen reads whole and cuts the
+     * older ones to a stub, whatever the budget. Returns the same list instance when nothing changed.
+     */
+    fun dropStaleScreens(history: List<ChatMessage>, keep: Int = 2, stubChars: Int = 160): List<ChatMessage> {
+        val reads = history.indices.filter { (history[it] as? ChatMessage.ToolResult)?.name in SCREEN_READS }
+        if (reads.size <= keep) return history
+        val stale = reads.dropLast(keep).toSet()
+        var changed = false
+        val out = history.mapIndexed { i, m ->
+            if (i in stale && m is ChatMessage.ToolResult && m.content.length > stubChars + 60) {
+                changed = true
+                m.copy(content = m.content.take(stubChars) + "\n…[tela antiga omitida; a tela atual está numa leitura mais recente]")
+            } else m
+        }
+        return if (changed) out else history
+    }
+
     /** Shortens tool results outside the last [keepRecent] messages. Returns the same list instance when nothing changed. */
     fun pruneToolOutputs(history: List<ChatMessage>, keepRecent: Int, stubChars: Int = STUB_CHARS): List<ChatMessage> {
         val cutoff = history.size - keepRecent

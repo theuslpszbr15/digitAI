@@ -120,6 +120,7 @@ function History({ runs, settings, fail, onClose }: { runs: RunSummary[]; settin
             }, fail)}>Pedir de novo</button>
           </div>
         </section>
+        <ReplayGif id={t.id} />
         <div className="row-actions">
           <button className="btn" onClick={() => attempt(() => { call('runsExport', { id: t.id }); setCopied(true); setTimeout(() => setCopied(false), 1500); }, fail)}>{copied ? 'Copiado' : 'Copiar JSON'}</button>
           <button className="btn" onClick={() => attempt(() => { call('runsDelete', { id: t.id }); setOpen(null); }, fail)}>Apagar</button>
@@ -197,5 +198,35 @@ function Score({ runs }: { runs: RunSummary[] }) {
       )}
       <p className="muted small">Tokens são estimados (cerca de 4 caracteres por token). Tudo fica só neste aparelho.</p>
     </div>
+  );
+}
+
+/** The run as a GIF from the screenshots kept while it ran (Agente › Gravar prints das tarefas). */
+function ReplayGif({ id }: { id: string }) {
+  const [frames, setFrames] = useState<number | null>(null);
+  const [state, setState] = useState<{ busy?: boolean; saved?: string; error?: string }>({});
+  useEffect(() => { try { setFrames(call<number>('runsFrames', { id }) ?? 0); } catch { setFrames(0); } }, [id]);
+  return (
+    <section className="group">
+      <h3>Vídeo da execução</h3>
+      <div className="group-body pad">
+        {frames ? (
+          <>
+            <p className="muted small">{frames} prints gravados. O GIF vai para a galeria (Pictures/Digit) só quando você tocar.</p>
+            <button className="btn" disabled={state.busy} onClick={() => {
+              setState({ busy: true });
+              setTimeout(() => {
+                try { setState({ saved: call<string>('runsGif', { id }) ?? '' }); }
+                catch (e) { setState({ error: e instanceof Error ? e.message : 'Falhou' }); }
+              }, 30);
+            }}>{state.busy ? 'Montando GIF…' : 'Salvar GIF na galeria'}</button>
+            {state.saved && <p className="small">Salvo em {state.saved}</p>}
+            {state.error && <p className="test bad small">{state.error}</p>}
+          </>
+        ) : (
+          <p className="muted small">Sem prints. Ligue "Gravar prints das tarefas" em Configurações › Agente para as próximas execuções virarem GIF.</p>
+        )}
+      </div>
+    </section>
   );
 }

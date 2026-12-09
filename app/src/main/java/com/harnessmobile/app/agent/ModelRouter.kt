@@ -4,29 +4,62 @@ import com.harnessmobile.app.data.AppSettings
 import com.harnessmobile.app.llm.ProviderConfig
 
 /**
- * Picks the model for a request. With a "simple" provider set in Agente, short one-step requests go to it (cheap, fast
- * or local) and everything else to the active model; when the simple one fails, the active model takes over.
- * The rule is plain on purpose: it is easy to predict which model a request will use.
+ * Picks the model for a request. With a "simple" provider set in Agente, requests that score as simple go to it
+ * (cheap, fast or local) and everything else to the active model; when the simple one fails, the active model takes over.
+ *
+ * v2: the score counts what the request really asks for (separate actions, steps chained with "e"/"depois", heavy
+ * verbs like fill/compare/summarize, length, images, plan mode) instead of a yes/no rule, and the bar adapts to how
+ * the simple model actually did: when its recent routed runs went wrong (errors, stops, or the user said "fez errado"),
+ * only the most trivial requests keep going to it.
  */
 object ModelRouter {
     private val COMPLEX = Regex(
-        """formul|cadastr|preench|compar|pesquis|resum|relat|planilh|e depois|depois disso|então|em seguida|vários|várias|todos os|todas as|""" +
-            """passo a passo|organiz|analis|escrev|redij|traduz|código|program""",
+        """formul|cadastr|preench|compar|pesquis|resum|relat|planilh|vários|várias|todos os|todas as|""" +
+            """passo a passo|organiz|analis|escrev|redij|traduz|código|program|calcul|agend|lista de|desenh|edit[ae]|anima|projeto|paisag|montag|vídeo|layout""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CHAIN = Regex("""\b(e depois|depois disso|depois|então|em seguida|e também|aí)\b|[;,]\s*(e\s+)?(abr|mand|envi|lig|toc|digit|busc|procur)""", RegexOption.IGNORE_CASE)
+    private val ACTION = Regex(
+        """\b(abr[aei]\w*|mand[aeo]\w*|envi[aeo]\w*|lig[aeu]\w*|deslig\w*|toc[aeo]\w*|digit\w*|busc\w*|procur\w*|apag\w*|""" +
+            """salv\w*|compartilh\w*|respond\w*|copi\w*|baix\w*|instal\w*|fech\w*|marc\w*|cri[ae]\w*|fa[çz]\w*|adicion\w*|coloq\w*|coloc\w*|escolh\w*|selecion\w*|mont\w*)""",
         RegexOption.IGNORE_CASE,
     )
 
-    fun isSimple(prompt: String, hasImages: Boolean, plan: Boolean): Boolean {
+    /** 0 = trivial (one action), higher = more steps or reasoning. Requests scoring above the bar go to the strong model. */
+    fun complexity(prompt: String, hasImages: Boolean, plan: Boolean): Int {
         val p = prompt.trim()
-        if (hasImages || plan || p.length > 120 || p.count { it == '\n' } > 1) return false
-        if (COMPLEX.containsMatchIn(p)) return false
-        return Regex("""\be\b""").findAll(p.lowercase()).count() <= 1
+        var score = 0
+        if (hasImages || plan) score += 4
+        score += (p.length - 60).coerceAtLeast(0) / 50
+        score += p.count { it == '\n' }
+        score += COMPLEX.findAll(p).map { it.value.lowercase() }.distinct().count() * 2
+        score += CHAIN.findAll(p).count()
+        score += (ACTION.findAll(p).count() - 1).coerceAtLeast(0)
+        return score
     }
 
+    fun isSimple(prompt: String, hasImages: Boolean, plan: Boolean, bar: Int = DEFAULT_BAR): Boolean = complexity(prompt, hasImages, plan) <= bar
+
+    /** How strict to be: the default bar, or 0 when the simple model failed in at least 40% of its last routed runs. */
+    fun bar(recent: List<RunSummary>, simpleModel: String): Int {
+        val routed = recent.filter { it.route?.startsWith("roteador") == true && it.model == simpleModel }.take(10)
+        if (routed.size < 4) return DEFAULT_BAR
+        val bad = routed.count { it.status == "error" || it.status == "stopped" || it.verdict == "wrong" }
+        return if (bad * 10 >= routed.size * 4) 0 else DEFAULT_BAR
+    }
+
+    const val DEFAULT_BAR = 1
+
     /** The provider to use instead of the active one, or null to keep the active one. */
-    fun pick(settings: AppSettings, prompt: String, hasImages: Boolean, plan: Boolean, hasKey: (ProviderConfig) -> Boolean): ProviderConfig? {
+    fun pick(
+        settings: AppSettings, prompt: String, hasImages: Boolean, plan: Boolean,
+        recent: List<RunSummary> = emptyList(), hasKey: (ProviderConfig) -> Boolean,
+    ): ProviderConfig? {
         val simple = settings.routerSimpleProviderId?.let { id -> settings.providers.firstOrNull { it.id == id } } ?: return null
         if (simple.id == settings.activeProvider?.id || !hasKey(simple)) return null
-        return if (isSimple(prompt, hasImages, plan)) simple else null
+        // A model the capability test showed cannot call tools is never picked for an agent run.
+        if (simple.caps[simple.model]?.tools == false) return null
+        return if (isSimple(prompt, hasImages, plan, bar(recent, simple.model))) simple else null
     }
 
     fun costUsd(p: ProviderConfig, tokensIn: Int, tokensOut: Int): Double {

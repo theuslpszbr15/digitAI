@@ -26,8 +26,8 @@ sealed interface AgentEvent {
     data class ApprovalAsked(val call: ToolCall, val risk: Risk, val reason: String) : AgentEvent
     /** Outcome of the policy for one call: auto, aprovado, negado or bloqueado. */
     data class Decided(val call: ToolCall, val outcome: String, val risk: Risk?, val reason: String?) : AgentEvent
-    /** Estimated tokens (about 4 characters each) sent and received by one model call. */
-    data class Usage(val tokensIn: Int, val tokensOut: Int) : AgentEvent
+    /** Tokens sent and received by one model call: the provider's count when [real], else an estimate (~4 characters each). */
+    data class Usage(val tokensIn: Int, val tokensOut: Int, val real: Boolean = false) : AgentEvent
     /** A tool result that looks like it is giving orders to the agent (prompt injection). */
     data class Suspicious(val call: ToolCall, val excerpt: String) : AgentEvent
 }
@@ -55,6 +55,8 @@ class AgentLoop(
     private val limits: RunLimits = RunLimits(),
     /** Suspends while the user has paused the run; called before every model call and every tool. */
     private val pauseGate: suspend () -> Unit = {},
+    /** Corrections the user gave while the run was going (typed or by voice), read before each model call. */
+    private val steering: () -> List<String> = { emptyList() },
 ) {
     private val policy = policy ?: PolicyEngine(confirmOptional = requireApproval)
     private var tokens = 0
@@ -72,17 +74,22 @@ class AgentLoop(
         val specs = tools.specs()
         for (step in 1..maxSteps) {
             pauseGate()
+            steering().forEach { history += ChatMessage.User("[Correção do usuário enquanto você trabalhava] $it") }
             onEvent(AgentEvent.Thinking(step))
-            val trimmed = pruneImages(history, keepImages)
+            val trimmed = Compaction.dropStaleScreens(pruneImages(history, keepImages))
             history.clear()
             history.addAll(trimmed)
             Compaction.compact(client, systemPrompt, history, contextBudgetTokens)?.let { onEvent(AgentEvent.Compacted(it)) }
 
-            val sent = estimateTokens(systemPrompt.length + history.sumOf(::chars))
+            val estimatedIn = estimateTokens(systemPrompt.length + history.sumOf(::chars))
             val reply = client.completeStreaming(systemPrompt, history, specs) { onEvent(AgentEvent.AssistantDelta(it)) }
-            val received = estimateTokens((reply.text?.length ?: 0) + reply.toolCalls.sumOf { it.name.length + it.arguments.toString().length })
+            val estimatedOut = estimateTokens((reply.text?.length ?: 0) + reply.toolCalls.sumOf { it.name.length + it.arguments.toString().length })
+            // The provider's own count when it sends one (that is what it bills); the estimate otherwise.
+            val real = reply.usage?.takeIf { it.input > 0 }
+            val sent = real?.input ?: estimatedIn
+            val received = real?.output ?: estimatedOut
             tokens += sent + received
-            onEvent(AgentEvent.Usage(sent, received))
+            onEvent(AgentEvent.Usage(sent, received, real != null))
             history += ChatMessage.Assistant(reply.text, reply.toolCalls, reply.reasoning)
             reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
 
