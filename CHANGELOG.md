@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.13.1] — 2026-12-09
+
+### Novo
+- Notas de atualização: tocar na barra "Digit X disponível" (ou em Atualizar) abre o que mudou, em lista, antes dos passos de instalação. As seções "Instalar"/"Conferir" da release não se repetem.
+- Anel de tokens na bolha: com limite de tokens ligado, o anel em volta da bolha enche no sentido horário conforme o pedido gasta (verde, âmbar a partir de 75%, vermelho a partir de 90%). Sem limite, fica o anel simples.
+- Limite de tokens por pedido até 10 milhões no controle, e campo para digitar o valor exato (ex.: 6500000).
+
+### Testes
+- 130 testes unitários, lint e build de release ok. Anel e notas ainda não vistos no celular.
 ## [0.13.0] — 2026-12-09
 
 ### Novo

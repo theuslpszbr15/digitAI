@@ -38,7 +38,7 @@ object UpdateRules {
         val digest = (asset["digest"] as? JsonPrimitive)?.contentOrNull?.removePrefix("sha256:")?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
         return UpdateInfo(
             version = tag.removePrefix("v"),
-            notes = (release["body"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim().take(600),
+            notes = releaseNotes((release["body"] as? JsonPrimitive)?.contentOrNull.orEmpty()),
             url = url,
             sizeBytes = (asset["size"] as? JsonPrimitive)?.longOrNull ?: 0,
             sha256 = digest,
@@ -50,4 +50,8 @@ object UpdateRules {
         val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
         return u.scheme == "https" && (u.host == "github.com" || u.host?.endsWith(".githubusercontent.com") == true)
     }
+
+    /** What changed, without the install/check sections every release repeats; capped so the bar stays light. */
+    fun releaseNotes(body: String): String =
+        body.replace("\r", "").split(Regex("""(?m)^##\s+(Instalar|Conferir)\b""")).first().trim().take(3_000)
 }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../bridge';
 import { Icon } from './Icons';
+import { Markdown } from './Markdown';
 
 /** Certificate of the project key; the same value is in README › Assinatura. */
 export const CERT_SHA256 = 'c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81';
@@ -30,9 +31,18 @@ export function InstallGuide({ info, onClose }: { info: UpdateInfo | null; onClo
             transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
           >
             <header className="guide-head">
-              <h3>Instalar Digit {info.version}</h3>
+              <h3>Digit {info.version}</h3>
               <button className="icon-btn sm" onClick={onClose} aria-label="Fechar"><Icon.close width={16} height={16} /></button>
             </header>
+
+            {info.notes && (
+              <section className="guide-notes">
+                <strong>O que mudou</strong>
+                <Notes text={info.notes} />
+              </section>
+            )}
+
+            <strong className="guide-sub">Como instalar</strong>
 
             <section className="guide-step">
               <span className="guide-n">1</span>
@@ -69,6 +79,31 @@ export function InstallGuide({ info, onClose }: { info: UpdateInfo | null; onClo
       )}
     </AnimatePresence>,
     document.body,
+  );
+}
+
+/** Release notes as written on GitHub: "## Título" sections and "- item" lists, with inline markdown inside. */
+function Notes({ text }: { text: string }) {
+  const blocks: { title?: string; items: string[]; para: string[] }[] = [{ items: [], para: [] }];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const head = line.match(/^#{1,4}\s+(.*)$/);
+    if (head) { blocks.push({ title: head[1], items: [], para: [] }); continue; }
+    const item = line.match(/^[-*•]\s+(.*)$/);
+    if (item) blocks[blocks.length - 1].items.push(item[1]);
+    else blocks[blocks.length - 1].para.push(line);
+  }
+  return (
+    <>
+      {blocks.filter((b) => b.title || b.items.length || b.para.length).map((b, i) => (
+        <div key={i} className="notes-block">
+          {b.title && <span className="notes-title">{b.title}</span>}
+          {b.para.map((p, j) => <Markdown key={j} text={p} />)}
+          {b.items.length > 0 && <ul>{b.items.map((it, j) => <li key={j}><Markdown text={it} /></li>)}</ul>}
+        </div>
+      ))}
+    </>
   );
 }
 

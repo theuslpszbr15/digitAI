@@ -577,3 +577,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .notif-head { display: flex; align-items: center; gap: 8px; }
 .notif-add { display: flex; gap: 8px; }
 .notif-add select { flex: 1; min-width: 0; }
+
+.guide-notes { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--raise); font-size: 14px; }
+.guide-notes ul { margin: 0; padding-left: 18px; }
+.guide-sub { font-size: 14px; font-weight: 600; }
+.updbar-text { cursor: pointer; }
+.notes-block { display: grid; gap: 4px; }
+.notes-block ul { display: grid; gap: 4px; }
+.notes-title { font-size: 12px; color: var(--muted); margin-top: 4px; }

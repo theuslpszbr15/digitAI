@@ -396,11 +396,11 @@ function UpdateBar({ settings }: { settings: Settings }) {
       {show && (
         <motion.div className={`updbar ${u.status}`} role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease }}>
           <span className="updbar-icon"><Icon.down width={16} height={16} /></span>
-          <span className="updbar-text">
+          <span className="updbar-text" role="button" onClick={() => u.info && setGuide(true)}>
             {u.status === 'downloading' ? <>Baixando Digit {version}<small className="mono"><AnimatedNumber value={u.progress} />%</small></>
               : u.status === 'installing' ? <>{u.message ?? 'Confirme a instalação na tela do Android'}</>
               : u.status === 'error' ? <>Não deu para atualizar<small>{u.message}</small></>
-              : <>Digit {version} disponível<small>{u.info?.notes ?? `${u.info?.sizeMb.toFixed(1)} MB`}</small></>}
+              : <>Digit {version} disponível<small>{firstNote(u.info?.notes) ?? `${u.info?.sizeMb.toFixed(1)} MB`} · ver novidades</small></>}
           </span>
           {(u.status === 'available' || u.status === 'error') && (
             <>
@@ -436,6 +436,9 @@ function statusText(s: string) {
   if (tool) return toolMeta[tool]?.label ?? 'Agindo';
   return s.replace(/…$/, '');
 }
+
+/** First line of the release notes, without the list bullet, for the one-line bar. */
+const firstNote = (notes?: string) => notes?.split('\n').map((l) => l.replace(/^[-*#\s]+/, '').trim()).find(Boolean);
 
 const fmtK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(Math.round(n)));
 

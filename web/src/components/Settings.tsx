@@ -389,11 +389,16 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             label="Tokens por pedido"
             hint={(settings.runTokenLimit ?? 300000) === 0
               ? 'Sem limite: o pedido só para pelos passos ou pelo tempo'
-              : `Para quando o pedido gastar cerca de ${Math.round((settings.runTokenLimit ?? 300000) / 1000)} mil tokens (estimados, ~4 caracteres cada). O consumo aparece ao lado de Pausar`}
+              : `Para quando o pedido gastar ${fmtLimit(settings.runTokenLimit ?? 300000)} tokens (os que o provedor cobra; estimados se ele não informar). O anel da bolha enche conforme o gasto`}
           >
             <input
-              type="range" min={0} max={1000000} step={50000} value={settings.runTokenLimit ?? 300000}
+              type="range" min={0} max={10000000} step={100000} value={settings.runTokenLimit ?? 300000}
               onChange={(e) => call('updateAgent', { runTokenLimit: Number(e.target.value) })}
+            />
+            <input
+              className="mono" type="number" inputMode="numeric" min={0} step={1000} key={settings.runTokenLimit}
+              defaultValue={settings.runTokenLimit ?? 300000} aria-label="Limite exato de tokens"
+              onBlur={(e) => call('updateAgent', { runTokenLimit: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
             />
           </Field>
         </div>
@@ -764,3 +769,6 @@ function NotifAutomation({ settings }: { settings: Settings }) {
     </Field>
   );
 }
+
+const fmtLimit = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} milhões de` : `${Math.round(n / 1000)} mil`);
+

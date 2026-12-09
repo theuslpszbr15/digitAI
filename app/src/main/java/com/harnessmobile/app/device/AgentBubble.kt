@@ -90,6 +90,16 @@ class AgentBubble(
                 .combine(settings.settings) { (v, fg), s -> Triple(v, fg, s.bubbleEnabled) }
                 .collect { (v, fg, on) -> render(v, if (on) fg else null) }
         }
+        // The ring fills with the tokens this run spent, out of the limit in Agente.
+        scope.launch {
+            session.tokens.collect { used ->
+                val limit = session.tokenLimit
+                ring?.let { r ->
+                    r.usage = if (limit > 0) used.toFloat() / limit else null
+                    r.contentDescription = if (limit > 0) "Digit trabalhando · ${used * 100L / limit}% dos tokens" else "Digit trabalhando"
+                }
+            }
+        }
         // Which app is in front decides whether the bubble shows: never on top of Digit itself.
         scope.launch {
             while (isActive) {
@@ -218,6 +228,7 @@ class AgentBubble(
         }
         runCatching { wm.addView(box, params) }.onFailure { android.util.Log.w(TAG, "addView falhou", it); return }
         root = box; card = c; ring = r
+        session.tokenLimit.takeIf { it > 0 }?.let { r.usage = session.tokens.value.toFloat() / it }
         box.alpha = 0f; box.translationX = dp(24).toFloat()
         box.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(EASE).start()
     }
@@ -432,6 +443,24 @@ class AgentBubble(
         var finished = false
             set(value) { field = value; if (value) pulse.pause() else pulse.resume(); invalidate() }
 
+        /** Share of the token limit spent by this run (0..1), or null when there is no limit: then the plain ring shows. */
+        var usage: Float? = null
+            set(value) {
+                field = value
+                val target = value?.coerceIn(0f, 1f) ?: 0f
+                usageAnim?.cancel()
+                usageAnim = ValueAnimator.ofFloat(shown, target).apply {
+                    duration = 600; interpolator = EASE
+                    addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            }
+        private var shown = 0f
+        private var usageAnim: ValueAnimator? = null
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = Color.argb(60, 255, 255, 255) }
+        private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; strokeCap = Paint.Cap.ROUND }
+        private val arcBox = android.graphics.RectF()
+
         init { pulse.start(); contentDescription = "Digit trabalhando" }
 
         fun stopPulse() = pulse.cancel()
@@ -451,8 +480,21 @@ class AgentBubble(
                 icon.draw(canvas)
                 canvas.restore()
             }
-            stroke.color = accent
-            canvas.drawCircle(cx, cy, badge, stroke)
+            if (usage == null) {
+                stroke.color = accent
+                canvas.drawCircle(cx, cy, badge, stroke)
+            } else {
+                // Token meter: a faint track and an arc from the top, clockwise; green, amber past 75%, red past 90%.
+                arcBox.set(cx - badge, cy - badge, cx + badge, cy + badge)
+                canvas.drawCircle(cx, cy, badge, track)
+                arc.color = when {
+                    attention -> AMBER
+                    shown >= 0.9f -> RED
+                    shown >= 0.75f -> AMBER
+                    else -> LIVE
+                }
+                if (shown > 0.005f) canvas.drawArc(arcBox, -90f, 360f * shown, false, arc)
+            }
             // Small status dot on the badge: green working, amber waiting for you.
             dot.color = accent
             canvas.drawCircle(cx + badge * 0.7f, cy - badge * 0.7f, 5 * density, fill)
@@ -468,6 +510,7 @@ class AgentBubble(
         val LINE = Color.argb(36, 255, 255, 255)
         val LIVE = Color.parseColor("#3FB950")
         val AMBER = Color.parseColor("#E0A33A")
+        val RED = Color.parseColor("#F28B82")
         val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
         const val TAG = "AgentBubble"
         val TOOL_LABELS = mapOf(

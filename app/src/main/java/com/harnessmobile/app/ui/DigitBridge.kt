@@ -215,7 +215,7 @@ class DigitBridge(
             "updateAgent" -> app.settings.update { s ->
                 s.copy(
                     maxSteps = a.i("maxSteps")?.coerceIn(1, 200) ?: s.maxSteps,
-                    runTokenLimit = a.i("runTokenLimit")?.coerceIn(0, 5_000_000) ?: s.runTokenLimit,
+                    runTokenLimit = a.i("runTokenLimit")?.coerceIn(0, 50_000_000) ?: s.runTokenLimit,
                     runCostLimitUsd = a.d("runCostLimitUsd")?.coerceIn(0.0, 1000.0) ?: s.runCostLimitUsd,
                     dailyCostLimitUsd = a.d("dailyCostLimitUsd")?.coerceIn(0.0, 10_000.0) ?: s.dailyCostLimitUsd,
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,

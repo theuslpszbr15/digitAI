@@ -37,6 +37,12 @@ class HarnessV13Test {
     }
 
     @Test
+    fun `release notes drop the repeated install sections`() {
+        val body = "- Novo A\r\n- Novo B\r\n\r\n## Instalar\r\n1. adb install\r\n## Conferir\r\n- hash"
+        assertEquals("- Novo A\n- Novo B", com.harnessmobile.app.update.UpdateRules.releaseNotes(body))
+    }
+
+    @Test
     fun `only the newest screen reads stay whole`() {
         val big = "x".repeat(5_000)
         val h = (1..4).flatMap { listOf<ChatMessage>(ChatMessage.ToolResult("c$it", "read_screen", big), ChatMessage.ToolResult("t$it", "tap", "ok")) }
