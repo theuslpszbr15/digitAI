@@ -4,6 +4,22 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.11.0] — 2026-12-08
+
+### Segurança
+- "Sempre neste app" ficou mais rígido: só vale para botão/campo com nome visível, volta a perguntar quando a tela muda e a cada 5 ações seguidas, e nunca é oferecido em apps de banco, loja ou e-mail.
+- A pílula da bolha não mostra mais senha, CPF ou cartão sendo digitados ("dado sensível (N caracteres)").
+- Limite em dinheiro: modelo sem preço usa a tabela de preços públicos conhecidos; se nem assim houver preço, o app avisa que o limite em dinheiro não vale naquele pedido (antes ficava em US$ 0 sem aviso).
+- Bancos: nova opção "Desligar em apps de banco" (ligada por padrão) — o Digit desliga a própria Acessibilidade quando um app de banco abre fora de uma tarefa, e botão "Desligar Acessibilidade agora" em Agente.
+
+### Novo
+- Geração de imagem (`generate_image`) por qualquer provedor com `/images/generations`; a imagem aparece no chat com o efeito de geração do img-fx (libraries.dev/image) e fica salva em images/. Provedor e modelo em Agente.
+
+### Pendente
+- Visão por modelo, isImageRejection mais estrito, scrub na importação, modo local bloqueando a nuvem, matriz de capacidade, navegador visível, monitor de saldo, roteador v2, testes instrumentados, geração de vídeo.
+
+### Testes
+- 118 testes unitários passam (3 pulados por exigirem chaves), lint e build de release ok. Nada disso foi testado em aparelho ainda.
 ## [0.10.4] — 2026-12-08
 
 ### Corrigido

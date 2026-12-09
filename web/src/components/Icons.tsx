@@ -82,6 +82,7 @@ export const toolMeta: Record<string, { label: string; icon: keyof typeof Icon }
   set_timer: { label: 'Timer', icon: 'clock' },
   share_text: { label: 'Compartilhar', icon: 'link' },
   web_search: { label: 'Pesquisando na web', icon: 'search' },
+  generate_image: { label: 'Gerando imagem', icon: 'search' },
   fetch_url: { label: 'Lendo página', icon: 'globe' },
   browser_open: { label: 'Navegador', icon: 'globe' },
   browser_read: { label: 'Lendo página', icon: 'globe' },

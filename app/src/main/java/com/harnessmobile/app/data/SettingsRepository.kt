@@ -54,6 +54,11 @@ data class AppSettings(
     val blockedApps: List<String> = emptyList(),
     /** Packages where typing and ordinary taps run without asking ("Sempre neste app"). Local only. */
     val trustedApps: List<String> = emptyList(),
+    /** Turn Digit's Accessibility off by itself when a bank app opens (banks flag sideloaded Accessibility apps). */
+    val autoOffInBanks: Boolean = true,
+    /** Provider and model for generate_image (OpenAI-compatible /images/generations); null provider = the active one. */
+    val imageProviderId: String? = null,
+    val imageModel: String = "",
     /** Floating bubble over other apps while the agent works, and where the user left it (fraction of screen height). */
     val bubbleEnabled: Boolean = true,
     val bubbleY: Float = 0.32f,

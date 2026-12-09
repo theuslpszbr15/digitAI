@@ -44,6 +44,8 @@ private object FindAndTap : Tool {
     }
     override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
     override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
+    override fun targetLabel(args: JsonObject) =
+        args.str("text")?.takeIf { t -> t.isNotBlank() && labelsOrEmpty { s -> if (s.findText(t).isEmpty()) emptyList() else listOf(t) }.isNotEmpty() }
 
     override suspend fun execute(args: JsonObject): ToolOutput {
         val service = HarnessAccessibilityService.require()

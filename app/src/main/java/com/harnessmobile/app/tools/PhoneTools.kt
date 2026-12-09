@@ -50,6 +50,7 @@ private object TapElement : Tool {
     private fun labels(args: JsonObject) = labelsOrEmpty { s -> args.int("index")?.let { s.labelsForIndex(it) }.orEmpty() }
     override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
     override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
+    override fun targetLabel(args: JsonObject) = labels(args).firstOrNull { it.isNotBlank() }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val result = HarnessAccessibilityService.require().tapElement(args.reqInt("index"), args.bool("long_press") == true)
         delay(SETTLE_MS)
@@ -73,6 +74,7 @@ private object Tap : Tool {
     }
     override fun mustApprove(args: JsonObject) = SensitiveActions.anySensitive(labels(args))
     override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
+    override fun targetLabel(args: JsonObject) = labels(args).firstOrNull { it.isNotBlank() }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val x = args.reqInt("x")
         val y = args.reqInt("y")
@@ -103,6 +105,8 @@ private object TypeText : Tool {
         return "Digitar um dado sensível (${SensitiveData.mask(args.str("text").orEmpty()).take(40)})" +
             (service?.foregroundPackage()?.let { " no app $it" } ?: "")
     }
+    override fun targetLabel(args: JsonObject) =
+        args.int("index")?.let { i -> labelsOrEmpty { s -> s.labelsForIndex(i) }.firstOrNull { it.isNotBlank() } }
     override suspend fun execute(args: JsonObject): ToolOutput {
         val text = args.str("text") ?: throw ToolException("Parâmetro obrigatório ausente: text")
         return ToolOutput(HarnessAccessibilityService.require().typeText(text, args.int("index"), args.bool("append") == true))

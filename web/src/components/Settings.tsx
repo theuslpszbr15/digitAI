@@ -351,6 +351,13 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.bubbleEnabled ?? true}
             onChange={(v) => call('updateAgent', { bubbleEnabled: v })}
           />
+          <Toggle
+            label="Desligar em apps de banco"
+            hint="Bancos bloqueiam a conta quando veem um app de fora da Play Store com Acessibilidade ligada. Com isto ligado, o Digit desliga a própria Acessibilidade quando um app de banco abre (fora de uma tarefa). Depois é só religar"
+            value={settings.autoOffInBanks ?? true}
+            onChange={(v) => call('updateAgent', { autoOffInBanks: v })}
+          />
+          <button className="btn" onClick={() => call('disableAccessibility')}>Desligar Acessibilidade agora</button>
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
@@ -418,6 +425,17 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             </select>
           </Field>
           <MoneyLimits settings={settings} />
+          <Field label="Geração de imagem: provedor" hint="Precisa aceitar /images/generations (OpenAI, Together, Nebius e outros compatíveis). Peça &quot;gera uma imagem de…&quot; no chat">
+            <select value={settings.imageProviderId ?? ''} onChange={(e) => call('updateAgent', { imageProviderId: e.target.value })}>
+              <option value="">O provedor em uso</option>
+              {settings.providers.filter((p) => p.hasKey).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Geração de imagem: modelo" hint="Vazio usa gpt-image-1. Ex.: dall-e-3, black-forest-labs/FLUX.1-schnell">
+            <input className="mono" defaultValue={settings.imageModel ?? ''} placeholder="gpt-image-1" autoCapitalize="off" spellCheck={false} onBlur={(e) => call('updateAgent', { imageModel: e.target.value })} />
+          </Field>
           <Field label="Esperar o modelo" hint={`Desiste depois de ${settings.stallSeconds} s sem dados no meio da resposta, e ${settings.stallSeconds * 3} s até a primeira palavra (modelos de raciocínio e planos gratuitos demoram)`}>
             <input type="range" min={15} max={300} step={15} value={settings.stallSeconds} onChange={(e) => call('updateAgent', { stallSeconds: Number(e.target.value) })} />
           </Field>

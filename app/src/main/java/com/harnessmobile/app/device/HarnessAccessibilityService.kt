@@ -63,7 +63,19 @@ class HarnessAccessibilityService : AccessibilityService() {
     private fun contentRoots(): List<AccessibilityNodeInfo> =
         contentWindows().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        // Banks treat any sideloaded app with Accessibility on as malware and may lock the account. When a bank app
+        // opens and the agent is not working, Digit turns its own Accessibility off (the user turns it back on later).
+        val app = application as? com.harnessmobile.app.HarnessApp ?: return
+        if (!app.settings.settings.value.autoOffInBanks || app.session.running.value) return
+        if (!com.harnessmobile.app.agent.SensitiveApps.isBank(pkg)) return
+        runCatching {
+            android.widget.Toast.makeText(this, "Digit: Acessibilidade desligada porque um app de banco abriu", android.widget.Toast.LENGTH_LONG).show()
+        }
+        disableSelf()
+    }
     override fun onInterrupt() = Unit
 
     fun screenSize(): Pair<Int, Int> {
@@ -258,6 +270,12 @@ class HarnessAccessibilityService : AccessibilityService() {
     fun foregroundPackage(): String? =
         windows.orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }?.root?.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
+
+    /** App + title of the top app window: changes when the app moves to another screen (activity or dialog). */
+    fun screenKey(): String? {
+        val top = windows.orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer } ?: return foregroundPackage()
+        return "${top.root?.packageName}|${top.title}"
+    }
 
     /** Asks the view itself to dismiss (what a swipe-away does), trying the node and a few parents. */
     fun dismiss(node: AccessibilityNodeInfo): Boolean {

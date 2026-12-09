@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { call, type Item } from '../bridge';
 import { Icon, toolMeta } from './Icons';
 import { Markdown } from './Markdown';
+import { GeneratedImage } from './GeneratedImage';
 import { SwapIcon, TextMorph, TouchPulse } from './motion';
 
 export const ease = [0.2, 0, 0, 1] as const;
@@ -80,6 +81,7 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
           </motion.ol>
         )}
       </AnimatePresence>
+      {tools.filter((t) => t.name === 'generate_image').map((t) => <GeneratedImage key={t.id} output={t.output} done={t.done} error={t.error} />)}
     </motion.div>
   );
 }
@@ -131,6 +133,7 @@ function summarize(name: string, args: string): string {
       case 'wait': return `${a.seconds}s`;
       case 'list_apps': return a.filter ?? '';
       case 'web_search': return a.query;
+      case 'generate_image': return `“${String(a.prompt).slice(0, 60)}”`;
       case 'fetch_url': case 'browser_open': return a.url;
       case 'browser_click': return `#${a.index}`;
       case 'browser_type': return `#${a.index} “${a.text}”`;

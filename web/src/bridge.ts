@@ -111,6 +111,9 @@ export interface Settings {
   spentTodayUsd?: number;
   bubbleEnabled?: boolean;
   routerSimpleProviderId?: string | null;
+  imageProviderId?: string | null;
+  autoOffInBanks?: boolean;
+  imageModel?: string;
   trustedApps?: string[];
 }
 

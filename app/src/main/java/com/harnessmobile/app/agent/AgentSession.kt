@@ -20,6 +20,7 @@ import com.harnessmobile.app.tools.ToolGroups
 import com.harnessmobile.app.tools.ToolRegistry
 import com.harnessmobile.app.tools.agentTools
 import com.harnessmobile.app.tools.browserTools
+import com.harnessmobile.app.tools.GenerateImage as GenerateImageTool
 import com.harnessmobile.app.tools.phoneExtraTools
 import com.harnessmobile.app.tools.phoneTools
 import com.harnessmobile.app.tools.linuxTools
@@ -64,7 +65,7 @@ data class ApprovalRequest(
     /** The app in front; when set, "Sempre neste app" may be offered (only for MEDIUM: typing and ordinary taps). */
     val app: String? = null,
 ) {
-    val canAlways get() = risk == "MEDIUM" && !app.isNullOrBlank()
+    val canAlways get() = risk == "MEDIUM" && !app.isNullOrBlank() && !SensitiveApps.isSensitive(app)
 }
 
 /** A dry-run waiting for the user: the steps the model intends to take, nothing executed yet. */
@@ -196,7 +197,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.flatMap { server ->
             try {
@@ -279,7 +280,12 @@ class AgentSession(private val app: HarnessApp) {
                 maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit,
                 route = if (routed != null) "roteador: pedido simples" else "ativo",
             )
+            var rec0Note: String? = null
             if (routed != null) add(UiItem.Info(nextId(), "Pedido simples: usando ${routed.name} · ${routed.model}. Se falhar, ${active?.model} assume."))
+            if ((settings.runCostLimitUsd > 0 || settings.dailyCostLimitUsd > 0) && ModelRouter.priceFor(provider) == null) {
+                add(UiItem.Info(nextId(), "Sem preço para ${provider.model}: o limite em dinheiro não vale neste pedido (o de tokens continua). Informe o preço em Modelos › Editar › Conexão e ajustes."))
+                rec0Note = "Limite em dinheiro desativado: modelo sem preço"
+            }
             val spentBefore = runCatching { app.runs.spentToday() }.getOrDefault(0.0)
             var costStop: String? = null
             var errorText: String? = null
@@ -301,6 +307,7 @@ class AgentSession(private val app: HarnessApp) {
             }.also { recorder = it }
             _tokens.value = 0; _cost.value = 0.0; _paused.value = false; tokenLimit = settings.runTokenLimit; _lastRun.value = null
             if (unattended) rec.note("Tarefa agendada: sem ninguém para aprovar; ações que pedem aprovação são negadas")
+            rec0Note?.let(rec::note)
             try {
                 val tools = buildTools(settings)
                 activeTools = tools
@@ -347,6 +354,7 @@ class AgentSession(private val app: HarnessApp) {
                     blockedApps = settings.blockedApps.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
                     foregroundPackage = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() },
                     trustedApps = { app.settings.settings.value.trustedApps.toSet() },
+                    screenKey = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenKey() },
                     packageFor = { name ->
                         runCatching { com.harnessmobile.app.tools.launchableApps(app) }.getOrDefault(emptyList()).firstOrNull {
                             it.packageName.equals(name, true) || it.label.equals(name, true) || it.label.contains(name, true)
@@ -594,7 +602,7 @@ class AgentSession(private val app: HarnessApp) {
         if (allowed && always && req?.id == id && req.canAlways) {
             val pkg = req.app!!
             app.settings.update { s -> s.copy(trustedApps = (s.trustedApps + pkg).distinct()) }
-            add(UiItem.Info(nextId(), "Digitar e tocar em $pkg não pedem mais aprovação. Enviar, pagar e apagar continuam pedindo. Dá para desfazer em Configurações › Agente."))
+            add(UiItem.Info(nextId(), "Tocar em botões com nome e digitar em $pkg passam sozinhos, por até ${PolicyEngine.TRUST_BURST} ações seguidas na mesma tela; quando a tela muda, eu confirmo de novo. Enviar, pagar e apagar continuam pedindo. Dá para desfazer em Configurações › Agente."))
         }
         current.second.complete(allowed)
     }

@@ -210,7 +210,10 @@ class DigitBridge(
                     runCostLimitUsd = a.d("runCostLimitUsd")?.coerceIn(0.0, 1000.0) ?: s.runCostLimitUsd,
                     dailyCostLimitUsd = a.d("dailyCostLimitUsd")?.coerceIn(0.0, 10_000.0) ?: s.dailyCostLimitUsd,
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
+                    autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
                     routerSimpleProviderId = if (a.containsKey("routerSimpleProviderId")) a.s("routerSimpleProviderId")?.takeIf { it.isNotBlank() } else s.routerSimpleProviderId,
+                    imageProviderId = if (a.containsKey("imageProviderId")) a.s("imageProviderId")?.takeIf { it.isNotBlank() } else s.imageProviderId,
+                    imageModel = a.s("imageModel")?.trim() ?: s.imageModel,
                     trustedApps = (a["trustedApps"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }?.distinct() ?: s.trustedApps,
                     confirmSensitive = a.b("confirmSensitive") ?: s.confirmSensitive,
                     extraInstructions = a.s("extraInstructions") ?: s.extraInstructions,
@@ -222,6 +225,10 @@ class DigitBridge(
                 )
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "disableAccessibility" -> {
+                session.stop()
+                com.harnessmobile.app.device.HarnessAccessibilityService.instance?.disableSelf()
+            }
             "openAppInfo" -> activity.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
@@ -260,6 +267,12 @@ class DigitBridge(
             "shareText" -> activity.runOnUiThread {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.s("text").orEmpty())
                 activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            "workspaceImage" -> {
+                val name = a.s("name").orEmpty()
+                require(Regex("img-\\d+\\.png").matches(name)) { "Imagem inválida" }
+                val f = java.io.File(session.workspace, "images/$name")
+                if (!f.isFile) null else "data:image/png;base64," + android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
             }
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
@@ -536,7 +549,10 @@ class DigitBridge(
             put("dailyCostLimitUsd", s.dailyCostLimitUsd)
             put("spentTodayUsd", runCatching { app.runs.spentToday() }.getOrDefault(0.0))
             put("bubbleEnabled", s.bubbleEnabled)
+            put("autoOffInBanks", s.autoOffInBanks)
             put("routerSimpleProviderId", s.routerSimpleProviderId)
+            put("imageProviderId", s.imageProviderId)
+            put("imageModel", s.imageModel)
             putJsonArray("trustedApps") { s.trustedApps.forEach { add(JsonPrimitive(it)) } }
             put("contextBudgetTokens", s.contextBudgetTokens)
             put("extraInstructions", s.extraInstructions)

@@ -37,8 +37,15 @@ class PolicyEngine(
      * HIGH (send, pay, delete, call, terminal…) is never covered.
      */
     private val trustedApps: () -> Set<String> = { emptySet() },
+    /** Identifies the screen in front (app + window title); "Sempre neste app" lapses when it changes. */
+    private val screenKey: () -> String? = { null },
 ) {
     private val mediumApproved = mutableSetOf<String>()
+    /** Screen where "Sempre neste app" was last confirmed, and how many calls it let through since. */
+    private var trustScreen: String? = null
+    private var trustAuto = 0
+    /** Why the last MEDIUM call in a trusted app still asked; shown on the card. */
+    private var trustLapse: String? = null
 
     fun decide(tool: Tool, args: JsonObject): Decision {
         tool.blockReason(args)?.let { return Decision.Block(it) }
@@ -48,9 +55,10 @@ class PolicyEngine(
             stepwise -> Decision.Ask(risk, "Execução passo a passo: cada ação espera você")
             risk == Risk.HIGH -> Decision.Ask(risk, "Ação sensível: sempre pede aprovação")
             confirmOptional && tool.needsApproval(args) -> Decision.Ask(maxOf(risk, Risk.MEDIUM), "Confirmação ligada em Agente")
-            risk == Risk.MEDIUM && trustedHere() -> null
-            risk == Risk.MEDIUM && tool.name !in mediumApproved ->
-                Decision.Ask(risk, "Primeira vez nesta tarefa; depois de permitir, ${tool.name} segue sozinho")
+            risk == Risk.MEDIUM && tool.name in mediumApproved -> null
+            risk == Risk.MEDIUM && trustedHere(tool, args) -> null
+            risk == Risk.MEDIUM ->
+                Decision.Ask(risk, trustLapse ?: "Primeira vez nesta tarefa; depois de permitir, ${tool.name} segue sozinho")
             else -> null
         }
         if (ask == null) return Decision.Allow
@@ -64,6 +72,9 @@ class PolicyEngine(
     /** Called after the user allowed a call, so a MEDIUM tool is not asked again in this task. */
     fun approved(tool: Tool, args: JsonObject) {
         if (runCatching { tool.risk(args) }.getOrDefault(Risk.HIGH) == Risk.MEDIUM) mediumApproved += tool.name
+        // A confirmation in a trusted app re-arms the trust for the screen in front.
+        trustScreen = screenKey()
+        trustAuto = 0
     }
 
     private fun appBlock(tool: Tool, args: JsonObject): String? {
@@ -81,11 +92,34 @@ class PolicyEngine(
         return if (isBlocked(front)) "O app em primeiro plano ($front) é proibido para o agente. Saia dele com press_key home." else null
     }
 
-    private fun trustedHere(): Boolean {
+    /**
+     * "Sempre neste app" lets a MEDIUM call through only when: the app in front is trusted and is not a bank, shop or
+     * e-mail app; the call targets a control with a visible label (no blind coordinates); the screen is the one where
+     * trust was last confirmed (the first screen counts as confirmed); and fewer than [TRUST_BURST] calls ran on their
+     * own since then.
+     */
+    private fun trustedHere(tool: Tool, args: JsonObject): Boolean {
+        trustLapse = null
         val trusted = trustedApps()
         if (trusted.isEmpty()) return false
         val front = foregroundPackage() ?: return false
-        return trusted.any { it.equals(front, ignoreCase = true) }
+        if (trusted.none { it.equals(front, ignoreCase = true) }) return false
+        if (SensitiveApps.isSensitive(front)) {
+            trustLapse = "App de banco, loja ou e-mail: \"Sempre neste app\" não vale aqui"; return false
+        }
+        if (runCatching { tool.targetLabel(args) }.getOrNull().isNullOrBlank()) {
+            trustLapse = "Ação sem rótulo visível (toque às cegas): confirme"; return false
+        }
+        val screen = screenKey()
+        if (trustScreen == null) trustScreen = screen
+        if (screen != trustScreen) {
+            trustLapse = "A tela mudou desde a última confirmação"; return false
+        }
+        if (trustAuto >= TRUST_BURST) {
+            trustLapse = "$TRUST_BURST ações seguidas sem você: confirme para continuar"; return false
+        }
+        trustAuto++
+        return true
     }
 
     /** The app in front, for remembering "Sempre neste app". */
@@ -94,6 +128,8 @@ class PolicyEngine(
     private fun isBlocked(value: String) = value.isNotBlank() && blockedApps.any { it.equals(value, ignoreCase = true) }
 
     companion object {
+        /** Calls "Sempre neste app" lets through before asking again. */
+        const val TRUST_BURST = 5
         /** Tools that read or act on whatever app is in front; navigation keys stay allowed so the agent can leave. */
         val SCREEN_TOOLS = setOf(
             "read_screen", "screenshot", "tap_element", "tap", "find_and_tap", "type_text", "swipe", "swipe_on", "scroll",

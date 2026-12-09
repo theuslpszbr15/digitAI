@@ -61,7 +61,12 @@ class PolicyEngineTest {
     fun `always in this app covers typing and tapping there, never sensitive actions or other apps`() {
         var front = "com.whatsapp"
         val p = PolicyEngine(confirmOptional = false, foregroundPackage = { front }, trustedApps = { setOf("com.whatsapp") })
-        assertEquals(Decision.Allow, p.decide(T("type_text", Risk.MEDIUM), none))
+        val labeled = object : com.harnessmobile.app.tools.Tool by T("type_text", Risk.MEDIUM) {
+            override fun targetLabel(args: JsonObject) = "Mensagem"
+        }
+        assertEquals(Decision.Allow, p.decide(labeled, none))
+        // Without a visible label the trust does not apply (blind action).
+        assertTrue(p.decide(T("type_text", Risk.MEDIUM), none) is Decision.Ask)
         assertTrue(p.decide(T("tap_element", must = true), none) is Decision.Ask)
         front = "com.nu.production"
         assertTrue(p.decide(T("type_text", Risk.MEDIUM), none) is Decision.Ask)

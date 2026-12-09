@@ -312,9 +312,17 @@ class AgentBubble(
         val a = call.arguments
         fun s(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
         val label = TOOL_LABELS[call.name] ?: call.name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        if (call.name == "type_text") return "$label ${typedPreview(s("text").orEmpty(), s("index")?.toIntOrNull())}"
         val what = s("text")?.let { "“${it.take(40)}”" } ?: s("app") ?: s("url")?.removePrefix("https://")?.take(40) ?: s("query")?.let { "“${it.take(40)}”" }
             ?: s("command")?.take(40) ?: s("index")?.let { "#$it" } ?: s("direction")
         return if (what != null) "$label $what" else label
+    }
+
+    /** The pill is on screen for anyone (and screen recorders) to see: passwords, CPF and cards never show in it. */
+    private fun typedPreview(text: String, index: Int?): String {
+        val password = runCatching { service.isPasswordTarget(index) }.getOrDefault(false)
+        if (password || com.harnessmobile.app.tools.SensitiveData.looksSensitive(text)) return "dado sensível (${text.length} caracteres)"
+        return "“${com.harnessmobile.app.tools.SensitiveData.mask(text).take(40)}”"
     }
 
     private fun openApp() {

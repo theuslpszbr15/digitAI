@@ -42,6 +42,12 @@ interface Tool {
     fun approvalDetail(args: JsonObject): String? = null
 
     /**
+     * Visible label of the control this call acts on (button text, field hint); null when it acts blind, like a tap
+     * on coordinates with nothing labeled there. "Sempre neste app" only covers calls with a label.
+     */
+    fun targetLabel(args: JsonObject): String? = null
+
+    /**
      * Risk of this call, used by [com.harnessmobile.app.agent.PolicyEngine]: LOW runs on its own, MEDIUM (typing,
      * tapping) asks the first time in each task, HIGH asks every time. Anything in [mustApprove] is HIGH.
      */
