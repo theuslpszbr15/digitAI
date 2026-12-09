@@ -4,6 +4,46 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.14.0] — 2026-12-09
+
+### Agente — atalhos (reutilizar o que já fez)
+1. Toda tarefa que termina bem vira um **atalho**: os passos replicáveis (abrir app, tocar, digitar, rolar) guardados pelo nome visível do botão, não pelo índice da tela.
+2. `run_shortcut`: o agente repete um atalho em segundos, passo a passo, sem ler e pensar cada tela; devolve a tela final e continua dali.
+3. `save_shortcut`: o agente salva um trecho com nome ("Abrir Alight Motion no projeto Paisagem") assim que chega num lugar que você vai querer de novo.
+4. O prompt lista os atalhos que combinam com o pedido (palavras do nome e do app): "continua a paisagem" encontra o atalho da paisagem.
+5. A conversa lembra onde a última tarefa terminou (app e tela); em "continua", o agente confere a tela antes de abrir o app de novo.
+6. `open_app` não reabre um app que já está na frente, e espera o app aparecer (até 2,5 s) em vez de uma pausa fixa de 1,5 s.
+7. `read_screen` reaproveita a última leitura quando a tela não mudou (até 4 s).
+8. Toques esperam a tela mudar (assinatura da tela) em vez de 600 ms fixos: termina assim que a tela responde.
+9. Passo de atalho que não achou o botão tenta de novo depois de 0,9 s antes de desistir; se falhar, para e entrega a tela atual ao modelo.
+10. O resultado do atalho diz quanto tempo levou e quanto a primeira vez tinha levado.
+
+### Interface
+1. Configurações › Atalhos: passos em palavras, renomear, apagar, rodar.
+2. Tela inicial: atalhos e seus pedidos recentes viram botões ("Pedir de novo"), antes das sugestões fixas.
+3. A bolha mostra "Atalho: nome (2/5)" durante a repetição.
+4. Contador "passo 4/30" ao vivo ao lado do status.
+5. "Parou num limite · Continuar" quando a tarefa para num limite.
+6. "Pedir de novo" embaixo das suas mensagens.
+7. Botão Compartilhar nas respostas, ao lado de Copiar.
+8. "Atalho usado · 6 s · economizou 42 s" no chat.
+9. Gasto do dia (tokens, US$, pedidos) no menu de conversas.
+10. A conta na nuvem aparece como "Sincronizar (opcional)", mais discreta: o app funciona sem conta.
+
+### Sistema
+1. Atalhos em `files/shortcuts.json` (escrita atômica, até 200).
+2. Exportar/importar conversas leva os atalhos junto.
+3. Execuções com mais de 30 dias são apagadas; acima de 200 MB, os prints das mais antigas saem primeiro.
+4. Cada passo de atalho passa pela política: enviar, pagar e apagar continuam pedindo aprovação.
+5. Uma tarefa que digitou senha, CPF ou cartão nunca vira atalho; `screenshot_to_gallery`, bloquear e desligar nunca entram em atalho.
+6. Tarefas agendadas e rotinas de notificação também podem usar `run_shortcut`.
+7. Atalho que falhou 3 vezes seguidas fica marcado para revisão (e o modelo é avisado).
+8. Atalhos com os mesmos passos são juntados (o nome dado por você ou pelo agente vence o automático).
+9. Testes: gravação por rótulo, descarte de dados sensíveis, junção, busca por palavras, repetição completa com nova tentativa e parada no passo que falha.
+10. Changelog, README e release.
+
+### Testes
+- 135 testes unitários (3 pulados por exigirem chaves), lint e build de release ok. Atalhos ainda não testados num app real do celular.
 ## [0.13.1] — 2026-12-09
 
 ### Novo

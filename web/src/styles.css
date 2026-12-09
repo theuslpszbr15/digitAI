@@ -585,3 +585,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .notes-block { display: grid; gap: 4px; }
 .notes-block ul { display: grid; gap: 4px; }
 .notes-title { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+.sug.sc span::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: middle; }
+.step-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+.again { align-self: flex-end; color: var(--muted); padding: 2px 4px; opacity: 0; transition: opacity 0.16s; }
+.msg-user:hover .again, .msg-user:focus-within .again, .msg-user:active .again { opacity: 1; }
+@media (hover: none) { .again { opacity: 0.7; } }
+.msg-actions { display: flex; gap: 4px; }
+.sc-pill { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 999px; font: 500 12px var(--mono); color: var(--sub); box-shadow: inset 0 0 0 1px var(--line); }
+.sc-body { display: grid; gap: 8px; margin-top: 8px; }
+.sc-steps { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.pcard.warn { box-shadow: inset 0 0 0 1px var(--bad, #f28b82); }
+.pcard-meta .bad { color: var(--bad, #f28b82); }
+.drawer-usage { padding: 8px 16px; font-size: 12px; color: var(--sub); }
+.account.quiet { opacity: 0.7; }

@@ -55,6 +55,9 @@ Antes de cada ferramenta, o `PolicyEngine` decide: roda sozinho, pergunta ou blo
 
 Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) que o agente não pode abrir, ler nem tocar. Tarefas agendadas podem digitar e tocar, mas tudo que pediria aprovação é negado. Quando a mesma ação falha duas vezes, o agente para e devolve para você.
 
+## Atalhos
+
+O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram até lá (abrir o app, tocar em "Projetos", tocar em "Paisagem") viram um atalho, guardado pelo nome dos botões. Na próxima vez que o pedido combinar ("continua a paisagem"), o agente roda o atalho em segundos com `run_shortcut` e só pensa a partir de onde ele termina. Ele também salva atalhos com nome por conta própria (`save_shortcut`) ao chegar num lugar que você deve querer de novo. Os atalhos ficam em **Configurações › Atalhos** e na tela inicial. Cada passo passa pelas mesmas aprovações, e uma tarefa que digitou senha, CPF ou cartão nunca vira atalho.
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

@@ -130,13 +130,20 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
               ))}
             </nav>
 
-            <button className="account" onClick={onAccount}>
+            {settings.usageToday && settings.usageToday.runs > 0 && (
+              <div className="drawer-usage mono">
+                Hoje · {settings.usageToday.tokens >= 1000 ? `${Math.round(settings.usageToday.tokens / 1000)}k` : settings.usageToday.tokens} tokens
+                {settings.usageToday.costUsd > 0 ? ` · US$ ${settings.usageToday.costUsd.toFixed(2)}` : ''} · {settings.usageToday.runs} pedido{settings.usageToday.runs === 1 ? '' : 's'}
+              </div>
+            )}
+
+            <button className={`account ${cloud.signedIn ? '' : 'quiet'}`} onClick={onAccount}>
               <span className="avatar">{cloud.signedIn && cloud.email ? cloud.email[0].toUpperCase() : <Icon.cloud width={16} height={16} />}</span>
               <span className="row-main">
-                <span>{cloud.signedIn ? cloud.email : 'Entrar na conta'}</span>
+                <span>{cloud.signedIn ? cloud.email : 'Sincronizar (opcional)'}</span>
                 <small>
                   {!cloud.signedIn
-                    ? 'Sincronize conversas pela Cloudflare'
+                    ? 'O app funciona sem conta; ela só copia as conversas'
                     : sync.busy
                       ? 'Sincronizando…'
                       : sync.error

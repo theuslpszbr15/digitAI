@@ -12,6 +12,8 @@ object SystemPrompt {
         todos: List<Todo> = emptyList(),
         navigation: String = "",
         unattended: Boolean = false,
+        shortcuts: List<Shortcut> = emptyList(),
+        lastPlace: String? = null,
     ): String = buildString {
         appendLine(
             """
@@ -68,6 +70,19 @@ object SystemPrompt {
                     "O celular pode estar bloqueado: se read_screen mostrar a tela de bloqueio, não tente desbloquear; use só ferramentas que não dependem da tela " +
                     "(web_search, fetch_url, http_request, notify) ou encerre explicando.",
             )
+        }
+        if (shortcuts.isNotEmpty()) {
+            appendLine()
+            appendLine("ATALHOS (caminhos que você já fez; repita com run_shortcut em vez de abrir e procurar tudo de novo)")
+            shortcuts.forEach { s ->
+                appendLine("- \"${s.name}\"" + (if (s.app.isNotBlank()) " · app ${s.app}" else "") + " · ${s.steps.size} passos" + (if (s.needsReview) " · falhou nas últimas vezes" else ""))
+            }
+            appendLine("Ao chegar num lugar que o usuário deve querer de novo (um projeto, uma conversa, uma tela funda), salve com save_shortcut antes de continuar.")
+        }
+        if (!lastPlace.isNullOrBlank()) {
+            appendLine()
+            appendLine("ONDE A ÚLTIMA TAREFA DESTA CONVERSA TERMINOU: app ${lastPlace.substringBefore('|')}, tela \"${lastPlace.substringAfter('|', "")}\". " +
+                "Se o pedido for continuar (\"continua\", \"segue\", \"termina\"), confira com read_screen se ainda está lá antes de abrir o app de novo.")
         }
         if (memory.isNotEmpty()) {
             appendLine()

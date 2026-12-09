@@ -6,6 +6,7 @@ import { Drawer } from './components/Drawer';
 import { Icon, toolMeta } from './components/Icons';
 import { Logo } from './components/Logo';
 import { InstallGuide } from './components/InstallGuide';
+import { loadShortcuts } from './components/Shortcuts';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
@@ -111,6 +112,18 @@ export default function App() {
   const needsProvider = !provider;
   const needsA11y = !settings.permissions.accessibilityConnected;
   const empty = state.items.length === 0;
+  // Home buttons: learned shortcuts first, then the user's own recent requests, then the starters.
+  const quick = useMemo(() => {
+    if (!empty) return [];
+    const shortcuts = loadShortcuts().slice(0, 3).map((s) => ({ kind: 'sc', t: s.name, s: `Atalho · ${s.steps.length} passos`, send: `Rode o atalho "${s.name}"` }));
+    let recent: string[] = [];
+    try { recent = call<string[]>('recentPrompts') ?? []; } catch { /* first run */ }
+    const mine = recent.filter((r) => !shortcuts.some((s) => s.t === r)).slice(0, 5 - shortcuts.length)
+      .map((r) => ({ kind: 'recent', t: r, s: 'Pedir de novo', send: r }));
+    const starters = suggestions.map((s) => ({ kind: '', t: s.t, s: s.s, send: `${s.t} ${s.s}` }));
+    return [...shortcuts, ...mine, ...starters].slice(0, 5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [empty, state.currentId]);
   const waitingTool = state.items.some((i) => i.kind === 'tool' && !i.done);
 
   const send = (value = text) => {
@@ -174,8 +187,8 @@ export default function App() {
               </div>
             ) : (
               <div className="sugs">
-                {suggestions.map((s, i) => (
-                  <motion.button key={s.t} className="sug" onClick={() => send(`${s.t} ${s.s}`)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease, delay: 0.06 + i * 0.03 }}>
+                {quick.map((s, i) => (
+                  <motion.button key={s.t + i} className={`sug ${s.kind}`} onClick={() => send(s.send)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease, delay: 0.06 + i * 0.03 }}>
                     <span>{s.t}</span>
                     <small>{s.s}</small>
                   </motion.button>
@@ -191,6 +204,7 @@ export default function App() {
               <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
                 <ThinkingOrb state="solving" size={20} />
                 <TextMorph className="thinking-text">{statusText(state.status)}</TextMorph>
+                {(state.step ?? 0) > 0 && <span className="step-count mono">passo {state.step}/{state.maxSteps}</span>}
               </motion.div>
             )}
             {state.running && [...state.items].reverse().find((i) => i.kind === 'tool')?.name?.startsWith('browser_') && (
@@ -204,6 +218,12 @@ export default function App() {
                   <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'ok' })}>Fez certo</button>
                   <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'wrong' })}>Fez errado</button>
                   <button className="icon-btn sm" aria-label="Agora não" onClick={() => call('dismissVerdict')}><Icon.close width={14} height={14} /></button>
+                </motion.div>
+              )}
+              {!state.running && state.outcomeKind === 'stopped' && (
+                <motion.div key="continue" className="verdict" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
+                  <span>Parou num limite.</span>
+                  <button className="chip" onClick={() => send('Continue de onde parou.')}>Continuar</button>
                 </motion.div>
               )}
             </AnimatePresence>

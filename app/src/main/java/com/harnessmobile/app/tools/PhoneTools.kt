@@ -25,7 +25,7 @@ private object ReadScreen : Tool {
         "Lê a tela atual como lista numerada de elementos ([índice] tipo \"texto\" @(x,y) flags). " +
             "Use antes de agir e depois para verificar. Os índices valem até a próxima leitura."
     override val parameters = schema {}
-    override suspend fun execute(args: JsonObject) = ToolOutput(HarnessAccessibilityService.require().readScreen())
+    override suspend fun execute(args: JsonObject) = ToolOutput(HarnessAccessibilityService.require().readScreenCached())
 }
 
 private object Screenshot : Tool {
@@ -52,8 +52,10 @@ private object TapElement : Tool {
     override fun approvalDetail(args: JsonObject) = tapApprovalDetail(labels(args))
     override fun targetLabel(args: JsonObject) = labels(args).firstOrNull { it.isNotBlank() }
     override suspend fun execute(args: JsonObject): ToolOutput {
-        val result = HarnessAccessibilityService.require().tapElement(args.reqInt("index"), args.bool("long_press") == true)
-        delay(SETTLE_MS)
+        val service = HarnessAccessibilityService.require()
+        val before = service.screenSignature()
+        val result = service.tapElement(args.reqInt("index"), args.bool("long_press") == true)
+        service.settle(before)
         return ToolOutput(result)
     }
 }
@@ -78,8 +80,10 @@ private object Tap : Tool {
     override suspend fun execute(args: JsonObject): ToolOutput {
         val x = args.reqInt("x")
         val y = args.reqInt("y")
-        HarnessAccessibilityService.require().tap(x, y, if (args.bool("long_press") == true) 700 else 60)
-        delay(SETTLE_MS)
+        val service = HarnessAccessibilityService.require()
+        val before = service.screenSignature()
+        service.tap(x, y, if (args.bool("long_press") == true) 700 else 60)
+        service.settle(before)
         return ToolOutput("Toque em ($x,$y).")
     }
 }

@@ -24,7 +24,21 @@ class RunHistory(app: HarnessApp) {
         // Up to 0.8.1 the app had a sandbox with fake apps and made-up data; none of it stays on the phone.
         File(app.filesDir, "sandbox").deleteRecursively()
         app.deleteSharedPreferences("sandbox")
+        runCatching { prune(store.root) }
         refresh()
+    }
+
+    /** Keeps the history small: runs older than 30 days go, and past 200 MB the oldest runs' prints go first. */
+    private fun prune(root: File, now: Long = System.currentTimeMillis()) {
+        val dirs = root.listFiles { f -> f.isDirectory }.orEmpty().sortedBy { it.name }
+        dirs.filter { now - it.lastModified() > 30L * 24 * 3_600_000 }.forEach { it.deleteRecursively() }
+        var total = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        for (d in root.listFiles { f -> f.isDirectory }.orEmpty().sortedBy { it.name }) {
+            if (total <= 200L * 1024 * 1024) break
+            val frames = File(d, "frames")
+            total -= frames.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            frames.deleteRecursively()
+        }
     }
 
     fun save(trace: RunTrace) { store.save(trace); refresh() }

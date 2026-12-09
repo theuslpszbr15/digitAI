@@ -28,6 +28,8 @@ sealed interface AgentEvent {
     data class Decided(val call: ToolCall, val outcome: String, val risk: Risk?, val reason: String?) : AgentEvent
     /** Tokens sent and received by one model call: the provider's count when [real], else an estimate (~4 characters each). */
     data class Usage(val tokensIn: Int, val tokensOut: Int, val real: Boolean = false) : AgentEvent
+    /** A shortcut is being replayed: step [step] of [total]. */
+    data class ShortcutProgress(val name: String, val step: Int, val total: Int) : AgentEvent
     /** A tool result that looks like it is giving orders to the agent (prompt injection). */
     data class Suspicious(val call: ToolCall, val excerpt: String) : AgentEvent
 }
@@ -57,6 +59,9 @@ class AgentLoop(
     private val pauseGate: suspend () -> Unit = {},
     /** Corrections the user gave while the run was going (typed or by voice), read before each model call. */
     private val steering: () -> List<String> = { emptyList() },
+    /** Saved paths the model can replay with run_shortcut, and the recorder that turns this run into a new one. */
+    private val shortcuts: ShortcutStore? = null,
+    private val recorder: ShortcutRecorder? = null,
 ) {
     private val policy = policy ?: PolicyEngine(confirmOptional = requireApproval)
     private var tokens = 0
@@ -99,7 +104,7 @@ class AgentLoop(
             }
             var stuck: String? = null
             for (call in reply.toolCalls) {
-                val result = executeCall(call)
+                val result = if (call.name == "run_shortcut" && shortcuts != null) runShortcut(call) else executeCall(call)
                 history += result
                 if (result.isError && !result.content.startsWith(DENIED) && !result.content.startsWith(BLOCKED)) {
                     val key = call.name + "|" + call.arguments.toString()
@@ -125,6 +130,9 @@ class AgentLoop(
         onEvent(AgentEvent.ToolStarted(call))
         val started = System.currentTimeMillis()
         val tool = tools[call.name]
+        // Labels are read before the action: list indices stop meaning anything once the screen changes.
+        recorder?.started(call, tool?.let { t -> runCatching { t.targetLabel(call.arguments) }.getOrNull() },
+            call.name == "type_text" && tool != null && runCatching { tool.mustApprove(call.arguments) }.getOrDefault(true))
         val result = if (tool == null) {
             val reason = "Ferramenta desconhecida (fora do registro deste run): ${call.name}"
             onEvent(AgentEvent.Decided(call, "bloqueado", null, reason))
@@ -153,7 +161,53 @@ class AgentLoop(
             }
         }
         onEvent(AgentEvent.ToolFinished(call, result.content, result.image != null, result.isError, System.currentTimeMillis() - started))
+        recorder?.finished(call, !result.isError)
         return result
+    }
+
+    /**
+     * Replays a saved path step by step, each through the policy like any action (send/pay still ask). A tap whose
+     * label is not on screen yet gets one more try after a short wait; a step that still fails ends the replay and
+     * hands the current screen back to the model, which carries on from there.
+     */
+    private suspend fun runShortcut(call: ToolCall): ChatMessage.ToolResult {
+        val store = shortcuts!!
+        onEvent(AgentEvent.ToolStarted(call))
+        val t0 = System.currentTimeMillis()
+        val name = (call.arguments["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        val sc = store.find(name)
+        fun done(text: String, err: Boolean) = ChatMessage.ToolResult(call.id, call.name, text, isError = err).also {
+            onEvent(AgentEvent.ToolFinished(call, text, false, err, System.currentTimeMillis() - t0))
+        }
+        if (sc == null) return done("ERRO: não há atalho \"$name\". Atalhos: ${store.all.value.take(15).joinToString { it.name }.ifEmpty { "nenhum" }}", true)
+        var n = 0
+        for ((i, step) in sc.steps.withIndex()) {
+            onEvent(AgentEvent.ShortcutProgress(sc.name, i + 1, sc.steps.size))
+            val field = (step.args["field"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val parts = buildList {
+                if (step.tool == "type_text" && !field.isNullOrBlank()) add(ShortcutStep("find_and_tap", kotlinx.serialization.json.JsonObject(mapOf("text" to kotlinx.serialization.json.JsonPrimitive(field)))))
+                add(if (step.tool == "type_text") step.copy(args = kotlinx.serialization.json.JsonObject(step.args - "field")) else step)
+            }
+            for (p in parts) {
+                var r = executeCall(ToolCall("${call.id}-s${n++}", p.tool, p.args))
+                val hard = r.content.startsWith(DENIED) || r.content.startsWith(BLOCKED)
+                if (r.isError && !hard && p.tool in setOf("find_and_tap", "wait_for_text", "type_text")) {
+                    delay(900)
+                    r = executeCall(ToolCall("${call.id}-s${n++}", p.tool, p.args))
+                }
+                if (r.isError) {
+                    store.used(sc.id, false)
+                    val screen = tools["read_screen"]?.let { runCatching { it.execute(kotlinx.serialization.json.JsonObject(emptyMap())).text }.getOrNull() }.orEmpty()
+                    return done("ERRO: o atalho \"${sc.name}\" parou no passo ${i + 1} de ${sc.steps.size} (${p.tool}): ${r.content.removePrefix("ERRO: ").take(200)}\n" +
+                        "Continue sozinho a partir da tela atual:\n${screen.take(maxToolOutputChars)}", true)
+                }
+            }
+        }
+        store.used(sc.id, true)
+        val took = System.currentTimeMillis() - t0
+        val screen = tools["read_screen"]?.let { runCatching { it.execute(kotlinx.serialization.json.JsonObject(emptyMap())).text }.getOrNull() }.orEmpty()
+        val saved = if (sc.learnedMillis > took) " (da primeira vez levou ${sc.learnedMillis / 1000} s)" else ""
+        return done("Atalho \"${sc.name}\" concluído: ${sc.steps.size} passos em ${took / 1000} s$saved. Tela atual:\n${screen.take(maxToolOutputChars)}", false)
     }
 
     /** Runs the tool; a read-only (LOW) tool gets one retry, since a screen that was still changing often reads fine a moment later. */

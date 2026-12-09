@@ -5,18 +5,20 @@ import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { InstallGuide } from './InstallGuide';
 import { BrowserPanel } from './BrowserPanel';
+import { ShortcutsPanel } from './Shortcuts';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
 type IconName = keyof typeof Icon;
 const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
+  { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
   { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
   { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
@@ -88,6 +90,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
         {tab === 'browser' && <BrowserPanel />}
+        {tab === 'shortcuts' && <ShortcutsPanel onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
             </motion.div>
           </AnimatePresence>
         </div>

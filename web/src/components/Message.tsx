@@ -19,6 +19,7 @@ export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
           <div className="bubble-thumbs">{item.thumbs.map((t, i) => <img key={i} src={t} alt="" />)}</div>
         )}
         <div className="bubble">{item.text}</div>
+        <button className="link-btn small again" onClick={() => call('send', { text: item.text })}>Pedir de novo</button>
       </motion.div>
     );
   }
@@ -26,7 +27,10 @@ export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
     return (
       <motion.div className="msg-ai" {...enter}>
         <Markdown text={item.text} />
-        <CopyButton text={item.text} />
+        <div className="msg-actions">
+          <CopyButton text={item.text} />
+          <button className="copy" aria-label="Compartilhar" onClick={() => call('shareText', { text: item.text })}><Icon.link width={16} height={16} /></button>
+        </div>
       </motion.div>
     );
   }
@@ -82,6 +86,10 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
         )}
       </AnimatePresence>
       {tools.filter((t) => t.name === 'generate_image').map((t) => <GeneratedImage key={t.id} output={t.output} done={t.done} error={t.error} />)}
+      {tools.filter((t) => t.name === 'run_shortcut' && t.done && !t.error).map((t) => {
+        const m = t.output?.match(/em (\d+) s(?: \(da primeira vez levou (\d+) s\))?/);
+        return m ? <span key={`sc${t.id}`} className="sc-pill">Atalho usado · {m[1]} s{m[2] ? ` · economizou ${Number(m[2]) - Number(m[1])} s` : ''}</span> : null;
+      })}
     </motion.div>
   );
 }
@@ -135,6 +143,7 @@ function summarize(name: string, args: string): string {
       case 'web_search': return a.query;
       case 'generate_image': return `“${String(a.prompt).slice(0, 60)}”`;
       case 'save_to_gallery': return a.source;
+      case 'run_shortcut': case 'save_shortcut': return a.name;
       case 'fetch_url': case 'browser_open': return a.url;
       case 'browser_click': return `#${a.index}`;
       case 'browser_type': return `#${a.index} “${a.text}”`;

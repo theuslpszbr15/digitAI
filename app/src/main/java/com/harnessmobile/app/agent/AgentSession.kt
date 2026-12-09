@@ -158,6 +158,12 @@ class AgentSession(private val app: HarnessApp) {
     val tokens: StateFlow<Int> = _tokens.asStateFlow()
     @Volatile var tokenLimit = 0; private set
 
+    @Volatile private var shortcutRecorder: ShortcutRecorder? = null
+    /** Model step of the run in progress, for the live counter. */
+    @Volatile var currentStep = 0; private set
+    /** App and screen where the last task of this conversation ended ("package|title"), so "continua" knows where to go. */
+    @Volatile private var lastPlace: String? = null
+
     private val steering = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     /** A correction while the run goes on: the model reads it before its next step. */
@@ -238,7 +244,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
@@ -367,9 +373,10 @@ class AgentSession(private val app: HarnessApp) {
                 }
                 if (reason != null) { costStop = reason; job?.cancel() }
             }.also { recorder = it }
-            _intent.value = null; _tokens.value = 0; _cost.value = 0.0; _paused.value = false; tokenLimit = settings.runTokenLimit; _lastRun.value = null
+            currentStep = 0; _intent.value = null; _tokens.value = 0; _cost.value = 0.0; _paused.value = false; tokenLimit = settings.runTokenLimit; _lastRun.value = null
             if (unattended) rec.note("Tarefa agendada: sem ninguém para aprovar; ações que pedem aprovação são negadas")
             rec0Note?.let(rec::note)
+            val shortcutRec = ShortcutRecorder().also { shortcutRecorder = it }
             try {
                 if (!provider.isLocal) {
                     kotlinx.coroutines.withTimeoutOrNull(7_000) { checkBalance(provider.id) }?.takeIf { it.low }?.let { b ->
@@ -444,6 +451,8 @@ class AgentSession(private val app: HarnessApp) {
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
                         app.memory.facts.value, _todos.value, com.harnessmobile.app.tools.navigationMode(app),
                         unattended,
+                        shortcuts = ShortcutRules.relevant(app.shortcuts.all.value, prompt),
+                        lastPlace = lastPlace,
                     ),
                     maxSteps = settings.maxSteps,
                     approver = ::requestApproval,
@@ -455,9 +464,15 @@ class AgentSession(private val app: HarnessApp) {
                     limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit),
                     pauseGate = { if (_paused.value) _paused.first { !it } },
                     steering = ::drainSteering,
+                    shortcuts = app.shortcuts,
+                    recorder = shortcutRec,
                 )
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
+                // A task that finished on its own becomes a shortcut the next similar request can replay.
+                if (trace.status == "done" && !unattended && shortcutRec.steps.size >= 3 && shortcutRec.firstApp != null) {
+                    shortcutRec.shortcut(ShortcutRules.nameFrom(prompt), "auto")?.let { runCatching { app.shortcuts.save(it) } }
+                }
             } catch (e: CancellationException) {
                 if (costStop != null) {
                     add(UiItem.Info(nextId(), "$costStop; parei. Ajuste em Configurações › Agente."))
@@ -492,6 +507,8 @@ class AgentSession(private val app: HarnessApp) {
                         else -> trace.stopReason ?: "Parado."
                     },
                 )
+                shortcutRecorder = null
+                runCatching { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenKey() }.getOrNull()?.let { lastPlace = it }
                 _lastRun.value = if (!this@AgentSession.unattended && trace.status != "cancelled" && trace.steps.isNotEmpty()) trace.id else null
                 recorder = null
                 val repaired = AgentLoop.repairHistory(history)
@@ -556,6 +573,7 @@ class AgentSession(private val app: HarnessApp) {
 
     fun newConversation() {
         if (_running.value) return
+        lastPlace = null
         history.clear()
         _items.value = emptyList()
         _todos.value = emptyList()
@@ -607,7 +625,12 @@ class AgentSession(private val app: HarnessApp) {
 
     private fun onEvent(event: AgentEvent) {
         when (event) {
+            is AgentEvent.ShortcutProgress -> {
+                _intent.value = "Atalho: ${event.name} (${event.step}/${event.total})"
+                _status.value = "Atalho ${event.step}/${event.total}…"
+            }
             is AgentEvent.Thinking -> {
+                currentStep = event.step
                 streamingId = null
                 _status.value = "Pensando (passo ${event.step})…"
                 _currentCall.value = null
@@ -775,9 +798,19 @@ class AgentSession(private val app: HarnessApp) {
         }
     }
 
-    fun exportConversations(): String = store.exportAll()
+    /** Conversations plus the saved shortcuts (they hold no secrets: sensitive typing never becomes a shortcut). */
+    fun exportConversations(): String {
+        val base = kotlinx.serialization.json.Json.parseToJsonElement(store.exportAll()) as kotlinx.serialization.json.JsonObject
+        val shortcuts = kotlinx.serialization.json.Json.parseToJsonElement(app.shortcuts.exportJson())
+        return kotlinx.serialization.json.JsonObject(base + ("shortcuts" to shortcuts)).toString()
+    }
 
-    fun importConversations(text: String): Int = store.importAll(text).also { _conversations.value = store.list() }
+    fun importConversations(text: String): Int = store.importAll(text).also {
+        _conversations.value = store.list()
+        runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)?.get("shortcuts")?.let { app.shortcuts.importJson(it.toString()) }
+        }
+    }
 
     fun resolveApproval(id: Long, allowed: Boolean, always: Boolean = false) {
         val current = approval ?: return

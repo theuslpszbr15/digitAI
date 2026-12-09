@@ -242,6 +242,13 @@ class DigitBridge(
             }
             "openAccessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "browserSnapshot", "browserNav", "browserBack", "browserForward", "browserReload", "browserStop", "browserTap" -> browserAction(method, a)
+            "shortcuts" -> return com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(
+                kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.agent.Shortcut.serializer()), app.shortcuts.all.value,
+            )
+            "shortcutDelete" -> app.shortcuts.delete(a.s("id").orEmpty())
+            "shortcutRename" -> app.shortcuts.rename(a.s("id").orEmpty(), a.s("name").orEmpty())
+            "recentPrompts" -> return JsonArray(app.runs.runs.map { it.prompt.trim() }.filter { it.length in 4..90 && !it.startsWith("Resumo de notificação") }
+                .distinct().take(4).map { JsonPrimitive(it) })
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }
             "listApps" -> return JsonArray(runCatching { com.harnessmobile.app.tools.launchableApps(activity) }.getOrDefault(emptyList())
@@ -537,6 +544,9 @@ class DigitBridge(
         put("tokenLimit", session.tokenLimit)
         put("cost", session.cost.value)
         put("lastRun", session.lastRun.value)
+        put("outcomeKind", session.outcome.value?.kind)
+        put("step", session.currentStep)
+        put("maxSteps", app.settings.settings.value.maxSteps)
         put("status", session.status.value)
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {

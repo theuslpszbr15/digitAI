@@ -65,9 +65,17 @@ private class OpenApp(private val context: Context) : Tool {
             ?: throw ToolException("App \"$query\" não encontrado. Use list_apps.")
         val intent = context.packageManager.getLaunchIntentForPackage(match.packageName)
             ?: throw ToolException("${match.label} não pode ser aberto.")
+        // Already in front: opening again would waste time and, in some apps, go back to their home screen.
+        if (com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() == match.packageName) {
+            return ToolOutput("${match.label} já está aberto na frente, onde estava. Use read_screen para ver a tela.")
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         launcherContext(context).startActivity(intent)
-        delay(1500)
+        // Wait for the app to come up instead of a fixed pause; most apps are in front in well under a second.
+        val until = System.currentTimeMillis() + 2_500
+        while (System.currentTimeMillis() < until &&
+            com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() != match.packageName) delay(150)
+        delay(350)
         return ToolOutput("${match.label} aberto. Use read_screen para ver a tela.")
     }
 }

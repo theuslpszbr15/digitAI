@@ -62,6 +62,43 @@ class HarnessAccessibilityService : AccessibilityService() {
     private fun contentRoots(): List<AccessibilityNodeInfo> =
         contentWindows().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
 
+    /**
+     * Cheap fingerprint of what is on screen (window + the first visible texts and their positions): equal
+     * fingerprints mean nothing changed, so a tap can stop waiting as soon as it differs, and a read can be reused.
+     */
+    fun screenSignature(): Int {
+        var h = screenKey().hashCode()
+        var seen = 0
+        val rect = android.graphics.Rect()
+        fun visit(n: AccessibilityNodeInfo, depth: Int) {
+            if (seen > 80 || depth > 25 || !n.isVisibleToUser) return
+            val t = n.text?.toString() ?: n.contentDescription?.toString()
+            if (!t.isNullOrEmpty()) { n.getBoundsInScreen(rect); h = h * 31 + t.hashCode() * 7 + rect.top; seen++ }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1) }
+        }
+        runCatching { contentRoots().forEach { visit(it, 0) } }
+        return h
+    }
+
+    /** After an action: returns once the screen differs from [before] (plus a short settle), or after [maxMs]. */
+    suspend fun settle(before: Int, maxMs: Long = 900) {
+        val until = System.currentTimeMillis() + maxMs
+        kotlinx.coroutines.delay(120)
+        while (System.currentTimeMillis() < until) {
+            if (screenSignature() != before) { kotlinx.coroutines.delay(180); return }
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
+    /** Last read_screen and the screen it was taken on; reused while the screen stays the same. */
+    @Volatile private var lastRead: Triple<Int, Long, String>? = null
+
+    fun readScreenCached(): String {
+        val sig = screenSignature()
+        lastRead?.let { (s, at, text) -> if (s == sig && System.currentTimeMillis() - at < 4_000) return "(tela igual à última leitura)\n$text" }
+        return readScreen().also { lastRead = Triple(screenSignature(), System.currentTimeMillis(), it) }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return

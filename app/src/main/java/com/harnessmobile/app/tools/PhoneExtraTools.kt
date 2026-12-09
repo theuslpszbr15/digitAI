@@ -54,8 +54,9 @@ private object FindAndTap : Tool {
         if (hits.isEmpty()) throw ToolException("Nenhum elemento com \"$text\" na tela. Role ou use read_screen.")
         val nth = (args.int("nth") ?: 0).coerceIn(0, hits.size - 1)
         val r = hits[nth]
+        val before = service.screenSignature()
         service.tap(r.centerX(), r.centerY(), if (args.bool("long_press") == true) 700 else 60)
-        delay(600)
+        service.settle(before)
         return ToolOutput("Toquei em \"$text\" (${nth + 1} de ${hits.size}) em (${r.centerX()},${r.centerY()}).")
     }
 }

@@ -28,6 +28,8 @@ class HarnessApp : Application() {
         private set
     lateinit var runs: com.harnessmobile.app.agent.RunHistory
         private set
+    lateinit var shortcuts: com.harnessmobile.app.agent.ShortcutStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -37,6 +39,7 @@ class HarnessApp : Application() {
         schedule = ScheduleStore(File(filesDir, "schedule.json"))
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)
+        shortcuts = com.harnessmobile.app.agent.ShortcutStore(File(filesDir, "shortcuts.json"))
         session = AgentSession(this)
         runs = com.harnessmobile.app.agent.RunHistory(this)
         // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.
