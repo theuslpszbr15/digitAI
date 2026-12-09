@@ -213,7 +213,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        com.harnessmobile.app.compat.AccessibilityGuard.ensure(this)
         (application as HarnessApp).updater.checkIfStale()
         // Permissions may have changed in system settings.
         pushSettings()

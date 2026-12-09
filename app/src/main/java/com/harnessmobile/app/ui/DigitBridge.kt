@@ -570,7 +570,7 @@ class DigitBridge(
             putJsonObject("update") {
                 val u = app.updater.state.value
                 put("status", u.status); put("progress", u.progress); put("message", u.message)
-                put("lastCheckAt", u.lastCheckAt); put("canInstall", app.updater.canInstall())
+                put("lastCheckAt", u.lastCheckAt)
                 u.info?.let { i ->
                     putJsonObject("info") {
                         put("version", i.version); put("notes", i.notes); put("sizeMb", i.sizeBytes / 1_048_576.0)

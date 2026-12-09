@@ -35,7 +35,6 @@ class HarnessAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
-        com.harnessmobile.app.compat.AccessibilityGuard.markConnected(this)
         bubble = runCatching { (application as com.harnessmobile.app.HarnessApp).let { a -> AgentBubble(this, a.session, a.settings) }.also { it.start() } }
             .onFailure { android.util.Log.w("AgentBubble", "não iniciou", it) }.getOrNull()
     }

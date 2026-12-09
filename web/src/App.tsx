@@ -391,7 +391,7 @@ function UpdateBar({ settings }: { settings: Settings }) {
           </span>
           {(u.status === 'available' || u.status === 'error') && (
             <>
-              <button className="btn sm primary" onClick={() => call('installUpdate')}>{u.status === 'error' ? 'Tentar de novo' : 'Atualizar'}</button>
+              <button className="btn sm primary" onClick={() => call('installUpdate')}>{u.status === 'error' ? 'Tentar de novo' : 'Baixar'}</button>
               <button className="icon-btn sm" onClick={() => setHidden(version)} aria-label="Depois"><Icon.close width={16} height={16} /></button>
             </>
           )}

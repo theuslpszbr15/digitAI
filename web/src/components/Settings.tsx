@@ -605,18 +605,16 @@ function UpdateGroup({ settings }: { settings: Settings }) {
         <div className="row-main">
           <span>Digit {settings.version}</span>
           <small className={u.status === 'error' ? 'test bad' : ''}>{line}</small>
-          {u.status === 'available' && u.info?.notes && <small>{u.info.notes}</small>}
+          {u.status === 'available' && (u.message || u.info?.notes) && <small>{u.message ?? u.info?.notes}</small>}
           {u.status === 'downloading' && <progress className="bar" max={100} value={u.progress} />}
         </div>
         {u.status === 'available'
-          ? <button className="btn sm primary" onClick={() => call('installUpdate')}>Atualizar</button>
+          ? <button className="btn sm primary" onClick={() => call('installUpdate')}>Baixar</button>
           : u.status === 'error' && u.info
             ? <button className="btn sm" onClick={() => call('installUpdate')}>Tentar de novo</button>
             : <button className="btn sm" disabled={busy} onClick={() => call('checkUpdate')}>Verificar</button>}
       </div>
-      {!u.canInstall && (
-        <p className="muted small pad">Na primeira vez o Android pede para permitir "Instalar apps desconhecidos" para o Digit. Depois a atualização é só tocar em Atualizar.</p>
-      )}
+      <p className="muted small pad">Atualizar abre o APK no navegador; quando baixar, abra o arquivo e toque em Atualizar. O Digit não instala apps sozinho, para não ser confundido com app malicioso.</p>
     </Group>
   );
 }

@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.11.1] — 2026-12-09
+
+### Corrigido
+- "O app foi bloqueado para proteger seu dispositivo": o Digit deixou de pedir `REQUEST_INSTALL_PACKAGES` e `WRITE_SECURE_SETTINGS`. A combinação Acessibilidade + instalar APK sozinho (sem confirmação) + religar a própria Acessibilidade é o padrão de trojan bancário que o Play Protect e os bancos bloqueiam.
+- A atualização dentro do app agora abre o APK no navegador (botão Baixar); o Android instala depois que você abrir o arquivo.
+- Removido o religamento automático da Acessibilidade (AccessibilityGuard).
+
+### Testes
+- 118 testes unitários, lint e build de release ok. `aapt2 dump permissions` confirma que o APK não pede mais essas permissões.
 ## [0.11.0] — 2026-12-08
 
 ### Segurança
