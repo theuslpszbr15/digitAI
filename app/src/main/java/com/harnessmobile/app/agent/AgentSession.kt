@@ -289,9 +289,10 @@ class AgentSession(private val app: HarnessApp) {
     }
 
     private var unattended = false
+    private var readOnly = false
     private var compactionNoted = false
     /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
-    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false) {
+    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false, readOnly: Boolean = false) {
         // Typing while the agent works is a correction for the run in progress, not a new request.
         if (_running.value && text.isNotBlank() && images.isEmpty() && !unattended) { steer(text); return }
         if (_running.value || (text.isBlank() && images.isEmpty())) return
@@ -337,9 +338,11 @@ class AgentSession(private val app: HarnessApp) {
         persist(title = title ?: if (isFirst) Conversation.titleFrom(prompt) else null)
         _running.value = true
         this.unattended = unattended
+        this.readOnly = readOnly
         compactionNoted = false
         _status.value = "Iniciando…"
-        app.startForegroundService(Intent(app, AgentService::class.java))
+        // From a widget or tile the app may be in the background; the run still works if the service cannot start.
+        runCatching { app.startForegroundService(Intent(app, AgentService::class.java)) }
 
         job = scope.launch {
             val trace = RunTrace(
@@ -436,6 +439,7 @@ class AgentSession(private val app: HarnessApp) {
                     foregroundPackage = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage() },
                     trustedApps = { app.settings.settings.value.trustedApps.toSet() },
                     screenKey = { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenKey() },
+                    readOnly = readOnly,
                     packageFor = { name ->
                         runCatching { com.harnessmobile.app.tools.launchableApps(app) }.getOrDefault(emptyList()).firstOrNull {
                             it.packageName.equals(name, true) || it.label.equals(name, true) || it.label.contains(name, true)
@@ -459,7 +463,7 @@ class AgentSession(private val app: HarnessApp) {
                     // A small model cannot take the slider's budget: never plan for more than 60% of its real window.
                     contextBudgetTokens = provider.contextWindow.takeIf { it > 0 }
                         ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens,
-                    onEvent = { rec.on(it); onEvent(it); if (settings.recordFrames) captureFrame(it, trace.id) },
+                    onEvent = { rec.on(it); onEvent(it); if (settings.recordFrames) captureFrame(it, trace) },
                     policy = policy,
                     limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit),
                     pauseGate = { if (_paused.value) _paused.first { !it } },
@@ -521,6 +525,8 @@ class AgentSession(private val app: HarnessApp) {
                 persist()
                 _running.value = false
                 if (this@AgentSession.unattended) reportUnattended()
+                // "O que é isso?" is asked from another app: the answer also goes to a notification.
+                if (readOnly) trace.answer?.takeIf { it.isNotBlank() }?.let { AgentService.postMessage(app, "O que é isso?", it.take(600)) }
                 this@AgentSession.unattended = false
                 syncInBackground()
             }
@@ -600,29 +606,38 @@ class AgentSession(private val app: HarnessApp) {
 
     private var streamingId: Long? = null
 
-    /** After an action that changes the screen, keep a small masked screenshot for the run replay (GIF). */
-    private fun captureFrame(event: AgentEvent, runId: String) {
-        if (event !is AgentEvent.ToolFinished || event.isError) return
-        if (event.call.name.startsWith("browser_")) {
-            // Browser steps: the page the agent sees, plus URL and title in the trace.
-            scope.launch {
-                runCatching {
-                    val (image, _) = app.browser.screenshot()
-                    RunFrames.save(app.runs.store, runId, android.util.Base64.decode(image.base64, android.util.Base64.DEFAULT))
-                }
+    private val frameStep = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * With "Gravar prints das tarefas": a masked screenshot right before and right after each action that changes the
+     * screen (or the browser page), tagged with the step number, for the step-by-step checklist and the GIF.
+     * The "before" shot blocks the step for at most 1.5 s so it really shows the screen before the action.
+     */
+    private fun captureFrame(event: AgentEvent, trace: RunTrace) {
+        val call = when (event) { is AgentEvent.ToolStarted -> event.call; is AgentEvent.ToolFinished -> event.call; else -> return }
+        val browser = call.name.startsWith("browser_")
+        if (!browser && call.name !in RunFrames.SCREEN_CHANGERS) return
+        suspend fun shot(): ByteArray? = runCatching {
+            val image = if (browser) app.browser.screenshot().first
+            else (com.harnessmobile.app.device.HarnessAccessibilityService.instance ?: return null).screenshot(maxSide = 720).first
+            android.util.Base64.decode(image.base64, android.util.Base64.DEFAULT)
+        }.getOrNull()
+        when (event) {
+            is AgentEvent.ToolStarted -> {
+                val n = trace.steps.size
+                frameStep[call.id] = n
+                if (browser && call.name == "browser_open") return
+                kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(1_500) { shot() } }
+                    ?.let { RunFrames.save(app.runs.store, trace.id, it, "s${n}b") }
             }
-            return
-        }
-        if (event.call.name !in RunFrames.SCREEN_CHANGERS) return
-        val service = com.harnessmobile.app.device.HarnessAccessibilityService.instance ?: return
-        scope.launch {
-            runCatching {
-                val (image, _) = service.screenshot(maxSide = 720)
-                RunFrames.save(app.runs.store, runId, android.util.Base64.decode(image.base64, android.util.Base64.DEFAULT))
+            is AgentEvent.ToolFinished -> {
+                val n = frameStep.remove(call.id) ?: return
+                if (event.isError) return
+                scope.launch { shot()?.let { RunFrames.save(app.runs.store, trace.id, it, "s${n}a") } }
             }
+            else -> Unit
         }
     }
-
     private fun onEvent(event: AgentEvent) {
         when (event) {
             is AgentEvent.ShortcutProgress -> {

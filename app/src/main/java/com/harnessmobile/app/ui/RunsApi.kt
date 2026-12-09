@@ -30,6 +30,15 @@ class RunsApi(private val history: RunHistory, private val copy: (String) -> Uni
             "runsExport" -> copy(history.raw(id) ?: throw IllegalArgumentException("Execução não encontrada"))
             "runsScore" -> return json.encodeToJsonElement(ListSerializer(ScoreRow.serializer()), history.scoreboard())
             "runsFrames" -> return JsonPrimitive(com.harnessmobile.app.agent.RunFrames.count(history.store, id))
+            "runsStepFrames" -> return buildJsonObject {
+                com.harnessmobile.app.agent.RunFrames.byStep(history.store, id).forEach { (n, ba) ->
+                    put(n.toString(), buildJsonObject { put("before", JsonPrimitive(ba.first)); put("after", JsonPrimitive(ba.second)) })
+                }
+            }
+            "runsFrame" -> {
+                val bytes = com.harnessmobile.app.agent.RunFrames.frame(history.store, id, (a["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()) ?: return JsonNull
+                return JsonPrimitive("data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+            }
             "runsGif" -> {
                 val bytes = com.harnessmobile.app.agent.RunFrames.gif(history.store, id) ?: throw IllegalArgumentException("Esta execução não tem prints gravados")
                 return JsonPrimitive(saveGif(bytes, "digit-execucao-$id.gif"))

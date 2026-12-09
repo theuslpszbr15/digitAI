@@ -39,6 +39,8 @@ class PolicyEngine(
     private val trustedApps: () -> Set<String> = { emptySet() },
     /** Identifies the screen in front (app + window title); "Sempre neste app" lapses when it changes. */
     private val screenKey: () -> String? = { null },
+    /** Read-only run ("O que é isso?"): only LOW tools (read, look, scroll) run; anything that acts is refused. */
+    private val readOnly: Boolean = false,
 ) {
     private val mediumApproved = mutableSetOf<String>()
     /** Screen where "Sempre neste app" was last confirmed, and how many calls it let through since. */
@@ -51,6 +53,9 @@ class PolicyEngine(
         tool.blockReason(args)?.let { return Decision.Block(it) }
         appBlock(tool, args)?.let { return Decision.Block(it) }
         val risk = runCatching { tool.risk(args) }.getOrDefault(Risk.HIGH)
+        if (readOnly && (risk != Risk.LOW || tool.name in setOf("open_app", "open_url", "press_key", "run_shortcut"))) {
+            return Decision.Block("Modo só leitura: posso ler e explicar a tela, não agir nela")
+        }
         val ask: Decision.Ask? = when {
             stepwise -> Decision.Ask(risk, "Execução passo a passo: cada ação espera você")
             risk == Risk.HIGH -> Decision.Ask(risk, "Ação sensível: sempre pede aprovação")

@@ -249,6 +249,13 @@ class DigitBridge(
             "shortcutRename" -> app.shortcuts.rename(a.s("id").orEmpty(), a.s("name").orEmpty())
             "recentPrompts" -> return JsonArray(app.runs.runs.map { it.prompt.trim() }.filter { it.length in 4..90 && !it.startsWith("Resumo de notificação") }
                 .distinct().take(4).map { JsonPrimitive(it) })
+            "undoLast" -> {
+                val id = a.s("id") ?: app.runs.runs.firstOrNull()?.id ?: throw IllegalArgumentException("Nenhuma tarefa para desfazer")
+                val trace = app.runs.store.load(id) ?: throw IllegalArgumentException("Execução não encontrada")
+                val prompt = com.harnessmobile.app.agent.DigitActions.undoPrompt(trace) ?: throw IllegalArgumentException("A última tarefa não mexeu em nada que dê para desfazer")
+                session.send(prompt)
+            }
+            "explainScreen" -> com.harnessmobile.app.agent.DigitActions.explainScreen(activity)
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }
             "listApps" -> return JsonArray(runCatching { com.harnessmobile.app.tools.launchableApps(activity) }.getOrDefault(emptyList())

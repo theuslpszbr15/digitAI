@@ -17,6 +17,8 @@ function attempt(fn: () => void, onError: (m: string) => void) {
 
 function Steps({ trace }: { trace: RunTrace }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [frames, setFrames] = useState<Record<string, { before: string | null; after: string | null }>>({});
+  useEffect(() => { try { setFrames(call('runsStepFrames', { id: trace.id }) ?? {}); } catch { /* no prints */ } }, [trace.id]);
   return (
     <ol className="sb-steps">
       {trace.steps.map((s) => (
@@ -26,17 +28,35 @@ function Steps({ trace }: { trace: RunTrace }) {
             <span className="mono sb-tool">{s.tool}</span>
             <span className="sb-args mono">{s.args === '{}' ? '' : s.args}</span>
             {s.decision && <span className={`sb-chip ${s.decision}`}>{decisionLabel[s.decision] ?? s.decision}</span>}
+            {frames[String(s.n)] && <span className="sb-chip">prints</span>}
             <span className="mono muted">{s.millis ? `${s.millis} ms` : ''}</span>
           </button>
           {open === s.n && (
             <div className="sb-step-detail">
               {s.risk && <small>Risco {riskLabel[s.risk] ?? s.risk}{s.reason ? ` · ${s.reason}` : ''}</small>}
+              {frames[String(s.n)] && <BeforeAfter id={trace.id} f={frames[String(s.n)]} />}
               {s.output && <pre>{s.output}</pre>}
             </div>
           )}
         </li>
       ))}
     </ol>
+  );
+}
+
+/** The screen right before and right after one step, side by side. */
+function BeforeAfter({ id, f }: { id: string; f: { before: string | null; after: string | null } }) {
+  const load = (name: string | null) => { if (!name) return null; try { return call<string | null>('runsFrame', { id, name }) ?? null; } catch { return null; } };
+  const [imgs] = useState(() => [load(f.before), load(f.after)]);
+  return (
+    <div className="ba">
+      {(['Antes', 'Depois'] as const).map((label, i) => (
+        <figure key={label}>
+          {imgs[i] ? <img src={imgs[i]!} alt={label} /> : <div className="ba-empty muted small">sem print</div>}
+          <figcaption className="small muted">{label}</figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }
 

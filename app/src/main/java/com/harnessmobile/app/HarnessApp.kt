@@ -40,6 +40,7 @@ class HarnessApp : Application() {
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)
         shortcuts = com.harnessmobile.app.agent.ShortcutStore(File(filesDir, "shortcuts.json"))
+        shortcuts.onChange = { com.harnessmobile.app.ui.DigitWidget.refresh(this) }
         session = AgentSession(this)
         runs = com.harnessmobile.app.agent.RunHistory(this)
         // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.

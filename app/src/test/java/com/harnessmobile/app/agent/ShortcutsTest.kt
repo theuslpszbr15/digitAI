@@ -27,6 +27,35 @@ class ShortcutsTest {
     private fun obj(vararg p: Pair<String, String>) = JsonObject(p.associate { it.first to JsonPrimitive(it.second) })
 
     @Test
+    fun `read-only runs only read, and undo lists what was really done, newest first`() {
+        val p = PolicyEngine(confirmOptional = false, readOnly = true)
+        val read = object : Tool { override val name = "read_screen"; override val description = ""; override val parameters = schema {}; override suspend fun execute(args: JsonObject) = ToolOutput("") }
+        val tap = object : Tool { override val name = "tap"; override val description = ""; override val parameters = schema {}; override val baseRisk = Risk.MEDIUM; override suspend fun execute(args: JsonObject) = ToolOutput("") }
+        assertEquals(Decision.Allow, p.decide(read, obj()))
+        assertTrue(p.decide(tap, obj()) is Decision.Block)
+
+        val t = RunTrace(id = "r1", prompt = "Escreve oi", provider = "p", model = "m", startedAt = 0)
+        t.steps += TraceStep(1, "open_app", """{"app":"Notas"}""", decision = "auto")
+        t.steps += TraceStep(2, "read_screen", "{}", decision = "auto")
+        t.steps += TraceStep(3, "type_text", """{"text":"oi"}""", decision = "auto")
+        t.steps += TraceStep(4, "tap", """{"x":1}""", decision = "negado")
+        val undo = DigitActions.undoPrompt(t)!!
+        assertTrue(undo.indexOf("type_text") < undo.indexOf("open_app"))
+        assertFalse("read_screen" in undo || "\"x\":1" in undo)
+        assertNull(DigitActions.undoPrompt(RunTrace(id = "r2", prompt = "x", provider = "p", model = "m", startedAt = 0)))
+    }
+
+    @Test
+    fun `run frames are grouped by step as before and after`() {
+        val store = TraceStore(kotlin.io.path.createTempDirectory("runs").toFile())
+        RunFrames.save(store, "r1", byteArrayOf(1), "s3b"); RunFrames.save(store, "r1", byteArrayOf(2), "s3a"); RunFrames.save(store, "r1", byteArrayOf(3))
+        val by = RunFrames.byStep(store, "r1")
+        assertEquals(setOf(3), by.keys)
+        assertEquals(2, RunFrames.frame(store, "r1", by[3]!!.second!!)!![0].toInt())
+        assertEquals(3, RunFrames.count(store, "r1"))
+    }
+
+    @Test
     fun `recorder keeps taps by label and drops reads and failures`() {
         val r = ShortcutRecorder()
         val calls = listOf(

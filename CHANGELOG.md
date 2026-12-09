@@ -4,6 +4,17 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.15.0] — 2026-12-09
+
+### Novo
+- **Widget na tela inicial**: Pedir, Falar, "O que é isso?" e os 3 atalhos mais usados (atualizam sozinhos quando os atalhos mudam).
+- **Configurações rápidas**: novos blocos "Falar com o Digit" (abre o app já ouvindo) e "O que é isso?".
+- **"O que é isso?"**: lê a tela do app que está na frente, em modo só leitura (nenhum toque, nenhum app aberto — a política bloqueia), e responde na bolha e numa notificação.
+- **Checklist com prints**: com "Gravar prints das tarefas", cada passo que mexe na tela guarda o print de antes e o de depois; em Execuções, abrir o passo mostra os dois lado a lado.
+- **Desfazer**: ao fim de uma tarefa, "Desfazer" manda o agente reverter na ordem inversa o que dá para reverter na tela (texto digitado, opções ligadas, telas); avisa o que não volta (mensagens enviadas, pagamentos, coisas apagadas). Cada passo continua passando pelas aprovações.
+
+### Testes
+- 137 testes unitários (3 pulados por exigirem chaves), lint e build de release ok. Widget, blocos e "O que é isso?" ainda não testados no celular.
 ## [0.14.0] — 2026-12-09
 
 ### Agente — atalhos (reutilizar o que já fez)

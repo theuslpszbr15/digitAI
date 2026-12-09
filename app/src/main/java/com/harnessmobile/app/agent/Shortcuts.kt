@@ -101,7 +101,11 @@ class ShortcutStore(private val file: File) {
         _all.value = list
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp"); tmp.writeText(json.encodeToString(ListSerializer(Shortcut.serializer()), list)); tmp.renameTo(file)
+        runCatching { onChange?.invoke() }
     }
+
+    /** Called after every change (the home screen widget redraws its shortcut buttons). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     fun find(nameOrId: String): Shortcut? {
         val q = nameOrId.trim()

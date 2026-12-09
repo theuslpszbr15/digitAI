@@ -217,6 +217,7 @@ export default function App() {
                   <span>Ele fez o que você pediu?</span>
                   <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'ok' })}>Fez certo</button>
                   <button className="chip" onClick={() => call('verdict', { id: state.lastRun, verdict: 'wrong' })}>Fez errado</button>
+                  <button className="chip" onClick={() => { try { call('undoLast', { id: state.lastRun }); } catch (e) { setNotice(e instanceof Error ? e.message : 'Não deu para desfazer'); } }}>Desfazer</button>
                   <button className="icon-btn sm" aria-label="Agora não" onClick={() => call('dismissVerdict')}><Icon.close width={14} height={14} /></button>
                 </motion.div>
               )}

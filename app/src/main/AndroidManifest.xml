@@ -90,6 +90,35 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
+        <receiver
+            android:name=".ui.DigitWidget"
+            android:exported="false"
+            android:label="Digit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/digit_widget" />
+        </receiver>
+        <service
+            android:name=".ui.ExplainTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="O que é isso?"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ui.VoiceTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Falar com o Digit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Automação por notificação: only reads notifications of the apps the user listed in Agente. -->
         <service
             android:name=".device.NotificationWatcher"

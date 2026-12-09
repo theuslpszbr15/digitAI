@@ -322,6 +322,8 @@ function mock(method: string, a: any): unknown {
     case 'shortcuts': return [{ id: 's1', name: 'Abrir Alight Motion no projeto Paisagem', app: 'Alight Motion', steps: [{ tool: 'open_app', args: { app: 'Alight Motion' } }, { tool: 'find_and_tap', args: { text: 'Projetos' } }, { tool: 'find_and_tap', args: { text: 'Paisagem' } }], createdAt: Date.now(), uses: 3, lastUsed: Date.now(), failures: 0, learnedMillis: 48000, source: 'agente' }];
     case 'recentPrompts': return ['Qual a bateria agora?', 'Liste meus repositórios do GitHub'];
     case 'shortcutDelete': case 'shortcutRename': return null;
+    case 'runsStepFrames': return {};
+    case 'undoLast': case 'explainScreen': return null;
     case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
     case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;

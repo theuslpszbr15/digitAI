@@ -116,11 +116,15 @@ class MainActivity : ComponentActivity() {
                 else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                 bridge.offerPrefill(intent.getStringExtra(Intent.EXTRA_TEXT), streams.orEmpty().take(ImageAttachments.MAX_ATTACHMENTS), focus = true)
             }
-            else -> if (intent.getBooleanExtra(EXTRA_QUICK, false)) bridge.offerPrefill(null, emptyList(), focus = true)
+            else -> when {
+                intent.getBooleanExtra(EXTRA_VOICE, false) -> window.decorView.postDelayed({ startVoice() }, 500)
+                intent.getBooleanExtra(EXTRA_QUICK, false) -> bridge.offerPrefill(null, emptyList(), focus = true)
+            }
         }
         // Handled once: a rotation or a task switch must not refill the composer.
         intent.action = null
         intent.removeExtra(EXTRA_QUICK)
+        intent.removeExtra(EXTRA_VOICE)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -330,6 +334,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val APP_HOST = "appassets.androidplatform.net"
         const val EXTRA_QUICK = "digit.quick"
+        const val EXTRA_VOICE = "digit.voice"
         private val ONE_OFF_EVENTS = setOf("attachment", "attachmentError", "voice", "prefillReady")
     }
 }
