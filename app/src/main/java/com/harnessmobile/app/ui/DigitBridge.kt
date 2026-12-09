@@ -278,7 +278,15 @@ class DigitBridge(
                 val name = a.s("name").orEmpty()
                 require(Regex("img-\\d+\\.png").matches(name)) { "Imagem inválida" }
                 val f = java.io.File(session.workspace, "images/$name")
-                if (!f.isFile) null else "data:image/png;base64," + android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
+                return if (!f.isFile) kotlinx.serialization.json.JsonNull
+                else JsonPrimitive("data:image/png;base64," + android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP))
+            }
+            "saveImageToGallery" -> {
+                val name = a.s("name").orEmpty()
+                require(Regex("img-\\d+\\.png").matches(name)) { "Imagem inválida" }
+                val f = java.io.File(session.workspace, "images/$name")
+                require(f.isFile) { "A imagem não existe mais" }
+                return JsonPrimitive(com.harnessmobile.app.tools.Gallery.save(activity, f.readBytes(), "image/png", "digit-$name"))
             }
             "copy" -> activity.runOnUiThread {
                 val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)

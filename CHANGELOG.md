@@ -4,6 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.12.1] — 2026-12-09
+
+### Corrigido
+- Imagens ficam só dentro do app: o print do sistema que vai para a galeria (`press_key screenshot_to_gallery`) agora sempre pede aprovação, e o agente é instruído a só salvar na galeria quando você pedir.
+- Imagem gerada não aparecia no chat (o app não devolvia a imagem para a tela).
+
+### Novo
+- `save_to_gallery`: salva na galeria (Pictures/Digit) uma imagem do app ou a tela atual, só quando você pede ("salva essa imagem").
+- Botão "Salvar na galeria" embaixo de cada imagem gerada; sem tocar, ela fica só no Digit.
+
+### Testes
+- 123 testes unitários, lint e build de release ok. Instalado no Xiaomi via adb.
 ## [0.12.0] — 2026-12-09
 
 ### Corrigido

@@ -27,7 +27,7 @@ class GenerateImage(private val settings: SettingsRepository, private val worksp
     override val name = "generate_image"
     override val group = ToolGroups.WEB
     override val description =
-        "Gera uma imagem a partir de uma descrição e salva em images/ no espaço de trabalho; o usuário vê a imagem no chat. " +
+        "Gera uma imagem a partir de uma descrição; ela fica só dentro do app (images/ no espaço de trabalho) e o usuário vê no chat. Não vai para a galeria: para isso use save_to_gallery, só se o usuário pedir. " +
             "Use só quando o usuário pedir uma imagem. Descreva em detalhe (assunto, estilo, luz, enquadramento)."
     override val parameters = schema {
         string("prompt", "Descrição detalhada da imagem", required = true)
@@ -65,10 +65,55 @@ class GenerateImage(private val settings: SettingsRepository, private val worksp
         }
         val dir = File(workspace, "images").apply { mkdirs() }
         val file = File(dir, "img-${System.currentTimeMillis()}.png").apply { writeBytes(bytes) }
-        return ToolOutput("Imagem gerada com ${provider.name} · $model e salva em images/${file.name} (${bytes.size / 1024} KB).")
+        return ToolOutput("Imagem gerada com ${provider.name} · $model, guardada só no app em images/${file.name} (${bytes.size / 1024} KB). Não está na galeria.")
     }
 
     companion object {
         const val DEFAULT_MODEL = "gpt-image-1"
+    }
+}
+
+/** The only way Digit puts a picture in the phone's gallery (Pictures/Digit): an explicit save the user asked for. */
+object Gallery {
+    fun save(context: android.content.Context, bytes: ByteArray, mime: String, name: String): String {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Digit")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw ToolException("O Android não deixou criar a imagem na galeria.")
+        resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw ToolException("Não consegui gravar na galeria.")
+        values.clear(); values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return "Pictures/Digit/$name"
+    }
+}
+
+/** Copies an image the app holds (a generated one, or the screen right now) to the gallery, only when the user asks. */
+class SaveToGallery(private val context: android.content.Context, private val workspace: File) : Tool {
+    override val name = "save_to_gallery"
+    override val description =
+        "Salva uma imagem na galeria do celular (Pictures/Digit). SÓ use quando o usuário pedir explicitamente para salvar. " +
+            "source = caminho no espaço de trabalho (ex.: images/img-123.png) ou \"screen\" para a tela atual."
+    override val parameters = schema { string("source", "images/arquivo.png do espaço de trabalho, ou screen", required = true) }
+
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val source = args.reqStr("source").trim()
+        val stamp = System.currentTimeMillis()
+        val saved = withContext(Dispatchers.IO) {
+            if (source == "screen") {
+                val (image, _) = com.harnessmobile.app.device.HarnessAccessibilityService.require().screenshot()
+                Gallery.save(context, Base64.decode(image.base64, Base64.DEFAULT), image.mimeType, "digit-tela-$stamp.${if (image.mimeType.endsWith("png")) "png" else "jpg"}")
+            } else {
+                val file = File(workspace, source).canonicalFile
+                if (!file.path.startsWith(workspace.canonicalPath) || !file.isFile) throw ToolException("Arquivo não encontrado no espaço de trabalho: $source")
+                val mime = if (file.extension.equals("png", true)) "image/png" else "image/jpeg"
+                Gallery.save(context, file.readBytes(), mime, "digit-$stamp.${file.extension.ifBlank { "png" }}")
+            }
+        }
+        return ToolOutput("Salvo na galeria em $saved.")
     }
 }

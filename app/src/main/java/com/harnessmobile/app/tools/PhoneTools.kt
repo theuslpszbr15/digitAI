@@ -160,7 +160,7 @@ private object Scroll : Tool {
 
 private object PressKey : Tool {
     override val name = "press_key"
-    override val description = "Botões/ações do sistema."
+    override val description = "Botões/ações do sistema. screenshot_to_gallery tira um print e SALVA NA GALERIA do celular: use só se o usuário pedir para salvar um print."
     override val parameters = schema {
         string(
             "key", "Ação", required = true,
@@ -168,7 +168,8 @@ private object PressKey : Tool {
         )
     }
     override fun mustApprove(args: JsonObject): Boolean = when (args.str("key")) {
-        "lock_screen", "power_dialog" -> true
+        // A system screenshot lands in the user's gallery: never without them seeing it.
+        "lock_screen", "power_dialog", "screenshot_to_gallery" -> true
         // Enter sends the message or submits the form when a send/pay/confirm control is on screen.
         "enter" -> runCatching { HarnessAccessibilityService.instance?.hasVisibleSensitiveControl() }.getOrNull() == true
         else -> false
@@ -181,6 +182,7 @@ private object PressKey : Tool {
     }
 
     override fun approvalDetail(args: JsonObject): String? {
+        if (args.str("key") == "screenshot_to_gallery") return "Tirar um print da tela e salvar na galeria do celular"
         if (args.str("key") != "enter") return null
         val service = HarnessAccessibilityService.instance ?: return null
         return SensitiveActions.describeTap(listOf("Enter (enviar)"), service.foregroundPackage(), runCatching { service.formSnapshot() }.getOrDefault(""))

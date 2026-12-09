@@ -7,6 +7,7 @@ import com.harnessmobile.app.tools.ToolOutput
 import com.harnessmobile.app.tools.schema
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +59,14 @@ class TrustAndPriceTest {
         assertTrue(SensitiveApps.isBank("br.com.meubanco.app"))
         assertFalse(SensitiveApps.isBank("com.google.android.gm"))
         assertTrue(engine("com.nu.production") { "s" }.decide(Tapper("Ver"), args) is Decision.Ask)
+    }
+
+    @Test
+    fun `a screenshot to the gallery always waits for the user`() {
+        val key = com.harnessmobile.app.tools.phoneTools().first { it.name == "press_key" }
+        val shot = buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("screenshot_to_gallery")) }
+        assertEquals(Risk.HIGH, key.risk(shot))
+        assertEquals(Risk.LOW, key.risk(buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("back")) }))
     }
 
     @Test

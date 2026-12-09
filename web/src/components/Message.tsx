@@ -134,6 +134,7 @@ function summarize(name: string, args: string): string {
       case 'list_apps': return a.filter ?? '';
       case 'web_search': return a.query;
       case 'generate_image': return `“${String(a.prompt).slice(0, 60)}”`;
+      case 'save_to_gallery': return a.source;
       case 'fetch_url': case 'browser_open': return a.url;
       case 'browser_click': return `#${a.index}`;
       case 'browser_type': return `#${a.index} “${a.text}”`;
