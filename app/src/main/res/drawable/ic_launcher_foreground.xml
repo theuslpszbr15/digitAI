@@ -3,13 +3,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monogram "d": a round touch point with a stem. -->
+    <!-- Monogram "d": the bowl is a touch ring and the fingertip presses its center (same as web/src/components/Logo.tsx). -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFF2F2F0"
-        android:strokeWidth="7"
-        android:pathData="M54,61.5m-12.5,0a12.5,12.5 0,1 1,25 0a12.5,12.5 0,1 1,-25 0" />
+        android:strokeColor="#FFEDEDEF"
+        android:strokeWidth="6.25"
+        android:pathData="M50.25,59m-13.75,0a13.75,13.75 0,1 1,27.5 0a13.75,13.75 0,1 1,-27.5 0" />
     <path
-        android:fillColor="#FFF2F2F0"
-        android:pathData="M63,35.5a1.5,1.5 0,0 1,1.5 -1.5h4a1.5,1.5 0,0 1,1.5 1.5v40a1.5,1.5 0,0 1,-1.5 1.5h-4a1.5,1.5 0,0 1,-1.5 -1.5z" />
+        android:fillColor="#FFEDEDEF"
+        android:pathData="M64,34.625a3.125,3.125 0,0 1,6.25 0V72.75H64z" />
+    <path
+        android:fillColor="#FF8AB4FF"
+        android:pathData="M50.25,59m-5.625,0a5.625,5.625 0,1 1,11.25 0a5.625,5.625 0,1 1,-11.25 0" />
 </vector>

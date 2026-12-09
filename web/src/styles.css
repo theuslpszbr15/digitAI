@@ -41,8 +41,8 @@
 }
 
 :root {
-  --sans: system-ui, Roboto, 'Segoe UI', sans-serif;
-  --mono: ui-monospace, 'Roboto Mono', 'Cascadia Mono', Consolas, monospace;
+  --sans: 'Geist Variable', system-ui, Roboto, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'Roboto Mono', 'Cascadia Mono', Consolas, monospace;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --safe-top: 0px;
   --safe-bottom: 0px;
@@ -80,7 +80,7 @@ code { font: 0.875em var(--mono); background: var(--raise); padding: 2px 6px; bo
 
 /* ---------- top bar ---------- */
 .top { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 8px 0 4px; flex-shrink: 0; }
-.wordmark { font-size: 18px; font-weight: 500; color: var(--txt); letter-spacing: -0.01em; }
+.wordmark { font-size: 19px; font-weight: 600; color: var(--txt); letter-spacing: -0.03em; }
 .top-actions { display: flex; gap: 4px; }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--sub); flex-shrink: 0; transition: background-color 0.15s var(--ease), color 0.15s var(--ease); }
 .icon-btn:active:not(:disabled) { background: var(--hover); color: var(--txt); }
@@ -359,10 +359,9 @@ code { font: 0.875em var(--mono); background: var(--raise); padding: 2px 6px; bo
 
 /* ---------- 0.8: chrome ---------- */
 .brand { margin-right: auto; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px; }
-.wordmark { font-size: 18px; font-weight: 500; color: var(--txt); letter-spacing: -0.01em; }
+.wordmark { font-size: 19px; font-weight: 600; color: var(--txt); letter-spacing: -0.03em; }
 /* Signature: the touch ring — where the agent last touched the screen. */
-.mark { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--txt); position: relative; flex-shrink: 0; }
-.mark::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--txt); }
+.mark { color: var(--txt); flex-shrink: 0; }
 .grow { flex: 1; }
 .icon-btn.sm { width: 32px; height: 32px; border-radius: 8px; }
 .status { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
@@ -389,9 +388,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .hero { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .hero h1 { font-size: 26px; line-height: 1.2; font-weight: 500; letter-spacing: -0.02em; text-wrap: balance; }
 .hero p { max-width: 320px; font-size: 14px; line-height: 1.5; }
-.hero-mark { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 4px; }
-.hero-mark > span { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--txt); position: relative; }
-.hero-mark > span::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--accent); }
+.hero-mark { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 4px; }
+.hero-mark { color: var(--txt); }
 .sugs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sug { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 72px; padding: 12px; border-radius: 14px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); text-align: left; transition: background-color 0.15s var(--ease); }
 .sug:active { background: var(--raise-2); }
@@ -507,8 +505,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .touch-pulse::after { animation-delay: 0.7s; }
 @keyframes press { 0%, 100% { transform: scale(1); } 30% { transform: scale(0.6); } }
 @keyframes spread { 0% { transform: scale(0.5); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
-.hero-mark > span::after { animation: press 0.6s var(--ease) 0.3s 1 both; }
-.hero-mark::after { content: ''; position: absolute; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent); animation: spread 0.9s var(--ease) 0.35s 1 both; pointer-events: none; }
+.hero-mark .logo-tip { transform-box: fill-box; transform-origin: center; animation: press 0.6s var(--ease) 0.3s 1 both; }
+.hero-mark::after { content: ''; position: absolute; left: 50%; top: 50%; margin: -2px 0 0 -7px; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent); animation: spread 0.9s var(--ease) 0.35s 1 both; pointer-events: none; }
 .hero-mark { position: relative; }
 
 /* Press feedback: things you tap sink a little, then come back. */
@@ -525,7 +523,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .log { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .touch-dot, .touch-pulse::before, .touch-pulse::after, .hero-mark::after, .hero-mark > span::after { animation: none; }
+  .touch-dot, .touch-pulse::before, .touch-pulse::after, .hero-mark::after, .hero-mark .logo-tip { animation: none; }
 }
 
 /* ---------- 0.10.1: links, pause, token meter ---------- */

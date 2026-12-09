@@ -9,6 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "border-beam": "^1.4.1",
     "img-fx": "^0.5.1",
     "motion": "^11.15.0",

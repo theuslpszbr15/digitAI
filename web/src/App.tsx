@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type Settings } from './bridge';
 import { Drawer } from './components/Drawer';
 import { Icon, toolMeta } from './components/Icons';
+import { Logo } from './components/Logo';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
@@ -142,7 +143,7 @@ export default function App() {
       <header className="top">
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
         <div className="brand">
-          <span className="mark" aria-hidden /><span className="wordmark">Digit</span>
+          <Logo size={22} className="mark" /><span className="wordmark">Digit</span>
           {provider && isLocal(provider.baseUrl) && <span className="local-badge" title="O modelo roda na sua rede: texto e capturas não vão para a nuvem">LOCAL</span>}
         </div>
         <div className="top-actions">
@@ -156,7 +157,7 @@ export default function App() {
         {empty ? (
           <motion.section className="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease }}>
             <div className="hero">
-              <span className="hero-mark" aria-hidden><span /></span>
+              <span className="hero-mark" aria-hidden><Logo size={36} /></span>
               <h1>O que eu faço no seu celular?</h1>
               <p className="muted">Eu leio a tela, toco e digito por você. Antes de enviar, pagar ou apagar, eu peço.</p>
             </div>
