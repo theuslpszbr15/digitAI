@@ -31,6 +31,8 @@ export default function App() {
   const [sheet, setSheet] = useState<{ tab?: Tab } | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [text, setText] = useState('');
+  /** The composer is correcting the last request (Editar) instead of sending a new one. */
+  const [editing, setEditing] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
@@ -112,6 +114,8 @@ export default function App() {
   const needsProvider = !provider;
   const needsA11y = !settings.permissions.accessibilityConnected;
   const empty = state.items.length === 0;
+  const lastUserId = [...state.items].reverse().find((i) => i.kind === 'user')?.id;
+  const lastAiId = [...state.items].reverse().find((i) => i.kind === 'assistant')?.id;
   // Home buttons: learned shortcuts first, then the user's own recent requests, then the starters.
   const quick = useMemo(() => {
     if (!empty) return [];
@@ -144,7 +148,8 @@ export default function App() {
         setNotice('Este modelo não aceita imagens. Em Modelos › Editar, ligue "Visão" se ele for compatível.');
         return;
       }
-      call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst });
+      if (editing) { call('editLast', { text: v }); setEditing(false); }
+      else call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst });
       setAttachments([]);
     }
     setText('');
@@ -198,7 +203,7 @@ export default function App() {
           </motion.section>
         ) : (
           <motion.div className="col" key={state.currentId ?? 'new'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
-            {blocks.map((b) => (b.kind === 'trail' ? <Trail key={`t${b.id}`} tools={b.tools} /> : <Message key={b.item.id} item={b.item} />))}
+            {blocks.map((b) => (b.kind === 'trail' ? <Trail key={`t${b.id}`} tools={b.tools} /> : <Message key={b.item.id} item={b.item} last={!state.running && (b.item.id === lastUserId || b.item.id === lastAiId)} onEdit={(t) => { setText(t); setEditing(true); inputRef.current?.focus(); }} />))}
 
             {state.running && !waitingTool && !state.approval && !state.question && !state.plan && (
               <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
@@ -314,7 +319,7 @@ export default function App() {
             ref={inputRef}
             rows={1}
             value={text}
-            placeholder={state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit'}
+            placeholder={editing ? 'Editar o último pedido' : state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit'}
             onChange={(e) => { setText(e.target.value); growInput(); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }

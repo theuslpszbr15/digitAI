@@ -323,7 +323,7 @@ function mock(method: string, a: any): unknown {
     case 'recentPrompts': return ['Qual a bateria agora?', 'Liste meus repositórios do GitHub'];
     case 'shortcutDelete': case 'shortcutRename': return null;
     case 'runsStepFrames': return {};
-    case 'undoLast': case 'explainScreen': return null;
+    case 'undoLast': case 'explainScreen': case 'regenerate': case 'editLast': return null;
     case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
     case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;

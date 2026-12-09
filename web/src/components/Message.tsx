@@ -11,7 +11,7 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, tr
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
-export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
+export function Message({ item, last, onEdit }: { item: Exclude<Item, ToolItem>; last?: boolean; onEdit?: (text: string) => void }) {
   if (item.kind === 'user') {
     return (
       <motion.div className="msg-user" {...enter}>
@@ -19,7 +19,10 @@ export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
           <div className="bubble-thumbs">{item.thumbs.map((t, i) => <img key={i} src={t} alt="" />)}</div>
         )}
         <div className="bubble">{item.text}</div>
-        <button className="link-btn small again" onClick={() => call('send', { text: item.text })}>Pedir de novo</button>
+        <div className="again-row">
+          {last && onEdit && <button className="link-btn small again" onClick={() => onEdit(item.text)}>Editar</button>}
+          <button className="link-btn small again" onClick={() => call('send', { text: item.text })}>Pedir de novo</button>
+        </div>
       </motion.div>
     );
   }
@@ -30,6 +33,7 @@ export function Message({ item }: { item: Exclude<Item, ToolItem> }) {
         <div className="msg-actions">
           <CopyButton text={item.text} />
           <button className="copy" aria-label="Compartilhar" onClick={() => call('shareText', { text: item.text })}><Icon.link width={16} height={16} /></button>
+          {last && <button className="link-btn small" onClick={() => call('regenerate')}>Gerar de novo</button>}
         </div>
       </motion.div>
     );
@@ -144,6 +148,7 @@ function summarize(name: string, args: string): string {
       case 'generate_image': return `“${String(a.prompt).slice(0, 60)}”`;
       case 'save_to_gallery': return a.source;
       case 'run_shortcut': case 'save_shortcut': return a.name;
+      case 'delegate': case 'deep_research': return String(a.task).slice(0, 80);
       case 'fetch_url': case 'browser_open': return a.url;
       case 'browser_click': return `#${a.index}`;
       case 'browser_type': return `#${a.index} “${a.text}”`;

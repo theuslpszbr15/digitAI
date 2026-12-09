@@ -244,7 +244,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
@@ -811,6 +811,23 @@ class AgentSession(private val app: HarnessApp) {
                 runCatching { app.runs.save(trace) }
             }
         }
+    }
+
+    /**
+     * Gerar de novo / Editar: drops the last request and everything after it (history and screen), then sends it
+     * again, or [newText] instead. Images of the original request go along.
+     */
+    fun regenerate(newText: String? = null) {
+        if (_running.value) return
+        val hi = history.indexOfLast { it is ChatMessage.User && !it.text.startsWith(Compaction.SUMMARY_PREFIX) && !it.text.startsWith("[Correção") }
+        val ii = _items.value.indexOfLast { it is UiItem.User }
+        if (hi < 0 || ii < 0) return
+        val images = (history[hi] as ChatMessage.User).images
+        val text = newText?.trim()?.takeIf { it.isNotEmpty() } ?: (_items.value[ii] as UiItem.User).text
+        while (history.size > hi) history.removeAt(history.lastIndex)
+        _items.value = _items.value.take(ii)
+        persist()
+        send(text, images)
     }
 
     /** Conversations plus the saved shortcuts (they hold no secrets: sensitive typing never becomes a shortcut). */

@@ -604,3 +604,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .ba figure { margin: 0; display: grid; gap: 4px; }
 .ba img { width: 100%; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 .ba-empty { aspect-ratio: 9 / 16; display: grid; place-items: center; border-radius: 8px; background: var(--raise); }
+.again-row { display: flex; gap: 8px; align-self: flex-end; }
+

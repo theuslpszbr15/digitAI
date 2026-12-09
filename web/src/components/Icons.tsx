@@ -84,6 +84,8 @@ export const toolMeta: Record<string, { label: string; icon: keyof typeof Icon }
   web_search: { label: 'Pesquisando na web', icon: 'search' },
   generate_image: { label: 'Gerando imagem', icon: 'search' },
   run_shortcut: { label: 'Atalho', icon: 'tap' },
+  delegate: { label: 'Subagente', icon: 'brain' },
+  deep_research: { label: 'Pesquisa profunda', icon: 'search' },
   save_shortcut: { label: 'Salvando atalho', icon: 'tap' },
   save_to_gallery: { label: 'Salvando na galeria', icon: 'search' },
   fetch_url: { label: 'Lendo página', icon: 'globe' },

@@ -255,6 +255,8 @@ class DigitBridge(
                 val prompt = com.harnessmobile.app.agent.DigitActions.undoPrompt(trace) ?: throw IllegalArgumentException("A última tarefa não mexeu em nada que dê para desfazer")
                 session.send(prompt)
             }
+            "regenerate" -> session.regenerate()
+            "editLast" -> session.regenerate(a.s("text"))
             "explainScreen" -> com.harnessmobile.app.agent.DigitActions.explainScreen(activity)
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }

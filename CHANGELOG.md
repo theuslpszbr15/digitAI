@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.16.0] — 2026-12-09
+
+### Novo
+- **Subagentes** (`delegate`): o agente principal passa uma subtarefa de pesquisa/leitura/comparação a outro agente, com histórico próprio, só ferramentas de web e leitura de páginas (nunca mexe no celular) e o modelo barato do roteador quando houver. Só o resultado volta para a conversa. Cada subagente fica em Execuções com seu próprio trace, custo e tokens.
+- **Pesquisa profunda** (`deep_research`): de 3 a 6 buscas, leitura de 4 a 8 fontes e um relatório com resposta curta, pontos principais, divergências e fontes numeradas [n].
+- **Editar e Gerar de novo**: "Editar" no último pedido coloca o texto no campo para corrigir e reenviar; "Gerar de novo" na última resposta refaz o último pedido. A conversa volta ao ponto antes daquele pedido.
+
+### Testes
+- 137 testes unitários, lint e build de release ok. Subagentes e pesquisa ainda não testados com modelo real.
 ## [0.15.0] — 2026-12-09
 
 ### Novo
