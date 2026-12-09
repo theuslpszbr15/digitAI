@@ -4,6 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.12.2] — 2026-12-09
+
+### Instalação e Play Protect
+- O botão Atualizar abre um guia dentro do app: comando `adb install -r` da versão (recomendado), download pelo navegador com o passo "Mais detalhes → Instalar mesmo assim", SHA-256 do APK (vindo do GitHub, antes calculado e nunca mostrado), fingerprint do certificado e comando `apksigner` — tudo com toque para copiar.
+- README: instalar pelo cabo vem primeiro; a seção "Atualizar o app" descreve o fluxo real (o Digit não instala APKs desde a 0.11.1).
+- `tools/RELEASE_NOTES.md`: modelo das notas de release com os mesmos passos.
+
+### Pendente
+- `usesCleartextTraffic="false"` + `network_security_config`: não feito. O network security config do Android só aceita domínios e IPs exatos, não faixas (192.168.0.0/16, 10.0.0.0/8), e o OkHttp aplica essa política: Ollama/LM Studio por IP da rede parariam de funcionar. O `CleartextGuard` continua recusando `http://` para a internet em todos os clientes.
+
+### Testes
+- 123 testes unitários, lint e build de release ok. `aapt2 dump permissions`: sem `REQUEST_INSTALL_PACKAGES` e sem `WRITE_SECURE_SETTINGS`. Certificado `c7047171…7a81`. Atualização por cima da 0.12.1 pelo cabo no Xiaomi (Android 16) sem desinstalar.
 ## [0.12.1] — 2026-12-09
 
 ### Corrigido

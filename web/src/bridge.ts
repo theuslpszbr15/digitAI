@@ -91,7 +91,7 @@ export interface Settings {
     progress: number;
     message: string | null;
     lastCheckAt: number;
-    info?: { version: string; notes: string; sizeMb: number };
+    info?: { version: string; notes: string; sizeMb: number; sha256?: string | null; url?: string; fileName?: string };
   };
   permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
   version: string;
@@ -213,7 +213,7 @@ const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
   fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
-  update: { status: 'available', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.6.1', notes: 'Corrige o botão Parar e melhora o catálogo.', sizeMb: 8.4 } },
+  update: { status: 'available', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.6.1', notes: 'Corrige o botão Parar e melhora o catálogo.', sizeMb: 8.4, sha256: '5c5789aa662dcb2c4bb027d5d70447c8bc45ca539164e55962e16ce7a4000711', fileName: 'digit-0.6.1.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
   version: 'dev', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },

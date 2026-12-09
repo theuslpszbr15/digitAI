@@ -57,9 +57,12 @@ Em **Agente › Apps proibidos** você lista pacotes (ex.: `com.nu.production`) 
 
 ## Instalar
 
-**Sem compilar:** baixe o APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest) no celular e abra o arquivo (Android 11 ou mais novo). O Android vai pedir para permitir instalar apps do navegador ou do gerenciador de arquivos. Pelo PC, com a depuração USB ligada: `adb install -r digit-0.12.1.apk`.
+**Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):
 
-**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-0.12.1.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
+1. **Pelo cabo (recomendado):** com a depuração USB ligada, `adb install -r digit-<versão>.apk`. Em Xiaomi, ligue *Instalar via USB* nas opções do desenvolvedor e toque em *Instalar* no aviso que aparece no celular.
+2. **Pelo navegador:** baixe o APK da release e abra o arquivo. O Play Protect pode bloquear ("o app foi bloqueado para proteger seu dispositivo") porque o Digit usa Acessibilidade e não está na Play Store. Se aparecer *Mais detalhes*, toque e depois em *Instalar mesmo assim*, só se o APK veio deste link e o fingerprint conferiu (abaixo). Em aparelhos com a proteção reforçada contra fraudes (Brasil), o aviso só tem *Entendi* e não há como passar pelo navegador: use o cabo. Não desligue o Play Protect.
+
+**Assinatura.** Os APKs de release (0.5.1 em diante) são assinados com uma chave própria do projeto, guardada fora do repositório. Para conferir, o SHA-256 do certificado deve ser `c7047171b163699a7edd59a1662646e6fb80592c3f06e0dcef5d7322b2bf7a81` (`apksigner verify --print-certs digit-<versão>.apk`). As versões 0.1.0 a 0.4.0 foram assinadas com a chave de **debug** do Android, que é pública e não garante nada sobre quem gerou o arquivo; não use essas.
 
 **Se você instalou uma versão 0.4.0 ou anterior:** o Android recusa a atualização por cima (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), porque a chave mudou. Desinstale o Digit uma vez e instale a atual. Isso apaga os dados do aparelho (chaves de API, configurações, conversas locais); as conversas voltam se você usa a conta na nuvem. Depois disso, todas as atualizações (inclusive as feitas dentro do app) funcionam normalmente.
 
@@ -181,9 +184,9 @@ keytool -genkeypair -v -keystore $env:USERPROFILE\.digit\digit-release.jks -alia
 
 Crie `%USERPROFILE%\.digit\keystore.properties` (ou aponte `DIGIT_KEYSTORE_PROPERTIES` para outro caminho) com `storeFile`, `storePassword`, `keyAlias` e `keyPassword`, e rode `.\gradlew.bat :app:assembleRelease`. **Faça cópia da chave e das senhas num lugar seguro:** se a chave se perder, ninguém consegue atualizar o app instalado, só reinstalando. Nunca coloque o `.jks` nem as senhas no git.
 
-## Atualizar o app (sem cabo)
+## Atualizar o app
 
-Quando há versão nova, aparece uma barra no topo da tela principal: toque em *Atualizar*. Também dá para verificar em **Configurações › Aparelho › Atualização**. o Digit baixa o APK da última release no GitHub, confere o SHA-256 publicado e abre o instalador do Android. Na primeira vez o Android pede para permitir *Instalar apps desconhecidos* para o Digit. O app também verifica sozinho ao abrir (no máximo a cada 30 minutos) e mostra um aviso. O Android só aceita a atualização se o APK for assinado com a mesma chave; builds de depuração não atualizam por aqui.
+Quando há versão nova, aparece uma barra no topo da tela principal (e em **Configurações › Aparelho › Atualização**). O app verifica sozinho ao abrir, no máximo a cada 30 minutos. Tocar em *Atualizar* abre um guia: o comando `adb install -r` da versão, o botão para baixar pelo navegador com o passo do Play Protect, o SHA-256 do APK publicado pelo GitHub e o fingerprint do certificado com o comando `apksigner` para conferir. Desde a 0.11.1 o Digit não instala APKs sozinho (sem `REQUEST_INSTALL_PACKAGES`, sem `PackageInstaller`): quem instala é você, pelo cabo ou pelo navegador. O Android só aceita a atualização por cima se o APK tiver a mesma assinatura.
 
 ## Primeiro uso (no celular)
 

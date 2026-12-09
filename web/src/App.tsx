@@ -5,6 +5,7 @@ import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachm
 import { Drawer } from './components/Drawer';
 import { Icon, toolMeta } from './components/Icons';
 import { Logo } from './components/Logo';
+import { InstallGuide } from './components/InstallGuide';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
@@ -377,6 +378,7 @@ function Steps({ todos }: { todos: AgentState['todos'] }) {
 function UpdateBar({ settings }: { settings: Settings }) {
   const u = settings.update;
   const [hidden, setHidden] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
   const version = u.info?.version ?? '';
   const show = (u.status === 'available' && hidden !== version) || u.status === 'downloading' || u.status === 'installing' || (u.status === 'error' && !!u.info && hidden !== version);
   return (
@@ -392,13 +394,14 @@ function UpdateBar({ settings }: { settings: Settings }) {
           </span>
           {(u.status === 'available' || u.status === 'error') && (
             <>
-              <button className="btn sm primary" onClick={() => call('installUpdate')}>{u.status === 'error' ? 'Tentar de novo' : 'Baixar'}</button>
+              <button className="btn sm primary" onClick={() => setGuide(true)}>Atualizar</button>
               <button className="icon-btn sm" onClick={() => setHidden(version)} aria-label="Depois"><Icon.close width={16} height={16} /></button>
             </>
           )}
           {u.status === 'downloading' && <span className="updbar-progress" style={{ transform: `scaleX(${u.progress / 100})` }} />}
         </motion.div>
       )}
+      <InstallGuide key="guide" info={guide ? u.info ?? null : null} onClose={() => setGuide(false)} />
     </AnimatePresence>
   );
 }

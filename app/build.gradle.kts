@@ -24,8 +24,8 @@ android {
         // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
         minSdk = 30
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.12.1"
+        versionCode = 26
+        versionName = "0.12.2"
         buildConfigField("String", "UPDATE_REPO", "\"theuslpszbr15/digitAI\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

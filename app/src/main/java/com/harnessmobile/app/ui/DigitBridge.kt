@@ -589,6 +589,7 @@ class DigitBridge(
                 u.info?.let { i ->
                     putJsonObject("info") {
                         put("version", i.version); put("notes", i.notes); put("sizeMb", i.sizeBytes / 1_048_576.0)
+                        put("sha256", i.sha256); put("url", i.url); put("fileName", i.url.substringAfterLast('/').ifBlank { "digit-${i.version}.apk" })
                     }
                 }
             }

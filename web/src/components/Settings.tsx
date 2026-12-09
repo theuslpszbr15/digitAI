@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { call, onNative, type Diagnostics, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
+import { InstallGuide } from './InstallGuide';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
@@ -594,6 +595,7 @@ function Account({ settings }: { settings: Settings }) {
 /** Version, check for a newer release on GitHub, and download plus install it without a cable. */
 function UpdateGroup({ settings }: { settings: Settings }) {
   const u = settings.update;
+  const [guide, setGuide] = useState(false);
   const busy = u.status === 'checking' || u.status === 'downloading' || u.status === 'installing';
   const when = u.lastCheckAt ? new Date(u.lastCheckAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
   const line =
@@ -615,12 +617,13 @@ function UpdateGroup({ settings }: { settings: Settings }) {
           {u.status === 'downloading' && <progress className="bar" max={100} value={u.progress} />}
         </div>
         {u.status === 'available'
-          ? <button className="btn sm primary" onClick={() => call('installUpdate')}>Baixar</button>
+          ? <button className="btn sm primary" onClick={() => setGuide(true)}>Atualizar</button>
           : u.status === 'error' && u.info
-            ? <button className="btn sm" onClick={() => call('installUpdate')}>Tentar de novo</button>
+            ? <button className="btn sm" onClick={() => setGuide(true)}>Como instalar</button>
             : <button className="btn sm" disabled={busy} onClick={() => call('checkUpdate')}>Verificar</button>}
       </div>
-      <p className="muted small pad">Atualizar abre o APK no navegador; quando baixar, abra o arquivo e toque em Atualizar. O Digit não instala apps sozinho, para não ser confundido com app malicioso.</p>
+      <p className="muted small pad">O Digit não instala apps sozinho, para não ser confundido com app malicioso. Atualizar mostra como instalar pelo cabo (recomendado) ou pelo navegador, com o SHA-256 para conferir.</p>
+      <InstallGuide info={guide ? u.info ?? null : null} onClose={() => setGuide(false)} />
     </Group>
   );
 }
