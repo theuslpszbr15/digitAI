@@ -6,18 +6,20 @@ import { Icon } from './Icons';
 import { InstallGuide } from './InstallGuide';
 import { BrowserPanel } from './BrowserPanel';
 import { ShortcutsPanel } from './Shortcuts';
+import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
 type IconName = keyof typeof Icon;
 const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
+  { key: 'projects', label: 'Projetos', icon: 'file', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? `${s.projects?.length ?? 0} projeto(s)` },
   { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
   { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
@@ -90,6 +92,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               {tab === 'account' && <Account settings={settings} />}
               {tab === 'perms' && <Perms settings={settings} />}
         {tab === 'browser' && <BrowserPanel />}
+        {tab === 'projects' && <ProjectsPanel settings={settings} />}
         {tab === 'shortcuts' && <ShortcutsPanel onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
             </motion.div>
           </AnimatePresence>
@@ -385,6 +388,13 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           />
           {settings.voiceMode && !settings.micGranted && <button className="btn" onClick={() => call('requestMic')}>Permitir microfone</button>}
           <NotifAutomation settings={settings} />
+          <Triggers settings={settings} />
+          <Toggle
+            label="Memória automática"
+            hint="No fim de cada tarefa, o agente sugere até 2 coisas para lembrar (preferências, contatos, rotinas). Só salva se você tocar em Lembrar. Custa uma chamada curta ao modelo"
+            value={settings.autoMemory ?? true}
+            onChange={(v) => call('updateAgent', { autoMemory: v })}
+          />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>

@@ -192,11 +192,45 @@ export function RunsPanel({ settings, onClose }: { settings: Settings; onClose?:
   return (
     <div className="stack">
       <Tabs value={view} onChange={setView} options={[{ key: 'history', label: `Histórico (${runs.length})` }, { key: 'score', label: 'Placar' }]} />
+      {view === 'score' && <Health runs={runs} />}
       {error && <p className="test bad small">{error}</p>}
       {view === 'history' ? <History runs={runs} settings={settings} fail={setError} onClose={onClose} /> : <Score runs={runs} />}
     </div>
   );
 }
+
+/** Saúde do agente nos últimos 7 dias: how often it finished, was right, hit limits, and what it cost. */
+function Health({ runs }: { runs: RunSummary[] }) {
+  const week = runs.filter((r) => Date.now() - r.startedAt < 7 * 86_400_000 && r.status !== 'running');
+  if (week.length === 0) return null;
+  const pct = (n: number, d: number) => (d ? `${Math.round((n * 100) / d)}%` : '—');
+  const checked = week.filter((r) => r.verdict);
+  const reasons = new Map<string, number>();
+  week.filter((r) => r.status === 'stopped' || r.status === 'error').forEach((r) => {
+    const k = (r.stopReason ?? r.status).replace(/\d[\d.,]*/g, 'N').slice(0, 60);
+    reasons.set(k, (reasons.get(k) ?? 0) + 1);
+  });
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
+  const avg = (f: (r: RunSummary) => number) => week.reduce((s, r) => s + f(r), 0) / week.length;
+  const cells: [string, string][] = [
+    ['Tarefas', String(week.length)],
+    ['Terminaram', pct(week.filter((r) => r.status === 'done').length, week.length)],
+    ['Acertou', checked.length ? pct(checked.filter((r) => r.verdict === 'ok').length, checked.length) : '—'],
+    ['Pararam em limite', pct(week.filter((r) => r.status === 'stopped').length, week.length)],
+    ['Passos/tarefa', avg((r) => r.steps).toFixed(1)],
+    ['Tempo médio', `${Math.round(avg((r) => r.durationMillis) / 1000)} s`],
+    ['Tokens/tarefa', `${Math.round(avg((r) => r.tokens) / 1000)}k`],
+    ['Gasto 7 dias', `US$ ${week.reduce((s, r) => s + (r.costUsd ?? 0), 0).toFixed(2)}`],
+  ];
+  return (
+    <section className="health">
+      <h3 className="small muted">Últimos 7 dias</h3>
+      <div className="health-grid">{cells.map(([k, v]) => <div key={k}><span className="mono">{v}</span><small className="muted">{k}</small></div>)}</div>
+      {top && <p className="small muted">Motivo de parada mais comum: {top[0]} ({top[1]}×)</p>}
+    </section>
+  );
+}
+
 
 function Score({ runs }: { runs: RunSummary[] }) {
   const rows = useMemo(() => { try { return call<ScoreRow[]>('runsScore') ?? []; } catch { return []; } }, [runs]);

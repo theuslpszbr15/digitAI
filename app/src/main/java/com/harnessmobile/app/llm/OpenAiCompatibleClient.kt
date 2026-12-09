@@ -124,7 +124,7 @@ class OpenAiCompatibleClient(
         tools: List<ToolSpec>,
         onText: (String) -> Unit,
     ): LlmReply {
-        val stream = OpenAiStream(onText, tuning.replayReasoning)
+        val stream = OpenAiStream(onText, keepReasoning = true)
         var plain: JsonObject? = null
         try {
             withCompatFallback(messages) {
@@ -310,7 +310,7 @@ class OpenAiCompatibleClient(
         }.orEmpty()
         return LlmReply(
             text?.takeIf { it.isNotBlank() }, toolCalls,
-            if (tuning.replayReasoning) Reasoning.textOf(message) else null,
+            Reasoning.textOf(message),
             usageOf(response),
         )
     }

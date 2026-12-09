@@ -60,6 +60,7 @@ class DigitBridge(
     private val session: AgentSession get() = app.session
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attachments = ImageAttachments(activity)
+    private val docAttachments = DocAttachments(activity)
     private var pendingPrefill: JsonObject? = null
     private val runsApi = RunsApi(app.runs, { text ->
         activity.runOnUiThread {
@@ -69,6 +70,22 @@ class DigitBridge(
     }) { bytes, name -> com.harnessmobile.app.tools.Gallery.save(activity, bytes, "image/gif", name) }
 
     fun runsJson(): JsonObject = runsApi.json()
+
+    /** Picked files: pictures go the image way; PDFs and text files become [DocAttachments]. */
+    fun addFiles(uris: List<Uri>) {
+        val (images, docs) = uris.partition { activity.contentResolver.getType(it).orEmpty().startsWith("image/") }
+        if (images.isNotEmpty()) addImages(images)
+        scope.launch {
+            docs.forEach { uri ->
+                try {
+                    val d = docAttachments.add(uri)
+                    push("attachment", buildJsonObject { put("id", d.id); put("thumb", d.thumb); put("name", d.name) })
+                } catch (e: Throwable) {
+                    push("attachmentError", buildJsonObject { put("message", e.message ?: "Não consegui abrir o arquivo") })
+                }
+            }
+        }
+    }
 
     fun addImages(uris: List<Uri>) {
         scope.launch {
@@ -116,10 +133,12 @@ class DigitBridge(
             "send" -> {
                 val ids = (a["attachments"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                 val taken = attachments.take(ids)
-                session.send(a.s("text").orEmpty(), taken.map { it.image }, taken.map { it.thumb }, plan = a.b("plan") == true)
+                val docs = docAttachments.take(ids)
+                val text = a.s("text").orEmpty() + docs.joinToString("") { "\n\n[Arquivo anexado: ${it.name}]\n${it.text}" }
+                session.send(text, taken.map { it.image } + docs.flatMap { it.pages }, taken.map { it.thumb } + docs.mapNotNull { it.thumb }, plan = a.b("plan") == true, effort = a.s("effort")?.takeIf { it.isNotBlank() })
             }
             "pickImage" -> activity.runOnUiThread { activity.pickImages() }
-            "removeAttachment" -> attachments.remove(a.s("id").orEmpty())
+            "removeAttachment" -> { attachments.remove(a.s("id").orEmpty()); docAttachments.remove(a.s("id").orEmpty()) }
             "voiceInput" -> activity.runOnUiThread { activity.startVoice() }
             "takePrefill" -> return (pendingPrefill ?: JsonNull).also { pendingPrefill = null }
             "stop" -> session.stop()
@@ -221,6 +240,16 @@ class DigitBridge(
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
                     autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
                     localOnly = a.b("localOnly") ?: s.localOnly,
+                    autoMemory = a.b("autoMemory") ?: s.autoMemory,
+                    activeProjectId = if (a.containsKey("activeProjectId")) a.s("activeProjectId")?.takeIf { it.isNotBlank() } else s.activeProjectId,
+                    projects = (a["projects"] as? JsonArray)?.let { arr ->
+                        com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Project.serializer()), arr)
+                            .filter { it.name.isNotBlank() }.distinctBy { it.id }
+                    } ?: s.projects,
+                    triggers = (a["triggers"] as? JsonArray)?.let { arr ->
+                        com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.TriggerRule.serializer()), arr)
+                            .filter { it.event in setOf("charging", "headset", "wifi") }
+                    } ?: s.triggers,
                     recordFrames = a.b("recordFrames") ?: s.recordFrames,
                     voiceMode = a.b("voiceMode") ?: s.voiceMode,
                     notifRules = (a["notifRules"] as? JsonArray)?.let { arr ->
@@ -256,6 +285,19 @@ class DigitBridge(
                 session.send(prompt)
             }
             "regenerate" -> session.regenerate()
+            "enqueue" -> session.enqueue(a.s("text").orEmpty())
+            "clearQueue" -> session.clearQueue()
+            "acceptMemory" -> session.acceptMemory(a.s("text"))
+            "searchConversations" -> return JsonArray(app.session.searchConversations(a.s("query").orEmpty()).map { (m, snip) ->
+                buildJsonObject { put("id", m.id); put("title", m.title); put("updatedAt", m.updatedAt); put("snippet", snip) }
+            })
+            "saveArtifact" -> {
+                val name = a.s("name").orEmpty().replace(Regex("[^\\w.\\- ]"), "").trim().ifBlank { "artefato.txt" }.take(80)
+                val dir = java.io.File(session.workspace, "artifacts").apply { mkdirs() }
+                val file = java.io.File(dir, name)
+                file.writeText(a.s("text").orEmpty())
+                return JsonPrimitive("artifacts/${file.name}")
+            }
             "editLast" -> session.regenerate(a.s("text"))
             "explainScreen" -> com.harnessmobile.app.agent.DigitActions.explainScreen(activity)
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -554,13 +596,15 @@ class DigitBridge(
         put("cost", session.cost.value)
         put("lastRun", session.lastRun.value)
         put("outcomeKind", session.outcome.value?.kind)
+        putJsonArray("queue") { session.queue.value.forEach { add(JsonPrimitive(it)) } }
+        putJsonArray("memorySuggestions") { session.memorySuggestions.value.forEach { add(JsonPrimitive(it)) } }
         put("step", session.currentStep)
         put("maxSteps", app.settings.settings.value.maxSteps)
         put("status", session.status.value)
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {
             session.conversations.value.forEach { c ->
-                addJsonObject { put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt) }
+                addJsonObject { put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt); put("projectId", c.projectId) }
             }
         }
         putJsonObject("sync") {
@@ -597,6 +641,7 @@ class DigitBridge(
                         }
                         is UiItem.Assistant -> { put("kind", "assistant"); put("text", item.text) }
                         is UiItem.Info -> { put("kind", "info"); put("text", item.text); put("error", item.isError) }
+                        is UiItem.Thought -> { put("kind", "thought"); put("text", item.text) }
                         is UiItem.Tool -> {
                             put("kind", "tool"); put("name", item.name); put("args", item.args.take(1500))
                             put("output", item.output?.take(2500)); put("image", item.hasImage); put("error", item.isError)
@@ -689,6 +734,10 @@ class DigitBridge(
             put("bubbleEnabled", s.bubbleEnabled)
             put("autoOffInBanks", s.autoOffInBanks)
             put("localOnly", s.localOnly)
+            put("autoMemory", s.autoMemory)
+            put("activeProjectId", s.activeProjectId)
+            put("projects", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Project.serializer()), s.projects))
+            put("triggers", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.TriggerRule.serializer()), s.triggers))
             put("recordFrames", s.recordFrames)
             put("voiceMode", s.voiceMode)
             put("micGranted", activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)

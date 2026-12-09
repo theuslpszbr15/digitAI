@@ -30,10 +30,14 @@ sealed interface UiItem {
 
     @Serializable @SerialName("info")
     data class Info(override val id: Long, val text: String, val isError: Boolean = false) : UiItem
+
+    /** What the model reasoned before a step (only when the provider sends it). */
+    @Serializable @SerialName("thought")
+    data class Thought(override val id: Long, val text: String) : UiItem
 }
 
 @Serializable
-data class ConversationMeta(val id: String, val title: String, val createdAt: Long, val updatedAt: Long)
+data class ConversationMeta(val id: String, val title: String, val createdAt: Long, val updatedAt: Long, val projectId: String? = null)
 
 @Serializable
 data class Conversation(
@@ -44,8 +48,10 @@ data class Conversation(
     val history: List<ChatMessage> = emptyList(),
     val items: List<UiItem> = emptyList(),
     val todos: List<Todo> = emptyList(),
+    /** Projeto the conversation belongs to (its instructions go into the prompt). */
+    val projectId: String? = null,
 ) {
-    val meta get() = ConversationMeta(id, title, createdAt, updatedAt)
+    val meta get() = ConversationMeta(id, title, createdAt, updatedAt, projectId)
 
     /** Screenshots are only useful to the model during a run; never write them to disk or the cloud. */
     fun withoutImages(): Conversation = copy(
@@ -80,6 +86,21 @@ class ConversationStore(private val dir: File) {
     fun list(): List<ConversationMeta> = dir.listFiles { f -> f.extension == "json" }.orEmpty()
         .mapNotNull { runCatching { load(it.nameWithoutExtension)?.meta }.getOrNull() }
         .sortedByDescending { it.updatedAt }
+
+    /** Conversations whose title or messages contain every word of [query] (accents ignored), with a snippet around the hit. */
+    fun search(query: String, limit: Int = 30): List<Pair<ConversationMeta, String>> {
+        val words = ShortcutRules.words(query).ifEmpty { return emptyList() }
+        fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        return list().mapNotNull { meta ->
+            val c = load(meta.id) ?: return@mapNotNull null
+            val texts = listOf(c.title) + c.items.mapNotNull { when (it) { is UiItem.User -> it.text; is UiItem.Assistant -> it.text; else -> null } }
+            val all = norm(texts.joinToString("\n"))
+            if (!words.all { it in all }) return@mapNotNull null
+            val hit = texts.firstOrNull { t -> words.any { it in norm(t) } }.orEmpty()
+            val at = norm(hit).indexOf(words.first()).coerceAtLeast(0)
+            meta to hit.substring(maxOf(0, at - 40), minOf(hit.length, at + 80)).replace('\n', ' ')
+        }.take(limit)
+    }
 
     fun load(id: String): Conversation? {
         val f = file(id)

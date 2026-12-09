@@ -37,15 +37,21 @@ class HarnessAccessibilityService : AccessibilityService() {
         instance = this
         bubble = runCatching { (application as com.harnessmobile.app.HarnessApp).let { a -> AgentBubble(this, a.session, a.settings) }.also { it.start() } }
             .onFailure { android.util.Log.w("AgentBubble", "não iniciou", it) }.getOrNull()
+        // Gatilhos need a long-lived component to hear the system; the accessibility service is one.
+        triggers = runCatching { TriggerWatcher(this).also { it.start() } }.getOrNull()
     }
 
+    private var triggers: TriggerWatcher? = null
+
     override fun onDestroy() {
+        triggers?.stop(); triggers = null
         bubble?.stop(); bubble = null
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        triggers?.stop(); triggers = null
         bubble?.stop(); bubble = null
         if (instance === this) instance = null
         return super.onUnbind(intent)

@@ -4,6 +4,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.17.0] — 2026-12-09
+
+### Novo (harness)
+- **Projetos** (Configurações › Projetos): instruções fixas por projeto; com um projeto ativo, as conversas novas entram nele, a lista mostra só as dele e as instruções vão no prompt.
+- **Fila de tarefas**: com o agente trabalhando, escreva e toque em "Na fila"; quando a tarefa acaba, a próxima começa sozinha. Parar limpa a fila.
+- **Anexar arquivos**: o "+" agora aceita imagens, PDF (as 4 primeiras páginas vão como imagens) e arquivos de texto (txt, md, csv, json, html, código — até 60 mil caracteres).
+- **Interpretador de código** (`run_js`): JavaScript num WebView próprio sem rede e sem acesso ao celular, para contas, estatística e conversão de dados; limite de 10 s (laço infinito é cortado).
+- **Memória automática**: no fim da tarefa o agente sugere até 2 fatos para lembrar; só salva se você tocar em Lembrar (desligável em Agente). Senhas, CPF, cartão, saúde, religião e política ficam de fora.
+- **Raciocínio visível**: quando o provedor manda o raciocínio do modelo, ele aparece dobrado ("Raciocínio") antes da ação.
+- **Pensar mais / Rápido**: botão no campo de mensagem que muda o esforço de raciocínio só do próximo pedido.
+- **Artefatos**: respostas longas e blocos de código têm "Abrir": painel para editar, copiar, compartilhar e salvar em `artifacts/` (o agente consegue ler depois).
+- **Busca nas conversas** pelo conteúdo das mensagens (a partir de 3 letras), com o trecho encontrado.
+- **Objetivo com verificação**: se o agente mexeu na tela e vai dizer que terminou sem olhar o resultado, o Digit pede uma conferência (read_screen/browser_expect) antes.
+- **Gatilhos** (Agente): rotina ao começar a carregar, ao conectar o fone ou ao entrar no Wi-Fi; roda como tarefa agendada, no máximo a cada 10 minutos.
+- **Saúde do agente** (Execuções › Placar): últimos 7 dias — tarefas, % que terminaram, % de acerto, % paradas em limite, passos, tempo, tokens, gasto e o motivo de parada mais comum.
+
+### Testes
+- 139 testes unitários (3 pulados por exigirem chaves), lint e build de release ok. Nada disso testado no celular ainda.
 ## [0.16.0] — 2026-12-09
 
 ### Novo

@@ -3,6 +3,7 @@ export type Item =
   | { id: number; kind: 'user'; text: string; thumbs?: string[] }
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'info'; text: string; error: boolean }
+  | { id: number; kind: 'thought'; text: string }
   | { id: number; kind: 'tool'; name: string; args: string; output: string | null; image: boolean; error: boolean; done: boolean };
 
 export interface AgentState {
@@ -13,6 +14,8 @@ export interface AgentState {
   cost?: number;
   lastRun?: string | null;
   outcomeKind?: string | null;
+  queue?: string[];
+  memorySuggestions?: string[];
   step?: number;
   maxSteps?: number;
   status: string;
@@ -28,7 +31,7 @@ export interface AgentState {
 
 export interface McpServer { name: string; url: string; secret: string | null }
 
-export interface ConversationMeta { id: string; title: string; updatedAt: number }
+export interface ConversationMeta { id: string; title: string; updatedAt: number; projectId?: string | null }
 
 export interface Cloud { url: string; email: string | null; signedIn: boolean; lastSyncAt: number }
 
@@ -66,6 +69,8 @@ export interface Provider {
 export interface Quota { limitTokens: number | null; remainingTokens: number | null; resetTokens: string | null; limitRequests: number | null; remainingRequests: number | null; dailyLimit: number | null; dailyUsed: number | null; at: number }
 export interface Usage { tokens: number; costUsd: number; runs: number; real: boolean }
 
+export interface Project { id: string; name: string; instructions: string }
+export interface TriggerRule { id: string; event: 'charging' | 'headset' | 'wifi'; routine: string; enabled: boolean }
 export interface NotifRule { pkg: string; label: string; mode: 'summary' | 'routine'; routine: string; enabled: boolean }
 export interface ModelCaps { tools: boolean | null; vision: boolean | null; error: string | null; millis: number; at: number }
 export interface Balance { id: string; amount: number | null; currency: string | null; exhausted: boolean; low: boolean; source: string; at: number }
@@ -130,6 +135,10 @@ export interface Settings {
   autoOffInBanks?: boolean;
   localOnly?: boolean;
   usageToday?: Usage;
+  autoMemory?: boolean;
+  activeProjectId?: string | null;
+  projects?: Project[];
+  triggers?: TriggerRule[];
   recordFrames?: boolean;
   voiceMode?: boolean;
   micGranted?: boolean;
@@ -163,7 +172,7 @@ export interface RunSummary {
 export interface ScoreRow { provider: string; model: string; runs: number; verified: number; correct: number; unverified: number; successRate: number | null; avgSteps: number; avgSeconds: number; avgTokens: number; topFailures: string[]; avgCostUsd?: number }
 export interface RunsState { runs: RunSummary[] }
 
-export interface Attachment { id: string; thumb: string }
+export interface Attachment { id: string; thumb: string; name?: string }
 
 /** Events that must never be lost or replayed (a decoded image, a spoken sentence); everything else is "latest state wins". */
 const ONE_OFF = new Set(['attachment', 'attachmentError', 'voice', 'prefillReady']);
@@ -324,6 +333,9 @@ function mock(method: string, a: any): unknown {
     case 'shortcutDelete': case 'shortcutRename': return null;
     case 'runsStepFrames': return {};
     case 'undoLast': case 'explainScreen': case 'regenerate': case 'editLast': return null;
+    case 'searchConversations': return [];
+    case 'saveArtifact': return 'artifacts/' + a.name;
+    case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
     case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
     case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
     case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;

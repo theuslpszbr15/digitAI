@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { call, type ConversationMeta, type Settings } from '../bridge';
 import { Icon } from './Icons';
 import { ease } from './Message';
@@ -31,18 +31,31 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
 
+  const [hits, setHits] = useState<{ id: string; title: string; updatedAt: number; snippet: string }[] | null>(null);
+  // Content search: past the title, inside the messages (native side reads the saved conversations).
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) { setHits(null); return; }
+    const t = setTimeout(() => { try { setHits(call('searchConversations', { query: q }) ?? []); } catch { setHits(null); } }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+  const project = settings.projects?.find((p) => p.id === settings.activeProjectId);
+
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const now = Date.now();
     const out: { name: string; items: ConversationMeta[] }[] = [];
+    const found = new Set(hits?.map((h) => h.id) ?? []);
     for (const c of conversations) {
-      if (q && !c.title.toLowerCase().includes(q)) continue;
+      if (project && c.projectId !== project.id) continue;
+      if (q && !c.title.toLowerCase().includes(q) && !found.has(c.id)) continue;
       const name = groupOf(c.updatedAt, now);
       const g = out.find((x) => x.name === name) ?? out[out.push({ name, items: [] }) - 1];
       g.items.push(c);
     }
     return out;
-  }, [conversations, query]);
+  }, [conversations, query, hits, project]);
+  const snippetOf = (id: string) => hits?.find((h) => h.id === id)?.snippet;
 
   const choose = (id: string) => {
     if (running) return;
@@ -81,6 +94,12 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
             </div>
 
             <nav className="chats">
+              {project && (
+                <div className="project-bar">
+                  <span>Projeto · {project.name}</span>
+                  <button className="link-btn small" onClick={() => call('updateAgent', { activeProjectId: '' })}>Ver todas</button>
+                </div>
+              )}
               {groups.length === 0 && <p className="chats-empty">{query ? 'Nada encontrado' : 'Suas conversas aparecem aqui'}</p>}
               {groups.map((g) => (
                 <section key={g.name}>
@@ -103,6 +122,7 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
                       <div key={c.id} className={`chat ${c.id === currentId ? 'on' : ''}`}>
                         <button className="chat-title" onClick={() => choose(c.id)} disabled={running && c.id !== currentId}>
                           {c.title}
+                          {snippetOf(c.id) && <small className="chat-snippet">{snippetOf(c.id)}</small>}
                         </button>
                         <button className="chat-more" aria-label="Opções" onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === c.id ? null : c.id); }}>
                           <Icon.more width={16} height={16} />

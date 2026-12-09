@@ -43,8 +43,8 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { pushSettings() }
 
     private val imagePicker =
-        registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-            if (uris.isNotEmpty() && ::bridge.isInitialized) bridge.addImages(uris)
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty() && ::bridge.isInitialized) bridge.addFiles(uris)
         }
 
     private val voiceLauncher =
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun pickImages() = imagePicker.launch("image/*")
+    fun pickImages() = imagePicker.launch(arrayOf("image/*", "application/pdf", "text/*", "application/json"))
 
     /** Export: the user picks where the file goes (Downloads, Drive…); import: the user picks the file. */
     private val exportLauncher =
@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun,
+                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun, session.queue, session.memorySuggestions, session.outcome,
             )
                 .debounce(40)
                 .collect { pushState() }

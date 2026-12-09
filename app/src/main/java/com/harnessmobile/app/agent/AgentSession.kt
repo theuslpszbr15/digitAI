@@ -158,6 +158,44 @@ class AgentSession(private val app: HarnessApp) {
     val tokens: StateFlow<Int> = _tokens.asStateFlow()
     @Volatile var tokenLimit = 0; private set
 
+    private val _queue = MutableStateFlow<List<String>>(emptyList())
+    /** Requests waiting for the current run to finish (Fila). */
+    val queue: StateFlow<List<String>> = _queue.asStateFlow()
+
+    fun searchConversations(query: String) = store.search(query)
+
+    fun enqueue(text: String) { if (text.isNotBlank()) _queue.value = (_queue.value + text.trim()).take(20) }
+    fun clearQueue() { _queue.value = emptyList() }
+
+    private val _memorySuggestions = MutableStateFlow<List<String>>(emptyList())
+    /** Facts the model proposed to remember after the last task; nothing is saved until the user accepts. */
+    val memorySuggestions: StateFlow<List<String>> = _memorySuggestions.asStateFlow()
+
+    /** Memória automática: one short extra call asking what, if anything, is worth remembering about the user. */
+    private fun suggestMemory(provider: com.harnessmobile.app.llm.ProviderConfig, prompt: String, answer: String?) {
+        scope.launch {
+            val known = app.memory.facts.value.joinToString("\n") { "- ${it.text}" }
+            val reply = runCatching {
+                kotlinx.coroutines.withTimeout(30_000) {
+                    provider.createClient(app.settings.apiKey(provider.id)).complete(
+                        "Você decide o que vale lembrar sobre o usuário para próximas tarefas: preferências, nomes de contatos e lugares, rotinas, contas que ele usa. " +
+                            "Nada de senha, CPF, cartão, saúde, religião ou política. Responda com até 2 linhas, cada uma um fato curto começando com '- ', ou só NADA. " +
+                            "Não repita o que já é conhecido:\n$known",
+                        listOf(ChatMessage.User("Pedido: ${prompt.take(800)}\nResultado: ${answer.orEmpty().take(800)}")), emptyList(),
+                    )
+                }.text.orEmpty()
+            }.getOrNull() ?: return@launch
+            val facts = reply.lines().map { it.trim().removePrefix("-").trim() }
+                .filter { it.length in 6..160 && !it.equals("nada", true) && !com.harnessmobile.app.tools.SensitiveData.looksSensitive(it) }.take(2)
+            if (facts.isNotEmpty()) _memorySuggestions.value = facts
+        }
+    }
+
+    fun acceptMemory(text: String?) {
+        if (text != null) runCatching { app.memory.add(text) }
+        _memorySuggestions.value = if (text == null) emptyList() else _memorySuggestions.value - text
+    }
+
     @Volatile private var shortcutRecorder: ShortcutRecorder? = null
     /** Model step of the run in progress, for the live counter. */
     @Volatile var currentStep = 0; private set
@@ -244,7 +282,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + com.harnessmobile.app.tools.RunJs(app) + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
@@ -292,7 +330,7 @@ class AgentSession(private val app: HarnessApp) {
     private var readOnly = false
     private var compactionNoted = false
     /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
-    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false, readOnly: Boolean = false) {
+    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false, readOnly: Boolean = false, effort: String? = null) {
         // Typing while the agent works is a correction for the run in progress, not a new request.
         if (_running.value && text.isNotBlank() && images.isEmpty() && !unattended) { steer(text); return }
         if (_running.value || (text.isBlank() && images.isEmpty())) return
@@ -392,7 +430,9 @@ class AgentSession(private val app: HarnessApp) {
                 val tools = buildTools(settings)
                 activeTools = tools
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
-                val primary = provider.createClient(app.settings.apiKey(provider.id))
+                // Pensar mais / rápido: this request only, on top of the provider's own setting.
+                val primary = provider.copy(reasoning = effort ?: provider.reasoning).createClient(app.settings.apiKey(provider.id))
+                if (effort != null) rec.note("Raciocínio deste pedido: $effort")
                 (primary as? com.harnessmobile.app.llm.OpenAiCompatibleClient)?.onImagesRejected = {
                     // A text-only model: stop sending screenshots to this model only; others of the provider keep them.
                     app.settings.update { s ->
@@ -451,7 +491,11 @@ class AgentSession(private val app: HarnessApp) {
                     client = client,
                     tools = tools,
                     systemPrompt = SystemPrompt.build(
-                        settings.extraInstructions, now,
+                        listOfNotNull(
+                            settings.extraInstructions.takeIf { it.isNotBlank() },
+                            settings.projects.firstOrNull { it.id == (_conversations.value.firstOrNull { c -> c.id == _currentId.value }?.projectId ?: settings.activeProjectId) }
+                                ?.let { p -> "Projeto ${p.name}: ${p.instructions}" },
+                        ).joinToString("\n\n"), now,
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
                         app.memory.facts.value, _todos.value, com.harnessmobile.app.tools.navigationMode(app),
                         unattended,
@@ -527,8 +571,15 @@ class AgentSession(private val app: HarnessApp) {
                 if (this@AgentSession.unattended) reportUnattended()
                 // "O que é isso?" is asked from another app: the answer also goes to a notification.
                 if (readOnly) trace.answer?.takeIf { it.isNotBlank() }?.let { AgentService.postMessage(app, "O que é isso?", it.take(600)) }
+                val attended = !this@AgentSession.unattended
                 this@AgentSession.unattended = false
                 syncInBackground()
+                if (attended && trace.status == "done" && !readOnly && settings.autoMemory) suggestMemory(provider, prompt, trace.answer)
+                // Fila: the next queued request starts as soon as this one is over (a stop clears the queue).
+                if (attended && trace.status != "cancelled") _queue.value.firstOrNull()?.let { next ->
+                    _queue.value = _queue.value.drop(1)
+                    scope.launch { kotlinx.coroutines.delay(600); send(next) }
+                } else if (trace.status == "cancelled") _queue.value = emptyList()
             }
         }
     }
@@ -556,6 +607,7 @@ class AgentSession(private val app: HarnessApp) {
                 history = history.toList(),
                 items = _items.value,
                 todos = _todos.value,
+                projectId = existing?.projectId ?: app.settings.settings.value.activeProjectId,
             ),
         )
         refreshList()
@@ -644,6 +696,7 @@ class AgentSession(private val app: HarnessApp) {
                 _intent.value = "Atalho: ${event.name} (${event.step}/${event.total})"
                 _status.value = "Atalho ${event.step}/${event.total}…"
             }
+            is AgentEvent.Thought -> add(UiItem.Thought(nextId(), event.text))
             is AgentEvent.Thinking -> {
                 currentStep = event.step
                 streamingId = null

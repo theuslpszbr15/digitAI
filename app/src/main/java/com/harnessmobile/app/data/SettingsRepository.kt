@@ -64,6 +64,13 @@ data class AppSettings(
     val voiceMode: Boolean = false,
     /** Apps whose notifications the agent summarizes or reacts to (Automação por notificação). */
     val notifRules: List<NotifRule> = emptyList(),
+    /** After a task, suggest facts worth remembering (one short extra model call); nothing is saved without a tap. */
+    val autoMemory: Boolean = true,
+    /** Projetos: named instructions; new conversations go into the active one. */
+    val projects: List<Project> = emptyList(),
+    val activeProjectId: String? = null,
+    /** Gatilhos: a routine that runs when the phone starts charging, a headset is plugged in or Wi-Fi connects. */
+    val triggers: List<TriggerRule> = emptyList(),
     /** Provider and model for generate_image (OpenAI-compatible /images/generations); null provider = the active one. */
     val imageProviderId: String? = null,
     val imageModel: String = "",
@@ -165,3 +172,10 @@ class SettingsRepository(context: Context) {
 /** One app watched by the notification automation: [mode] "summary" (resume and notify) or "routine" (run [routine]). */
 @kotlinx.serialization.Serializable
 data class NotifRule(val pkg: String, val label: String = pkg, val mode: String = "summary", val routine: String = "", val enabled: Boolean = true)
+
+@kotlinx.serialization.Serializable
+data class Project(val id: String, val name: String, val instructions: String = "")
+
+/** [event]: "charging", "headset", "wifi". The routine runs like a scheduled task (anything that asks is refused). */
+@kotlinx.serialization.Serializable
+data class TriggerRule(val id: String, val event: String, val routine: String, val enabled: Boolean = true)

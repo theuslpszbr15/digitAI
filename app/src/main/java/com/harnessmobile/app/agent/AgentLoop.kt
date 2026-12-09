@@ -28,6 +28,8 @@ sealed interface AgentEvent {
     data class Decided(val call: ToolCall, val outcome: String, val risk: Risk?, val reason: String?) : AgentEvent
     /** Tokens sent and received by one model call: the provider's count when [real], else an estimate (~4 characters each). */
     data class Usage(val tokensIn: Int, val tokensOut: Int, val real: Boolean = false) : AgentEvent
+    /** What the model reasoned before this step, when the provider sends its thinking. */
+    data class Thought(val text: String) : AgentEvent
     /** A shortcut is being replayed: step [step] of [total]. */
     data class ShortcutProgress(val name: String, val step: Int, val total: Int) : AgentEvent
     /** A tool result that looks like it is giving orders to the agent (prompt injection). */
@@ -65,6 +67,8 @@ class AgentLoop(
 ) {
     private val policy = policy ?: PolicyEngine(confirmOptional = requireApproval)
     private var tokens = 0
+    private var actedSinceLook = false
+    private var verifyNudged = false
     private val failures = mutableMapOf<String, Int>()
 
     /** Mutates [history] in place so the conversation continues across user turns. */
@@ -96,14 +100,23 @@ class AgentLoop(
             tokens += sent + received
             onEvent(AgentEvent.Usage(sent, received, real != null))
             history += ChatMessage.Assistant(reply.text, reply.toolCalls, reply.reasoning)
+            reply.reasoning?.trim()?.takeIf { it.isNotEmpty() }?.let { onEvent(AgentEvent.Thought(it.take(4_000))) }
             reply.text?.let { onEvent(AgentEvent.AssistantText(it)) }
 
             if (reply.toolCalls.isEmpty()) {
+                // Goal check: it acted on the screen and then declared victory without looking. Ask once to verify.
+                if (actedSinceLook && !verifyNudged && tools["read_screen"] != null) {
+                    verifyNudged = true
+                    history += ChatMessage.User(VERIFY_NUDGE)
+                    continue
+                }
                 onEvent(AgentEvent.Finished())
                 return
             }
             var stuck: String? = null
             for (call in reply.toolCalls) {
+                if (call.name in LOOKS) actedSinceLook = false
+                else if (call.name in ACTS) actedSinceLook = true
                 val result = if (call.name == "run_shortcut" && shortcuts != null) runShortcut(call) else executeCall(call)
                 history += result
                 if (result.isError && !result.content.startsWith(DENIED) && !result.content.startsWith(BLOCKED)) {
@@ -240,6 +253,10 @@ class AgentLoop(
         ChatMessage.ToolResult(call.id, call.name, "ERRO: $message", isError = true)
 
     companion object {
+        const val VERIFY_NUDGE = "[Verificação do Digit] Antes de dizer que terminou, confira o resultado: leia a tela (read_screen) ou a página (browser_expect) " +
+            "e diga em uma frase como confirmou que o objetivo foi atingido. Se não foi, continue."
+        private val LOOKS = setOf("read_screen", "screenshot", "wait_for_text", "browser_read", "browser_expect", "browser_screenshot", "run_shortcut")
+        private val ACTS = setOf("tap", "tap_element", "find_and_tap", "type_text", "swipe", "swipe_on", "press_key", "browser_click", "browser_click_by", "browser_fill", "browser_type")
         const val DENIED = "ERRO: O usuário NEGOU esta ação."
         const val BLOCKED = "ERRO: BLOQUEADO:"
 

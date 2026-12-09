@@ -4,6 +4,7 @@ import { call, type Item } from '../bridge';
 import { Icon, toolMeta } from './Icons';
 import { Markdown } from './Markdown';
 import { GeneratedImage } from './GeneratedImage';
+import { openArtifact } from './Artifact';
 import { SwapIcon, TextMorph, TouchPulse } from './motion';
 
 export const ease = [0.2, 0, 0, 1] as const;
@@ -26,6 +27,7 @@ export function Message({ item, last, onEdit }: { item: Exclude<Item, ToolItem>;
       </motion.div>
     );
   }
+  if (item.kind === 'thought') return <Thought text={item.text} />;
   if (item.kind !== 'info') {
     return (
       <motion.div className="msg-ai" {...enter}>
@@ -34,6 +36,7 @@ export function Message({ item, last, onEdit }: { item: Exclude<Item, ToolItem>;
           <CopyButton text={item.text} />
           <button className="copy" aria-label="Compartilhar" onClick={() => call('shareText', { text: item.text })}><Icon.link width={16} height={16} /></button>
           {last && <button className="link-btn small" onClick={() => call('regenerate')}>Gerar de novo</button>}
+          {item.text.length > 900 && <button className="link-btn small" onClick={() => openArtifact(item.text)}>Abrir</button>}
         </div>
       </motion.div>
     );
@@ -180,4 +183,19 @@ function pretty(s: string) {
   } catch {
     return s;
   }
+}
+
+
+/** What the model reasoned before acting, folded by default. */
+function Thought({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <motion.div className="thought" {...enter}>
+      <button className="thought-head" onClick={() => setOpen((o) => !o)}>
+        <Icon.brain width={14} height={14} /> Raciocínio
+        <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={14} height={14} />
+      </button>
+      {open && <p className="thought-body">{text}</p>}
+    </motion.div>
+  );
 }

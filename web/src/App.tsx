@@ -7,6 +7,7 @@ import { Icon, toolMeta } from './components/Icons';
 import { Logo } from './components/Logo';
 import { InstallGuide } from './components/InstallGuide';
 import { loadShortcuts } from './components/Shortcuts';
+import { ArtifactHost } from './components/Artifact';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
@@ -33,6 +34,8 @@ export default function App() {
   const [text, setText] = useState('');
   /** The composer is correcting the last request (Editar) instead of sending a new one. */
   const [editing, setEditing] = useState(false);
+  /** Pensar mais / Rápido for the next request only: '' = the provider's own setting. */
+  const [effort, setEffort] = useState<'' | 'high' | 'low'>('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
@@ -149,7 +152,7 @@ export default function App() {
         return;
       }
       if (editing) { call('editLast', { text: v }); setEditing(false); }
-      else call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst });
+      else call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst, effort });
       setAttachments([]);
     }
     setText('');
@@ -302,13 +305,30 @@ export default function App() {
             <Icon.alert width={16} height={16} /><span>{notice}</span>
           </motion.p>
         )}
+        {(state.memorySuggestions?.length ?? 0) > 0 && !state.running && (
+          <div className="mem-suggest">
+            {state.memorySuggestions!.map((m) => (
+              <div key={m} className="mem-row">
+                <span>Lembrar: {m}</span>
+                <button className="chip" onClick={() => call('acceptMemory', { text: m })}>Lembrar</button>
+              </div>
+            ))}
+            <button className="link-btn small" onClick={() => call('acceptMemory', {})}>Não lembrar</button>
+          </div>
+        )}
+        {(state.queue?.length ?? 0) > 0 && (
+          <div className="queue-bar mono">
+            Na fila: {state.queue!.length} · {state.queue![0].slice(0, 40)}{state.queue!.length > 1 ? '…' : ''}
+            <button className="link-btn small" onClick={() => call('clearQueue')}>Limpar</button>
+          </div>
+        )}
         <BeamWhenBusy busy={state.running} light={settings.theme === 'claro' || (settings.theme === 'sistema' && settings.systemDark === false)}>
         <div className="composer">
           {attachments.length > 0 && (
             <div className="attach-strip">
               {attachments.map((a) => (
                 <div key={a.id} className="thumb">
-                  <img src={a.thumb} alt="Imagem anexada" />
+                  <img src={a.thumb} alt={a.name ?? "Anexo"} />
                   <button onClick={() => removeAttachment(a.id)} aria-label="Remover imagem"><Icon.close width={12} height={12} /></button>
                 </div>
               ))}
@@ -337,6 +357,11 @@ export default function App() {
                 Planejar
               </button>
             )}
+            {!needsProvider && !state.question && !state.running && (
+              <button className={`plan-chip ${effort ? 'on' : ''}`} onClick={() => setEffort((e) => (e === '' ? 'high' : e === 'high' ? 'low' : ''))} title="Quanto o modelo pensa neste pedido">
+                {effort === 'high' ? 'Pensar mais' : effort === 'low' ? 'Rápido' : 'Auto'}
+              </button>
+            )}
             <span className="grow" />
             {state.running && !state.question && (
               <>
@@ -354,6 +379,9 @@ export default function App() {
             {settings.voiceAvailable && !text.trim() && !state.running && (
               <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
             )}
+            {state.running && !state.question && text.trim() && (
+              <button className="plan-chip" onClick={() => { call('enqueue', { text }); setText(''); }} title="Roda depois que esta tarefa terminar">Na fila</button>
+            )}
             {state.running && !state.question && text.trim() ? (
               <button className="send" onClick={() => send()} aria-label="Enviar correção"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>
             ) : state.running && !(state.question && text.trim()) ? (
@@ -367,6 +395,7 @@ export default function App() {
         <p className="foot">O Digit pode errar. Ações sensíveis pedem a sua aprovação.</p>
       </footer>
 
+      <ArtifactHost />
       <Drawer
         open={drawer}
         conversations={state.conversations}

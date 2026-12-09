@@ -3,6 +3,7 @@ import { Fragment, ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../bridge';
 import { Icon } from './Icons';
+import { openArtifact } from './Artifact';
 
 /** Minimal, safe markdown: **bold**, `code`, ```blocks```, [text](url), bare links and line breaks. */
 export function Markdown({ text }: { text: string }) {
@@ -11,7 +12,7 @@ export function Markdown({ text }: { text: string }) {
   return (
     <>
       {parts.map((part, i) =>
-        i % 2 === 1 ? <pre key={i} className="md-pre">{part.trimEnd()}</pre> : <Fragment key={i}>{inline(part, setLink)}</Fragment>,
+        i % 2 === 1 ? <div key={i} className="md-code-block"><pre className="md-pre">{part.trimEnd()}</pre><button className="link-btn small" onClick={() => openArtifact(part.trimEnd(), lang(text, i))}>Abrir</button></div> : <Fragment key={i}>{inline(part, setLink)}</Fragment>,
       )}
       <LinkSheet url={link} onClose={() => setLink(null)} />
     </>
@@ -79,4 +80,10 @@ function LinkSheet({ url, onClose }: { url: string | null; onClose: () => void }
     </AnimatePresence>,
     document.body,
   );
+}
+
+
+/** Language tag of the n-th fenced block (```js), for the artifact file extension. */
+function lang(text: string, i: number): string | undefined {
+  return [...text.matchAll(/```(\w+)?/g)].filter((_, k) => k % 2 === 0)[(i - 1) / 2]?.[1];
 }

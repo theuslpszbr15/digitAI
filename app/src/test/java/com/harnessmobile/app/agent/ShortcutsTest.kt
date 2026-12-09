@@ -56,6 +56,27 @@ class ShortcutsTest {
     }
 
     @Test
+    fun `after acting it must look once before saying it is done`() = runTest {
+        val phone = Phone(mutableListOf())
+        val client = Script(listOf(ToolCall("c1", "find_and_tap", obj("text" to "Enviar"))))
+        val history = mutableListOf<ChatMessage>(ChatMessage.User("manda"))
+        AgentLoop(client, ToolRegistry(phone.tools), "s", requireApproval = false).run(history)
+        assertEquals(1, history.count { it is ChatMessage.User && it.text.startsWith("[Verificação do Digit]") })
+    }
+
+    @Test
+    fun `conversations are found by what was said, not only the title`() {
+        val dir = kotlin.io.path.createTempDirectory("convs").toFile()
+        val store = ConversationStore(dir)
+        store.save(Conversation("a", "Nova conversa", 1, 2, items = listOf(UiItem.User(1, "faz uma paisagem com estrelas"), UiItem.Assistant(2, "Pronto, céu estrelado no Alight Motion"))))
+        store.save(Conversation("b", "Bateria", 1, 3, items = listOf(UiItem.User(1, "qual a bateria"))))
+        val hits = store.search("estrelas alight")
+        assertEquals(listOf("a"), hits.map { it.first.id })
+        assertTrue(hits[0].second.contains("estrelas"))
+        assertTrue(store.search("x").isEmpty())
+    }
+
+    @Test
     fun `recorder keeps taps by label and drops reads and failures`() {
         val r = ShortcutRecorder()
         val calls = listOf(
