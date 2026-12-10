@@ -4,6 +4,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.18.1] — 2026-12-10
+
+### Corrigido
+- O botão "Planejar" ficava em cima do nome do modelo em celulares estreitos. Planejar e o quanto o modelo pensa viraram um botão só (ícone de cérebro) com um menu; o ponto azul mostra quando algo está ligado. Conferido no emulador Android a 360 dp com um nome de modelo longo.
+- A interface não fica mais guardada no cache do WebView: depois de atualizar, a tela é sempre a da versão nova.
 ## [0.18.0] — 2026-12-09
 
 ### Novo

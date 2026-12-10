@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type Settings } from './bridge';
 import { Drawer } from './components/Drawer';
 import { Icon, toolMeta } from './components/Icons';
@@ -36,6 +37,9 @@ export default function App() {
   const [editing, setEditing] = useState(false);
   /** Pensar mais / Rápido for the next request only: '' = the provider's own setting. */
   const [effort, setEffort] = useState<'' | 'high' | 'low'>('');
+  const [modeOpen, setModeOpen] = useState(false);
+  const modeBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (state.running || sheet) setModeOpen(false); }, [state.running, sheet]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
@@ -370,14 +374,33 @@ export default function App() {
               ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><span className="status bad" /><span className="mchip-name plain">Conectar modelo</span></button>
               : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
             {!needsProvider && !state.question && !state.running && (
-              <button className={`plan-chip ${planFirst ? 'on' : ''}`} aria-pressed={planFirst} onClick={() => setPlanFirst((v) => !v)} title="Mostra o plano antes de tocar em qualquer coisa">
-                Planejar
-              </button>
-            )}
-            {!needsProvider && !state.question && !state.running && (
-              <button className={`plan-chip ${effort ? 'on' : ''}`} onClick={() => setEffort((e) => (e === '' ? 'high' : e === 'high' ? 'low' : ''))} title="Quanto o modelo pensa neste pedido">
-                {effort === 'high' ? 'Pensar mais' : effort === 'low' ? 'Rápido' : 'Auto'}
-              </button>
+              <div className="mode-box">
+                <button ref={modeBtn} className={`plan-chip mode-chip ${planFirst || effort ? 'on' : ''}`} aria-expanded={modeOpen}
+                  aria-label={`Modo deste pedido${planFirst || effort ? `: ${[planFirst && 'planejar antes', effort === 'high' && 'pensar mais', effort === 'low' && 'rápido'].filter(Boolean).join(', ')}` : ''}`}
+                  onClick={() => setModeOpen((v) => !v)}>
+                  <Icon.brain width={18} height={18} />
+                  {(planFirst || effort) && <span className="mode-dot" />}
+                </button>
+                {createPortal(<AnimatePresence>
+                  {modeOpen && <div className="mode-scrim" onClick={() => setModeOpen(false)} />}
+                  {modeOpen && (
+                    <motion.div className="mode-menu" role="menu" style={{ bottom: window.innerHeight - (modeBtn.current?.getBoundingClientRect().top ?? 0) + 8 }}
+                      initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.15, ease }}>
+                      <button role="menuitemcheckbox" aria-checked={planFirst} className={`mm-item ${planFirst ? 'on' : ''}`} onClick={() => setPlanFirst((v) => !v)}>
+                        <span className="grow"><span>Planejar antes</span><small>Mostra os passos para você aprovar</small></span>
+                        {planFirst && <Icon.check width={16} height={16} />}
+                      </button>
+                      <div className="mode-sep" />
+                      {([['', 'Pensar: automático', 'O que o modelo já usa'], ['high', 'Pensar mais', 'Mais lento, erra menos'], ['low', 'Rápido', 'Pensa pouco, responde logo']] as const).map(([v, label, sub]) => (
+                        <button key={v} role="menuitemradio" aria-checked={effort === v} className={`mm-item ${effort === v ? 'on' : ''}`} onClick={() => { setEffort(v); setModeOpen(false); }}>
+                          <span className="grow"><span>{label}</span><small>{sub}</small></span>
+                          {effort === v && <Icon.check width={16} height={16} />}
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>, document.body)}
+              </div>
             )}
             <span className="grow" />
             {state.running && !state.question && (

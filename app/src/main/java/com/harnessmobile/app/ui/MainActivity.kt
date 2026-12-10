@@ -168,6 +168,13 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            // The UI ships inside the APK: never serve it from the HTTP cache, or an update keeps showing the old screens.
+            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+            val ui = getSharedPreferences("webview", MODE_PRIVATE)
+            if (ui.getInt("uiVersion", 0) != com.harnessmobile.app.BuildConfig.VERSION_CODE) {
+                clearCache(true)
+                ui.edit().putInt("uiVersion", com.harnessmobile.app.BuildConfig.VERSION_CODE).apply()
+            }
             overScrollMode = WebView.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
