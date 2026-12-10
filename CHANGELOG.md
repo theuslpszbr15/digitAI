@@ -4,7 +4,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
-## [0.19.0] — 2026-12-10 (não publicada)
+## [0.19.0] — 2026-12-10
 
 ### Novo
 - **Teclado do Digit** (Agente › Teclado do Digit): teclado com letras, números e acentos que funciona offline; a barra do Digit Completa, Reescreve, Resume e Preenche com o modelo. O resultado sempre aparece numa prévia e só entra no campo ao tocar em Inserir. Campo de senha/PIN: IA desligada. Texto com CPF, cartão ou senha pede confirmação antes de ir ao modelo.
