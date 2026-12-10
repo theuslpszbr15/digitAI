@@ -16,6 +16,8 @@ export interface AgentState {
   outcomeKind?: string | null;
   queue?: string[];
   memorySuggestions?: string[];
+  mirror?: MirrorStatus;
+  subagents?: SubAgentCard[];
   step?: number;
   maxSteps?: number;
   status: string;
@@ -148,11 +150,21 @@ export interface Settings {
   trustedApps?: string[];
   autoFallback?: boolean;
   economyMode?: boolean;
+  keyboardEnabled?: boolean;
+  wakeWord?: boolean;
+  wakeWordAvailable?: boolean;
+  wakeWordRunning?: boolean;
+  carApps?: string[];
+  hibernate?: import('./components/Hibernate').HibernateView[];
+  locationGranted?: boolean;
+  routines?: import('./components/Routines').RoutineView[];
   teaching?: boolean;
   skills?: Skill[];
 }
 
-export interface Skill { id: string; name: string; description: string; body: string; enabled: boolean; source: string }
+export interface Skill { id: string; name: string; description: string; body: string; enabled: boolean; source: string; approved?: boolean }
+export interface MirrorStatus { running: boolean; address: string | null; code: string | null; error: string | null; pendingIp: string | null; pendingId: string | null; clients: string[] }
+export interface SubAgentCard { id: number; kind: string; task: string; model: string; startedAt: number; step: number; doing: string; place: string; status: string; endedAt: number }
 
 export interface EvalCase { id: string; title: string; passed: boolean; millis: number; got: string }
 export interface EvalResult {
@@ -262,10 +274,15 @@ const mockSettings: Settings = {
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
   update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.18.0', workspace: '/data/.../workspace',
+  version: '0.19.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
 };
+type RoutineActionMock = { kind: string; text: string; contact: string; app: string };
+const mockStore = [
+  { id: 's1', kind: 'skill', name: 'Alight Motion', description: 'Criar e editar projetos no Alight Motion: camadas, formas e exportar', apps: ['Alight Motion'], asks: ['instruções para o agente (load_skill)'], author: 'matheus', createdAt: Date.now() - 86_400_000, downloads: 42, rating: 4.6, ratings: 9 },
+  { id: 's2', kind: 'skill', name: 'Canva posts', description: 'Montar post quadrado no Canva a partir de um texto', apps: ['Canva'], asks: ['instruções para o agente (load_skill)'], author: 'ana', createdAt: Date.now() - 3 * 86_400_000, downloads: 18, rating: null, ratings: 0 },
+];
 const day = 86_400_000;
 const evalCase = (id: string, title: string, passed: boolean, millis: number, got: string) => ({ id, title, passed, millis, got });
 const mockEvals: EvalResult[] = [
@@ -291,6 +308,15 @@ let seq = 1;
 const emit = (t: string, p: unknown) => setTimeout(() => window.digit.receive(t, JSON.parse(JSON.stringify(p))), 0);
 
 function mock(method: string, a: any): unknown {
+  if (method === 'runsCosts') return {
+    year: a.year, month: a.month, totalUsd: 3.42, todayUsd: 0.38, dailyLimitUsd: 1,
+    models: [
+      { provider: 'OpenAI', model: 'gpt-5.1', runs: 22, costUsd: 2.9, tokens: 4_100_000, verified: 8, correct: 7, successRate: 0.875, avgCostUsd: 0.132, realTokensShare: 1, priced: true },
+      { provider: 'DeepSeek', model: 'deepseek-v4', runs: 31, costUsd: 0.52, tokens: 6_300_000, verified: 10, correct: 8, successRate: 0.8, avgCostUsd: 0.017, realTokensShare: 0.9, priced: true },
+    ],
+    expensiveRuns: [{ id: 'r1', prompt: 'Montar a paisagem no Alight Motion', provider: 'OpenAI', model: 'gpt-5.1', startedAt: Date.now(), costUsd: 0.61, tokens: 812_000, realTokens: true, verdict: 'ok' }],
+    suggestion: { provider: 'DeepSeek', model: 'deepseek-v4', instead: 'OpenAI · gpt-5.1', savingPct: 87, reason: 'acertou 80% de 10 conferidas, contra 87% do gpt-5.1, e custa 87% menos por tarefa (estimado)' },
+  };
   if (method.startsWith('runs')) return method === 'runsScore' ? [] : method === 'runsTrace' ? null : null;
   switch (method) {
     case 'snapshot': return { state: mockState, settings: mockSettings, runs: { runs: [] } };
@@ -362,7 +388,47 @@ function mock(method: string, a: any): unknown {
     case 'saveArtifact': return 'artifacts/' + a.name;
     case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
     case 'compactNow': setTimeout(() => emit('toast', { message: 'Compactada: ~38 mil → ~6 mil tokens' }), 600); return null;
+    case 'mirrorStart':
+      mockState.mirror = { running: true, address: 'http://192.168.0.23:8765', code: '482913', error: null, pendingIp: null, pendingId: null, clients: [] };
+      emit('state', mockState);
+      setTimeout(() => { mockState.mirror = { ...mockState.mirror!, pendingIp: '192.168.0.10', pendingId: 'p1' }; emit('state', mockState); }, 1500);
+      return null;
+    case 'mirrorStop': mockState.mirror = { running: false, address: null, code: null, error: null, pendingIp: null, pendingId: null, clients: [] }; emit('state', mockState); return null;
+    case 'mirrorDecide': mockState.mirror = { ...mockState.mirror!, pendingIp: null, pendingId: null, clients: a.allow ? ['192.168.0.10'] : [] }; emit('state', mockState); return null;
     case 'teachStart': return null;
+    case 'saveRoutine': {
+      const r = a.routine; const id = r.id || String(seq++);
+      const view = {
+        ...r, id, enabled: false, lastRunAt: 0, when: r.trigger.kind === 'time' ? `Às ${r.trigger.time}, todo dia` : 'Ao conectar em qualquer Wi-Fi',
+        preview: r.actions.map((x: RoutineActionMock) => x.kind === 'message' ? `Mandar “${x.text}” para ${x.contact} no ${x.app} (pede sua aprovação antes de enviar)` : x.kind === 'open_app' ? `Abrir ${x.app}` : x.kind),
+        problems: r.name ? [] : ['Dê um nome à rotina'],
+      };
+      mockSettings.routines = [...(mockSettings.routines ?? []).filter((x) => x.id !== id), view]; emit('settings', mockSettings); return id;
+    }
+    case 'toggleRoutine': mockSettings.routines = (mockSettings.routines ?? []).map((x) => x.id === a.id ? { ...x, enabled: a.enabled } : x); emit('settings', mockSettings); return null;
+    case 'deleteRoutine': mockSettings.routines = (mockSettings.routines ?? []).filter((x) => x.id !== a.id); emit('settings', mockSettings); return null;
+    case 'runRoutineNow': case 'requestLocation': return null;
+    case 'storeList': setTimeout(() => emit('store', { items: mockStore }), 300); return null;
+    case 'storeGet': setTimeout(() => emit('storeItem', { ...mockStore.find((i) => i.id === a.id), body: { text: '# Alight Motion\n1. Toque em Projetos.\n2. Abra o projeto pelo nome.' }, blocked: false }), 200); return null;
+    case 'storeInstall': setTimeout(() => emit('toast', { message: 'Skill instalada. Na primeira vez que o agente for usar, ele pede sua aprovação' }), 300); return null;
+    case 'storePublish': case 'storeRate': setTimeout(() => emit('toast', { message: 'Feito' }), 300); return null;
+    case 'visualList': return [{ id: 'v1', note: 'Fone JBL a R$ 299 na loja do centro', app: 'Chrome', screen: 'Ofertas', createdAt: Date.now() - 7_200_000 }];
+    case 'visualImage': return null;
+    case 'visualDelete': case 'visualClear': return null;
+    case 'hibernateList': return { granted: true, apps: [
+      { pkg: 'com.instagram.android', label: 'Instagram', serviceMillis: 5_400_000, serviceStarts: 14, foregroundMillis: 2_700_000, lastUsed: Date.now() - 3_600_000, never: null },
+      { pkg: 'com.whatsapp', label: 'WhatsApp', serviceMillis: 3_100_000, serviceStarts: 40, foregroundMillis: 1_800_000, lastUsed: Date.now(), never: 'WhatsApp: mensagens atrasariam' },
+      { pkg: 'com.spotify.music', label: 'Spotify', serviceMillis: 1_900_000, serviceStarts: 3, foregroundMillis: 300_000, lastUsed: Date.now() - 7_200_000, never: null },
+    ] };
+    case 'setHibernateRule': {
+      const r = a.rule;
+      const preview = r.allowSync ? `${r.label}: os processos em segundo plano param agora. As notificações continuam chegando (sincronizar permitido).` : `${r.label}: o app é forçado a parar e não roda mais sozinho — sem notificações, alarmes ou sincronização — até você abrir ele de novo. Abriu, volta ao normal.`;
+      mockSettings.hibernate = [...(mockSettings.hibernate ?? []).filter((x) => x.pkg !== r.pkg), { ...r, preview, adb: `adb shell cmd appops set ${r.pkg} RUN_ANY_IN_BACKGROUND ignore`, adbUndo: `adb shell cmd appops set ${r.pkg} RUN_ANY_IN_BACKGROUND allow` }];
+      emit('settings', mockSettings); return preview;
+    }
+    case 'removeHibernateRule': mockSettings.hibernate = (mockSettings.hibernate ?? []).filter((x) => x.pkg !== a.pkg); emit('settings', mockSettings); return null;
+    case 'hibernateNow': setTimeout(() => emit('toast', { message: 'Instagram: hibernado. Só volta a rodar quando você abrir.' }), 600); return null;
+    case 'openUsageAccess': case 'setCarApps': case 'startCarMode': case 'useCheaper': case 'setWakeWord': return null;
     case 'saveSkill': {
       const s = { id: a.skill.id || String(seq++), enabled: true, source: 'usuário', ...a.skill };
       mockSettings.skills = [...(mockSettings.skills ?? []).filter((k) => k.id !== s.id), s]; emit('settings', mockSettings); return null;

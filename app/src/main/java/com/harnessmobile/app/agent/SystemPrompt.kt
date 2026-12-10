@@ -39,6 +39,7 @@ object SystemPrompt {
             - Em cada passo, antes de chamar ferramentas, escreva uma frase curta (até 6 palavras, no gerúndio) dizendo o que você está fazendo na linguagem do pedido, não da ferramenta: "Montando o céu", "Desenhando as estrelas", "Procurando a conversa da Maria". Ela aparece na bolha para o usuário.
             - Falta informação ou há uma escolha a fazer: use ask_user com opções curtas, em vez de adivinhar.
             - Fato duradouro sobre o usuário (preferências, nomes de contatos): memory_save. Não guarde senhas.
+            - "Lembra desse preço", "lembra onde eu parei": remember_screen guarda o print com uma nota (só quando o usuário pede); para achar depois, recall_visual.
             - Se uma ferramenta falhar, tente outra abordagem; não repita a mesma ação mais de 2 vezes.
 
             NAVEGAÇÃO DO ANDROID

@@ -52,6 +52,10 @@ class HarnessAccessibilityService : AccessibilityService() {
     /** Circule pra perguntar (Quick Settings tile). */
     fun startCircle() = circle.start()
 
+    private val wakeCard by lazy { WakeCard(this) }
+    fun showWakeCard(request: String?, onDo: () -> Unit, onCancel: () -> Unit) = mainExecutor.execute { wakeCard.show(request, onDo, onCancel) }
+    fun hideWakeCard() = mainExecutor.execute { wakeCard.hide() }
+
     override fun onDestroy() {
         triggers?.stop(); triggers = null
         bubble?.stop(); bubble = null
@@ -117,6 +121,7 @@ class HarnessAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event != null && teach.active) runCatching { teach.onEvent(event) }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        event.packageName?.toString()?.let { p -> runCatching { com.harnessmobile.app.hibernate.Hibernator.onForeground(this, p) } }
         val pkg = event.packageName?.toString() ?: return
         // Banks treat any sideloaded app with Accessibility on as malware and may lock the account. When a bank app
         // opens and the agent is not working, Digit turns its own Accessibility off (the user turns it back on later).
@@ -352,6 +357,29 @@ class HarnessAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /**
+     * The first visible node whose whole text is one of [labels] (case-insensitive), with the node that would take
+     * the click and whether it is enabled. Used by Hibernar to find "Forçar parada" in any language/OEM wording.
+     */
+    fun findButton(labels: List<String>): Pair<AccessibilityNodeInfo, Boolean>? {
+        val wanted = labels.map { it.lowercase() }.toSet()
+        var found: Pair<AccessibilityNodeInfo, Boolean>? = null
+        fun visit(node: AccessibilityNodeInfo) {
+            if (found != null || !node.isVisibleToUser) return
+            val t = (node.text ?: node.contentDescription)?.toString()?.trim()?.lowercase()
+            if (t != null && t in wanted) {
+                var target: AccessibilityNodeInfo? = node
+                repeat(3) { if (target?.isClickable == false) target = target?.parent }
+                val n = target ?: node
+                found = n to (n.isEnabled && node.isEnabled)
+                return
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        contentRoots().forEach { visit(it) }
+        return found
+    }
+
     /** Visible nodes whose text or description contains [text] (case-insensitive), top to bottom. */
     fun findText(text: String): List<Rect> {
         val needle = text.trim().lowercase()
@@ -464,9 +492,8 @@ class HarnessAccessibilityService : AccessibilityService() {
      * Paints over password fields and any element showing a CPF or card number, so a screenshot sent to the AI provider
      * never carries them. Works from the accessibility tree, so text drawn inside images or games is not covered.
      */
-    private fun maskSensitive(source: Bitmap): Bitmap {
+    private fun sensitiveRects(): List<Rect> {
         val rects = mutableListOf<Rect>()
-        val roots = contentRoots()
         fun visit(node: AccessibilityNodeInfo) {
             if (!node.isVisibleToUser) return
             val text = node.text?.toString().orEmpty()
@@ -475,7 +502,15 @@ class HarnessAccessibilityService : AccessibilityService() {
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
         }
-        roots.forEach { visit(it) }
+        contentRoots().forEach { visit(it) }
+        return rects
+    }
+
+    /** A password field, CPF or card number is on screen (Memória visual refuses to keep such a screen at all). */
+    fun hasSensitiveOnScreen(): Boolean = runCatching { sensitiveRects().isNotEmpty() }.getOrDefault(true)
+
+    private fun maskSensitive(source: Bitmap): Bitmap {
+        val rects = sensitiveRects()
         if (rects.isEmpty()) return source
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = android.graphics.Canvas(out)
@@ -484,15 +519,14 @@ class HarnessAccessibilityService : AccessibilityService() {
         return out
     }
 
-    /** Full-resolution capture with passwords and card fields blacked out (Circule pra perguntar). */
-    suspend fun captureMasked(): Bitmap {
-        val raw = capture()
+    /** Full-resolution capture with passwords and card fields blacked out (Circule pra perguntar, Tela espelhada). */
+    suspend fun captureMasked(hideBubble: Boolean = true): Bitmap {
+        val raw = capture(hideBubble)
         return withContext(Dispatchers.Default) { maskSensitive(raw) }
     }
 
-    private suspend fun capture(): Bitmap =
-        // The bubble steps aside for the capture: the model and the approval card see only the real screen.
-        bubble.hiddenWhile { suspendCancellableCoroutine<Bitmap> { cont ->
+    private suspend fun capture(hideBubble: Boolean = true): Bitmap {
+        val shot: suspend () -> Bitmap = { suspendCancellableCoroutine { cont ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
                     val buffer = result.hardwareBuffer
@@ -508,6 +542,9 @@ class HarnessAccessibilityService : AccessibilityService() {
                 }
             })
         } }
+        // The bubble steps aside for the capture: the model and the approval card see only the real screen.
+        return if (hideBubble) bubble.hiddenWhile { shot() } else shot()
+    }
 
     /** Screenshot scaled down to save tokens; the caller is told how to map image pixels to screen coordinates. */
     suspend fun screenshot(maxSide: Int = 1280): Pair<ImageData, String> {

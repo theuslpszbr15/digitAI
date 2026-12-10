@@ -30,12 +30,15 @@ class HarnessApp : Application() {
         private set
     lateinit var shortcuts: com.harnessmobile.app.agent.ShortcutStore
         private set
+    lateinit var visual: com.harnessmobile.app.data.VisualMemoryStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
         settings = SettingsRepository(this)
         updater = Updater(this)
         memory = MemoryStore(File(filesDir, "memory.json"))
+        visual = com.harnessmobile.app.data.VisualMemoryStore(File(filesDir, "visual"))
         schedule = ScheduleStore(File(filesDir, "schedule.json"))
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)

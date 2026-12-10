@@ -37,7 +37,21 @@ async function route(request, env) {
   if (method === 'POST' && path === '/v1/auth/register') return register(request, env);
   if (method === 'POST' && path === '/v1/auth/login') return login(request, env);
 
+  // Loja: browsing and reading are open; publishing, rating and removing need an account.
+  if (method === 'GET' && path === '/v1/store') return storeList(url, env);
+  const storeItem = path.match(/^\/v1\/store\/([A-Za-z0-9_-]{1,64})$/);
+  if (method === 'GET' && storeItem) return storeGet(env, storeItem[1]);
+
   const user = await authenticate(request, env);
+
+  if (method === 'POST' && path === '/v1/store') return storePublish(request, env, user);
+  const rate = path.match(/^\/v1\/store\/([A-Za-z0-9_-]{1,64})\/rate$/);
+  if (method === 'POST' && rate) return storeRate(request, env, user, rate[1]);
+  if (method === 'DELETE' && storeItem) {
+    const r = await env.DB.prepare('DELETE FROM store_items WHERE id = ? AND author_id = ?').bind(storeItem[1], user.id).run();
+    if (!r.meta.changes) throw new HttpError(404, 'Item não encontrado ou não é seu');
+    return new Response(null, { status: 204 });
+  }
 
   if (method === 'POST' && path === '/v1/auth/logout') {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run();
@@ -47,6 +61,9 @@ async function route(request, env) {
   // Right to erasure: removes the account and everything stored for it (chats, settings, sessions).
   if (method === 'DELETE' && path === '/v1/me') {
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM store_ratings WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM store_ratings WHERE item_id IN (SELECT id FROM store_items WHERE author_id = ?)').bind(user.id),
+      env.DB.prepare('DELETE FROM store_items WHERE author_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM conversations WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM settings WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
@@ -202,6 +219,101 @@ async function deleteConversation(env, user, id) {
     .bind(user.id, id, now)
     .run();
   return new Response(null, { status: 204 });
+}
+
+/* ---------------- loja ---------------- */
+
+const STORE_TOOLS = new Set(['open_app', 'find_and_tap', 'tap', 'type_text', 'swipe', 'swipe_on', 'scroll', 'press_key', 'wait', 'wait_for_text', 'open_url']);
+
+/** CPF (with check digits), card numbers (Luhn) and "senha: x"-like secrets anywhere in the text. */
+export function containsSensitive(text) {
+  const s = String(text ?? '');
+  for (const m of s.matchAll(/(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}(?!\d)/g)) if (validCpf(m[0].replace(/\D/g, ''))) return true;
+  for (const m of s.matchAll(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g)) { const d = m[0].replace(/\D/g, ''); if (d.length >= 13 && luhn(d)) return true; }
+  return /\b(senha|password|pin|cvv|cvc|token)\b\s*[:=]?\s*\S+/i.test(s);
+}
+
+function validCpf(d) {
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  const check = (len) => { let sum = 0; for (let i = 0; i < len; i++) sum += Number(d[i]) * (len + 1 - i); const r = (sum * 10) % 11; return r === 10 ? 0 : r; };
+  return check(9) === Number(d[9]) && check(10) === Number(d[10]);
+}
+
+function luhn(d) {
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) { let n = Number(d[d.length - 1 - i]); if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
+  return sum % 10 === 0;
+}
+
+const view = (r) => ({
+  id: r.id, kind: r.kind, name: r.name, description: r.description, apps: JSON.parse(r.apps), asks: JSON.parse(r.asks),
+  author: r.author_name, createdAt: r.created_at, downloads: r.downloads,
+  rating: r.rating_count ? Math.round((r.rating_sum / r.rating_count) * 10) / 10 : null, ratings: r.rating_count,
+});
+
+async function storeList(url, env) {
+  const kind = url.searchParams.get('kind');
+  const q = (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 60);
+  const where = []; const args = [];
+  if (kind === 'skill' || kind === 'shortcut') { where.push('kind = ?'); args.push(kind); }
+  if (q) { where.push('(lower(name) LIKE ? OR lower(description) LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  const sql = `SELECT * FROM store_items ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY (CASE WHEN rating_count > 0 THEN rating_sum * 1.0 / rating_count ELSE 0 END) DESC, downloads DESC, created_at DESC LIMIT 60`;
+  const { results } = await env.DB.prepare(sql).bind(...args).all();
+  return json({ items: results.map(view) });
+}
+
+async function storeGet(env, id) {
+  const r = await env.DB.prepare('SELECT * FROM store_items WHERE id = ?').bind(id).first();
+  if (!r) throw new HttpError(404, 'Item não encontrado');
+  await env.DB.prepare('UPDATE store_items SET downloads = downloads + 1 WHERE id = ?').bind(id).run();
+  return json({ ...view(r), body: JSON.parse(r.body) });
+}
+
+async function storePublish(request, env, user) {
+  const b = await readJson(request);
+  const kind = b.kind;
+  if (kind !== 'skill' && kind !== 'shortcut') throw new HttpError(400, 'Tipo inválido');
+  const name = String(b.name ?? '').trim().slice(0, 60);
+  const description = String(b.description ?? '').trim().slice(0, 400);
+  if (!name || !description) throw new HttpError(400, 'Nome e descrição são obrigatórios');
+  let body;
+  if (kind === 'skill') {
+    const text = String(b.body?.text ?? '').slice(0, 40_000);
+    if (!text.trim()) throw new HttpError(400, 'A skill está vazia');
+    body = { text };
+  } else {
+    const steps = Array.isArray(b.body?.steps) ? b.body.steps.slice(0, 60) : [];
+    if (!steps.length) throw new HttpError(400, 'O atalho não tem passos');
+    for (const s of steps) if (!STORE_TOOLS.has(s?.tool) || typeof s.args !== 'object') throw new HttpError(400, `Passo não permitido na loja: ${s?.tool}`);
+    body = { steps, app: String(b.body?.app ?? '').slice(0, 60) };
+  }
+  if (containsSensitive(JSON.stringify(body)) || containsSensitive(name + ' ' + description)) {
+    throw new HttpError(422, 'Tem CPF, cartão ou senha no conteúdo. Tire antes de publicar.');
+  }
+  const apps = (Array.isArray(b.apps) ? b.apps : []).map((a) => String(a).slice(0, 40)).slice(0, 10);
+  const asks = (Array.isArray(b.asks) ? b.asks : []).map((a) => String(a).slice(0, 80)).slice(0, 12);
+  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  await env.DB.prepare(
+    `INSERT INTO store_items (id, kind, name, description, apps, asks, body, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, kind, name, description, JSON.stringify(apps), JSON.stringify(asks), JSON.stringify(body), user.id, user.email.split('@')[0], Date.now()).run();
+  return json({ id }, 201);
+}
+
+async function storeRate(request, env, user, id) {
+  const stars = Math.round(Number((await readJson(request)).stars));
+  if (!(stars >= 1 && stars <= 5)) throw new HttpError(400, 'Nota de 1 a 5');
+  const item = await env.DB.prepare('SELECT author_id FROM store_items WHERE id = ?').bind(id).first();
+  if (!item) throw new HttpError(404, 'Item não encontrado');
+  if (item.author_id === user.id) throw new HttpError(403, 'Não dá para avaliar o que você publicou');
+  const old = await env.DB.prepare('SELECT stars FROM store_ratings WHERE item_id = ? AND user_id = ?').bind(id, user.id).first();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO store_ratings (item_id, user_id, stars) VALUES (?, ?, ?)
+      ON CONFLICT(item_id, user_id) DO UPDATE SET stars = excluded.stars`).bind(id, user.id, stars),
+    env.DB.prepare('UPDATE store_items SET rating_sum = rating_sum + ? - ?, rating_count = rating_count + ? WHERE id = ?')
+      .bind(stars, old?.stars ?? 0, old ? 0 : 1, id),
+  ]);
+  return json({ ok: true });
 }
 
 /* ---------------- helpers ---------------- */

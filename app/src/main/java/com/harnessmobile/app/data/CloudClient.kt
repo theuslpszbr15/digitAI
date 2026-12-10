@@ -119,6 +119,13 @@ class CloudClient(baseUrl: String, private val token: String? = null, private va
         request("PUT", "/v1/settings", buildJsonObject { put("data", data); put("updatedAt", updatedAt) })
     }
 
+    /* Loja de Skills e atalhos */
+    suspend fun storeList(kind: String?, query: String): JsonElement =
+        request("GET", "/v1/store?" + listOfNotNull(kind?.let { "kind=$it" }, query.takeIf { it.isNotBlank() }?.let { "q=" + java.net.URLEncoder.encode(it, "UTF-8") }).joinToString("&"))!!
+    suspend fun storeGet(id: String): JsonObject = request("GET", "/v1/store/${id.filter { it.isLetterOrDigit() || it in "_-" }}") as JsonObject
+    suspend fun storePublish(item: JsonObject): String = ((request("POST", "/v1/store", item) as JsonObject)["id"] as JsonPrimitive).content
+    suspend fun storeRate(id: String, stars: Int) { request("POST", "/v1/store/${id.filter { it.isLetterOrDigit() || it in "_-" }}/rate", buildJsonObject { put("stars", stars) }) }
+
     private suspend fun request(method: String, path: String, body: JsonElement? = null): JsonElement? = withContext(Dispatchers.IO) {
         if (!base.startsWith("https://") && !base.startsWith("http://")) throw CloudException("Endereço do servidor inválido")
         val builder = Request.Builder().url(base + path)

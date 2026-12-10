@@ -56,6 +56,7 @@ class TriggerWatcher(private val context: Context) {
     }
 
     private fun fire(event: String) {
+        com.harnessmobile.app.routines.RoutineEngine.onEvent(context, event)
         val now = System.currentTimeMillis()
         if (now - (last[event] ?: 0) < 10 * 60_000) return
         val rule = app.settings.settings.value.triggers.firstOrNull { it.enabled && it.event == event && it.routine.isNotBlank() } ?: return

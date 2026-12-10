@@ -90,7 +90,11 @@ class ScheduleReceiver : BroadcastReceiver() {
         when (intent.action) {
             Scheduler.ACTION_RUN -> intent.getStringExtra("id")?.let { Scheduler.fire(context, it) }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Scheduler.rescheduleAll(context)
+            Intent.ACTION_TIMEZONE_CHANGED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                Scheduler.rescheduleAll(context)
+                com.harnessmobile.app.routines.RoutineEngine.rescheduleAll(context)
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED) com.harnessmobile.app.hibernate.Hibernator.afterBoot(context)
+            }
         }
     }
 }

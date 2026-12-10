@@ -53,6 +53,31 @@ await api('PUT', '/v1/settings', { data: { theme: 'claro' }, updatedAt: 5 }, tok
 assert.equal((await api('GET', '/v1/settings', null, token)).body.data.theme, 'claro');
 
 assert.equal((await api('GET', '/v1/conversations/..%2Fx', null, token)).status, 400);
+
+// Loja: anyone can browse; publishing needs an account and never accepts CPF, cards or passwords.
+const skill = { kind: 'skill', name: `Alight ${Date.now()}`, description: 'Editar projetos no Alight Motion', apps: ['Alight Motion'], asks: ['load_skill'], body: { text: '# Passos\nAbra Projetos.' } };
+assert.equal((await api('POST', '/v1/store', skill)).status, 401);
+assert.equal((await api('POST', '/v1/store', { ...skill, body: { text: 'minha senha: 1234' } }, token)).status, 422);
+assert.equal((await api('POST', '/v1/store', { kind: 'shortcut', name: 'x', description: 'y', body: { steps: [{ tool: 'shell', args: {} }] } }, token)).status, 400);
+const cpfShortcut = { kind: 'shortcut', name: 'Cadastro', description: 'preenche', body: { steps: [{ tool: 'type_text', args: { text: '529.982.247-25' } }] } };
+assert.equal((await api('POST', '/v1/store', cpfShortcut, token)).status, 422);
+const published = await api('POST', '/v1/store', skill, token);
+assert.equal(published.status, 201);
+const listed = (await api('GET', '/v1/store?kind=skill&q=alight')).body.items;
+assert.ok(listed.some((i) => i.id === published.body.id));
+const item = (await api('GET', `/v1/store/${published.body.id}`)).body;
+assert.equal(item.body.text, '# Passos\nAbra Projetos.');
+assert.equal((await api('POST', `/v1/store/${published.body.id}/rate`, { stars: 5 }, token)).status, 403); // own item
+const rater = `rater+${Date.now()}@digit.dev`;
+const raterToken = (await api('POST', '/v1/auth/register', { email: rater, password: 'senha-forte-123' })).body.token;
+assert.equal((await api('POST', `/v1/store/${published.body.id}/rate`, { stars: 4 }, raterToken)).status, 200);
+assert.equal((await api('POST', `/v1/store/${published.body.id}/rate`, { stars: 2 }, raterToken)).status, 200); // changes the vote
+const rated = (await api('GET', '/v1/store?kind=skill&q=alight')).body.items.find((i) => i.id === published.body.id);
+assert.equal(rated.rating, 2);
+assert.equal(rated.ratings, 1);
+assert.equal((await api('DELETE', `/v1/store/${published.body.id}`, null, raterToken)).status, 404); // not the author
+assert.equal((await api('DELETE', `/v1/store/${published.body.id}`, null, token)).status, 204);
+await api('DELETE', '/v1/me', null, raterToken);
 assert.equal((await api('POST', '/v1/auth/logout', null, token)).status, 204);
 assert.equal((await api('GET', '/v1/me', null, token)).status, 401);
 

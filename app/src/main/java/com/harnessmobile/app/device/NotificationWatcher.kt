@@ -19,6 +19,8 @@ class NotificationWatcher : NotificationListenerService() {
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
         val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(n.packageName, 0)).toString() }.getOrDefault(n.packageName)
+        runCatching { com.harnessmobile.app.routines.RoutineEngine.onNotification(this, n.packageName, label, "$title\n$text") }
+        runCatching { com.harnessmobile.app.car.CarMode.onNotification(this, n, label, title, text) }
         (application as? HarnessApp)?.session?.onNotification(n.packageName, label, title, text)
     }
 

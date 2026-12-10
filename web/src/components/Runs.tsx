@@ -255,30 +255,55 @@ function Score({ runs }: { runs: RunSummary[] }) {
   );
 }
 
-/** The run as a GIF from the screenshots kept while it ran (Agente › Gravar prints das tarefas). */
+type ReplayShot = { file: string; step: number; after: boolean; caption: string; error: boolean };
+
+/** The run step by step: each print with what the agent did, failed steps in red; export as MP4 or GIF. */
 function ReplayGif({ id }: { id: string }) {
-  const [frames, setFrames] = useState<number | null>(null);
-  const [state, setState] = useState<{ busy?: boolean; saved?: string; error?: string }>({});
-  useEffect(() => { try { setFrames(call<number>('runsFrames', { id }) ?? 0); } catch { setFrames(0); } }, [id]);
+  const [shots, setShots] = useState<ReplayShot[] | null>(null);
+  const [i, setI] = useState(0);
+  const [img, setImg] = useState<string | null>(null);
+  const [state, setState] = useState<{ busy?: string; saved?: string; error?: string }>({});
+  useEffect(() => { try { setShots(call<ReplayShot[]>('runsReplay', { id }) ?? []); } catch { setShots([]); } }, [id]);
+  useEffect(() => {
+    const s = shots?.[i];
+    if (!s) { setImg(null); return; }
+    try { setImg(call<string | null>('runsFrame', { id, name: s.file }) ?? null); } catch { setImg(null); }
+  }, [shots, i, id]);
+  const firstError = shots?.findIndex((s) => s.error) ?? -1;
+  const exportAs = (kind: 'runsVideo' | 'runsGif', label: string) => {
+    setState({ busy: label });
+    setTimeout(() => {
+      try { setState({ saved: call<string>(kind, { id }) ?? '' }); }
+      catch (e) { setState({ error: e instanceof Error ? e.message : 'Falhou' }); }
+    }, 30);
+  };
+  const s = shots?.[i];
   return (
     <section className="group">
-      <h3>Vídeo da execução</h3>
+      <h3>Replay</h3>
       <div className="group-body pad">
-        {frames ? (
-          <>
-            <p className="muted small">{frames} prints gravados. O GIF vai para a galeria (Pictures/Digit) só quando você tocar.</p>
-            <button className="btn" disabled={state.busy} onClick={() => {
-              setState({ busy: true });
-              setTimeout(() => {
-                try { setState({ saved: call<string>('runsGif', { id }) ?? '' }); }
-                catch (e) { setState({ error: e instanceof Error ? e.message : 'Falhou' }); }
-              }, 30);
-            }}>{state.busy ? 'Montando GIF…' : 'Salvar GIF na galeria'}</button>
+        {shots && shots.length > 0 && s ? (
+          <div className="stack">
+            <figure className={`replay ${s.error ? 'err' : ''}`}>
+              {img ? <img src={img} alt={s.caption} /> : <div className="ba-empty muted small">sem print</div>}
+              <figcaption className="small">{s.caption}{s.after ? '' : ' (antes)'}</figcaption>
+            </figure>
+            <div className="row-actions">
+              <button className="btn sm" disabled={i === 0} onClick={() => setI(i - 1)}>Anterior</button>
+              <span className="mono muted small">{i + 1} de {shots.length}</span>
+              <button className="btn sm" disabled={i === shots.length - 1} onClick={() => setI(i + 1)}>Próximo</button>
+              {firstError >= 0 && <button className="btn sm" onClick={() => setI(firstError)}>Ir ao erro</button>}
+            </div>
+            <p className="muted small">Os arquivos só vão para a galeria quando você tocar.</p>
+            <div className="row-actions">
+              <button className="btn" disabled={!!state.busy} onClick={() => exportAs('runsVideo', 'Montando vídeo…')}>{state.busy === 'Montando vídeo…' ? state.busy : 'Salvar vídeo (MP4)'}</button>
+              <button className="btn" disabled={!!state.busy} onClick={() => exportAs('runsGif', 'Montando GIF…')}>{state.busy === 'Montando GIF…' ? state.busy : 'Salvar GIF'}</button>
+            </div>
             {state.saved && <p className="small">Salvo em {state.saved}</p>}
             {state.error && <p className="test bad small">{state.error}</p>}
-          </>
+          </div>
         ) : (
-          <p className="muted small">Sem prints. Ligue "Gravar prints das tarefas" em Configurações › Agente para as próximas execuções virarem GIF.</p>
+          <p className="muted small">Esta execução não foi gravada. Para gravar uma tarefa, toque no botão de modo (cérebro) ao lado do modelo e ligue "Gravar esta tarefa". Bancos e apps sensíveis nunca são gravados.</p>
         )}
       </div>
     </section>

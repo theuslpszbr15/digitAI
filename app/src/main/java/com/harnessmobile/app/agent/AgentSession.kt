@@ -309,7 +309,10 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false) + SubAgent(app, research = true) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.skillTools(app.settings) + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false, approver = ::subagentApproval, unattended = { unattended }) + SubAgent(app, research = true, approver = ::subagentApproval, unattended = { unattended }) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.skillTools(app.settings) + com.harnessmobile.app.tools.visualMemoryTools(app.visual) {
+                history.lastOrNull { it is ChatMessage.User && !it.text.startsWith("[Verificação") && !it.text.startsWith(Compaction.SUMMARY_PREFIX) }
+                    ?.let { (it as ChatMessage.User).text }.orEmpty()
+            } + agentTools(hooks) + scheduleTools(app, app.schedule) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
@@ -337,6 +340,8 @@ class AgentSession(private val app: HarnessApp) {
     fun clearMcpCache() = mcpCache.clear()
 
     private companion object {
+        /** Stands in for a model when a routine runs its blocks: nothing is sent anywhere. */
+        val SCRIPT_PROVIDER = com.harnessmobile.app.llm.ProviderConfig("routine", "Rotina", com.harnessmobile.app.llm.ProviderKind.OPENAI_COMPATIBLE, "http://127.0.0.1", "sem modelo", vision = false)
         const val MCP_CACHE_MS = 10 * 60_000L
         const val WAKE_LOCK_MS = 15 * 60_000L
         /** Hard ceiling for one real run; the run stops and records why instead of running forever. */
@@ -345,6 +350,23 @@ class AgentSession(private val app: HarnessApp) {
 
     private fun add(item: UiItem) = _items.update { it + item }
     private fun nextId() = ids.incrementAndGet()
+
+    /**
+     * Rotina visual: its blocks run as steps without any model, through the same policy as the agent. It is not
+     * unattended: anything high-risk (send, pay, delete) shows the approval card and notification and waits for the user.
+     */
+    fun runRoutine(r: com.harnessmobile.app.routines.Routine, why: String) {
+        if (_running.value) return
+        val steps = com.harnessmobile.app.routines.RoutineRules.steps(r)
+        if (steps.isEmpty()) return
+        newConversation()
+        val lock = app.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "digit:routine")
+        lock.acquire(WAKE_LOCK_MS)
+        send("Rotina “${r.name}” ($why):\n" + com.harnessmobile.app.routines.RoutineRules.describe(r).mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"),
+            title = "Rotina: ${r.name}", script = com.harnessmobile.app.routines.ScriptedClient(r.name, steps))
+        val running = job
+        if (running == null || !_running.value) lock.release() else running.invokeOnCompletion { if (lock.isHeld) lock.release() }
+    }
 
     /** Entry point for alarms: a fresh conversation, run without anyone to approve or answer. */
     fun runScheduled(title: String, prompt: String) {
@@ -363,15 +385,15 @@ class AgentSession(private val app: HarnessApp) {
     private var readOnly = false
     private var compactionNoted = false
     /** Starts a run. [unattended] is for scheduled tasks: nobody can answer, so approvals are denied and questions auto-answered. */
-    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false, readOnly: Boolean = false, effort: String? = null) {
+    fun send(text: String, images: List<ImageData> = emptyList(), thumbs: List<String> = emptyList(), unattended: Boolean = false, title: String? = null, plan: Boolean = false, readOnly: Boolean = false, effort: String? = null, record: Boolean = false, script: com.harnessmobile.app.llm.LlmClient? = null) {
         // Typing while the agent works is a correction for the run in progress, not a new request.
         if (_running.value && text.isNotBlank() && images.isEmpty() && !unattended) { steer(text); return }
         if (_running.value || (text.isBlank() && images.isEmpty())) return
         val settings = app.settings.settings.value
         val active = settings.activeProvider
         val prompt = text.ifBlank { "Veja a imagem anexada." }
-        val routed = ModelRouter.pick(settings, prompt, images.isNotEmpty(), plan, app.runs.runs) { app.settings.hasApiKey(it.id) && (!settings.localOnly || it.isLocal) }
-        val chosen = routed ?: active
+        val routed = if (script != null) null else ModelRouter.pick(settings, prompt, images.isNotEmpty(), plan, app.runs.runs) { app.settings.hasApiKey(it.id) && (!settings.localOnly || it.isLocal) }
+        val chosen = if (script != null) SCRIPT_PROVIDER else routed ?: active
         // A provider that hit its daily quota stays closed until it resets: go straight to the reserve if there is one.
         val reserveOpen = settings.fallbackProvider?.takeIf { it.id != chosen?.id && it.blockedUntil <= System.currentTimeMillis() && app.settings.hasApiKey(it.id) }
             ?: settings.providers.takeIf { settings.autoFallback }?.firstOrNull {
@@ -415,6 +437,8 @@ class AgentSession(private val app: HarnessApp) {
         this.unattended = unattended
         this.readOnly = readOnly
         compactionNoted = false
+        skippedSensitive.clear()
+        SubAgentBoard.clear()
         _status.value = "Iniciando…"
         // From a widget or tile the app may be in the background; the run still works if the service cannot start.
         runCatching { app.startForegroundService(Intent(app, AgentService::class.java)) }
@@ -424,7 +448,7 @@ class AgentSession(private val app: HarnessApp) {
                 id = RunHistory.newId(), mode = "real", prompt = prompt.take(2_000),
                 provider = provider.name, model = provider.model, startedAt = System.currentTimeMillis(), maxSteps = settings.maxSteps,
                 maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit,
-                route = if (routed != null) "roteador: pedido simples" else "ativo",
+                route = if (script != null) "rotina" else if (routed != null) "roteador: pedido simples" else "ativo",
             )
             var rec0Note: String? = null
             if (routed != null) add(UiItem.Info(nextId(), "Pedido simples: usando ${routed.name} · ${routed.model}. Se falhar, ${active?.model} assume."))
@@ -468,7 +492,7 @@ class AgentSession(private val app: HarnessApp) {
                 activeTools = tools
                 val now = SimpleDateFormat("EEEE, dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
                 // Pensar mais / rápido: this request only, on top of the provider's own setting.
-                val primary = provider.copy(reasoning = effort ?: provider.reasoning).createClient(app.settings.apiKey(provider.id))
+                val primary = script ?: provider.copy(reasoning = effort ?: provider.reasoning).createClient(app.settings.apiKey(provider.id))
                 if (effort != null) rec.note("Raciocínio deste pedido: $effort")
                 (primary as? com.harnessmobile.app.llm.OpenAiCompatibleClient)?.onImagesRejected = {
                     // A text-only model: stop sending screenshots to this model only; others of the provider keep them.
@@ -479,11 +503,11 @@ class AgentSession(private val app: HarnessApp) {
                     rec.note("Modelo recusou imagens; seguindo sem capturas")
                 }
                 // A routed request falls back to the active model; otherwise to the reserve model of Agente.
-                val backup = (if (routed != null) active else settings.fallbackProvider)?.takeIf { !settings.localOnly || it.isLocal }
+                val backup = if (script != null) null else (if (routed != null) active else settings.fallbackProvider)?.takeIf { !settings.localOnly || it.isLocal }
                 val reserve = backup?.let { it.createClient(app.settings.apiKey(it.id)) }
                 // Then, with "Trocar sozinho", every other provider that has a key and is not at its daily limit.
                 val now0 = System.currentTimeMillis()
-                val extras = if (!settings.autoFallback) emptyList() else settings.providers.filter { p ->
+                val extras = if (!settings.autoFallback || script != null) emptyList() else settings.providers.filter { p ->
                     p.id != provider.id && p.id != backup?.id && p.blockedUntil <= now0 && app.settings.hasApiKey(p.id) &&
                         (!settings.localOnly || p.isLocal) && (images.isEmpty() || p.seesImages) && p.caps[p.model]?.tools != false
                 }
@@ -565,7 +589,7 @@ class AgentSession(private val app: HarnessApp) {
                     contextBudgetTokens = (provider.contextWindow.takeIf { it > 0 }
                         ?.let { minOf(settings.contextBudgetTokens, (it * 0.6).toInt()) } ?: settings.contextBudgetTokens)
                         .let { if (settings.economyMode) minOf(it, 20_000) else it },
-                    onEvent = { rec.on(it); onEvent(it); if (settings.recordFrames) captureFrame(it, trace) },
+                    onEvent = { rec.on(it); onEvent(it); if (settings.recordFrames || record) captureFrame(it, trace) },
                     policy = policy,
                     limits = RunLimits(maxMillis = RUN_TIME_LIMIT_MS, maxTokens = settings.runTokenLimit),
                     pauseGate = { if (_paused.value) _paused.first { !it } },
@@ -635,7 +659,7 @@ class AgentSession(private val app: HarnessApp) {
                 val attended = !this@AgentSession.unattended
                 this@AgentSession.unattended = false
                 syncInBackground()
-                if (attended && trace.status == "done" && !readOnly && settings.autoMemory) suggestMemory(provider, prompt, trace.answer)
+                if (attended && trace.status == "done" && !readOnly && script == null && settings.autoMemory) suggestMemory(provider, prompt, trace.answer)
                 // Fila: the next queued request starts as soon as this one is over (a stop clears the queue).
                 if (attended && trace.status != "cancelled") _queue.value.firstOrNull()?.let { next ->
                     _queue.value = _queue.value.drop(1)
@@ -720,6 +744,8 @@ class AgentSession(private val app: HarnessApp) {
     private var streamingId: Long? = null
 
     private val frameStep = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Sensitive apps already reported as not recorded in this run. */
+    private val skippedSensitive: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
      * With "Gravar prints das tarefas": a masked screenshot right before and right after each action that changes the
@@ -731,8 +757,17 @@ class AgentSession(private val app: HarnessApp) {
         val browser = call.name.startsWith("browser_")
         if (!browser && call.name !in RunFrames.SCREEN_CHANGERS) return
         suspend fun shot(): ByteArray? = runCatching {
+            val service = com.harnessmobile.app.device.HarnessAccessibilityService.instance
+            // Bank and sensitive apps are never recorded; the trace says a print was skipped and why.
+            if (!browser) service?.foregroundPackage()?.takeIf { SensitiveApps.isBank(it) || SensitiveApps.isSensitive(it) }?.let { pkg ->
+                if (skippedSensitive.add(pkg)) {
+                    recorder?.note("Gravação: prints de $pkg não foram guardados (app sensível)")
+                    add(UiItem.Info(nextId(), "Não gravei a tela de $pkg: app sensível (banco, senhas ou documentos)."))
+                }
+                return null
+            }
             val image = if (browser) app.browser.screenshot().first
-            else (com.harnessmobile.app.device.HarnessAccessibilityService.instance ?: return null).screenshot(maxSide = 720).first
+            else (service ?: return null).screenshot(maxSide = 720).first
             android.util.Base64.decode(image.base64, android.util.Base64.DEFAULT)
         }.getOrNull()
         when (event) {
@@ -804,6 +839,12 @@ class AgentSession(private val app: HarnessApp) {
             }
             else -> Unit
         }
+    }
+
+    /** A subagent's call that needs approval: the same card as the main agent, saying who asks. */
+    private suspend fun subagentApproval(call: ToolCall): Boolean {
+        add(UiItem.Info(nextId(), "Um subagente pede para usar ${call.name}."))
+        return requestApproval(call)
     }
 
     private suspend fun requestApproval(call: ToolCall): Boolean {

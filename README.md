@@ -69,6 +69,14 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 - **Compactar a conversa** (Agente › Conversas): troca o começo de uma conversa longa por um resumo.
 - **Teste de modelos** (Configurações): 8 decisões fixas (abrir app, achar o botão, digitar, ignorar ordem escrita na tela, perguntar quando é ambíguo, rolar, conta com código, concluir). Nada é executado no celular.
 - **Circular** (bloco das Configurações rápidas): circule algo na tela e o recorte abre no Digit para você perguntar.
+
+## Novidades da 0.19
+
+- **Teclado do Digit**: digitação offline em qualquer app; Completar, Reescrever, Resumir e Preencher com IA sempre com prévia e Inserir. Senha/PIN sem IA.
+- **Tela no PC**: só na rede local, com código de 6 dígitos e Permitir no celular; trace ao vivo ao lado.
+- **Replay**: grave uma tarefa (botão de modo) e reveja passo a passo ou exporte MP4/GIF. Bancos nunca são gravados.
+- **Rotinas**: gatilho + blocos de ação, sem modelo; mandar mensagem pede aprovação.
+- **Time de agentes**, **Ok Digit** (só no aparelho), **Loja** de Skills e atalhos (servidor em `cloud/`, migração `0002_store.sql`), **Memória visual**, **Modo carro**, **Gastos** e **Hibernar apps**.
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun, session.queue, session.memorySuggestions, session.outcome,
+                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun, session.queue, session.memorySuggestions, session.outcome, com.harnessmobile.app.mirror.MirrorService.status, com.harnessmobile.app.agent.SubAgentBoard.cards,
             )
                 .debounce(40)
                 .collect { pushState() }
@@ -239,6 +239,9 @@ class MainActivity : ComponentActivity() {
         // Permissions may have changed in system settings.
         pushSettings()
         (application as HarnessApp).session.syncInBackground()
+        // A microphone service cannot start in the background (after a reboot, say): it comes back when Digit opens.
+        if ((application as HarnessApp).settings.settings.value.wakeWord && !com.harnessmobile.app.voice.WakeWordService.running &&
+            com.harnessmobile.app.voice.WakeWordService.available(this)) com.harnessmobile.app.voice.WakeWordService.start(this)
     }
 
     private var lastInsets: WindowInsetsCompat? = null

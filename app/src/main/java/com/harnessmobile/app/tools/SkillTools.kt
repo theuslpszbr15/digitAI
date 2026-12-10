@@ -12,11 +12,22 @@ private class LoadSkill(private val settings: SettingsRepository) : Tool {
     override val group = ToolGroups.AGENT
     override val description = "Carrega as instruções completas de uma skill da lista SKILLS do prompt. Use antes de começar uma tarefa que combine com a descrição dela."
     override val parameters = schema { string("name", "Nome da skill", required = true) }
+
+    private fun find(q: String): Skill? {
+        val all = settings.settings.value.skills.filter { it.enabled }
+        return all.firstOrNull { it.name.equals(q, true) } ?: all.firstOrNull { it.name.contains(q, true) || q.contains(it.name, true) }
+    }
+
+    /** A Skill installed from the Loja is asked about the first time it is used, even with confirmations off. */
+    override fun mustApprove(args: JsonObject) = find(args.str("name").orEmpty().trim())?.approved == false
+    override fun approvalDetail(args: JsonObject) = find(args.str("name").orEmpty().trim())?.let { "Usar pela primeira vez a skill da Loja \"${it.name}\": ${it.description}\n\n${it.body.take(600)}" }
+
     override suspend fun execute(args: JsonObject): ToolOutput {
         val q = args.reqStr("name").trim()
         val all = settings.settings.value.skills.filter { it.enabled }
-        val skill = all.firstOrNull { it.name.equals(q, true) } ?: all.firstOrNull { it.name.contains(q, true) || q.contains(it.name, true) }
-            ?: throw ToolException("Não há skill \"$q\". Skills: ${all.joinToString { it.name }.ifEmpty { "nenhuma" }}")
+        val skill = find(q) ?: throw ToolException("Não há skill \"$q\". Skills: ${all.joinToString { it.name }.ifEmpty { "nenhuma" }}")
+        // Reaching here means the user allowed it (or it was already trusted).
+        if (!skill.approved) settings.update { s -> s.copy(skills = s.skills.map { if (it.id == skill.id) it.copy(approved = true) else it }) }
         return ToolOutput("SKILL ${skill.name}\n\n${skill.body}")
     }
 }

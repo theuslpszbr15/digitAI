@@ -37,8 +37,10 @@ data class Shortcut(
     var failures: Int = 0,
     /** Time the model took to walk this path the first time, to show what a replay saved. */
     val learnedMillis: Long = 0,
-    /** "auto" (saved at the end of a successful task) or "agente"/"usuário". */
+    /** "auto" (saved at the end of a successful task) or "agente"/"usuário"/"loja". */
     val source: String = "auto",
+    /** False for shortcuts installed from the Loja: the first replay asks the user before any step runs. */
+    val trusted: Boolean = true,
 ) {
     val needsReview get() = failures >= 3
 }
@@ -87,6 +89,36 @@ object ShortcutRules {
 
     /** Removes "Fiz certo"-style noise from a prompt to name an automatic shortcut. */
     fun nameFrom(prompt: String) = prompt.trim().lineSequence().first().replace(Regex("\\s+"), " ").take(60).trimEnd('.', '!', '?')
+
+    private val SECRET_FIELD = Regex("""(?i)\b(senha|password|pin|cvv|cvc|token|cart[aã]o|cpf)\b""")
+
+    /**
+     * The same rule as a recorded shortcut, for one that comes from outside (Loja, a file): only replayable phone
+     * steps, and nothing that types a CPF, card, password or PIN, or types into a field named like one. Null when the
+     * shortcut cannot be kept.
+     */
+    fun sanitize(s: Shortcut): Shortcut? {
+        if (s.steps.isEmpty() || s.steps.size > 60) return null
+        for (step in s.steps) {
+            if (step.tool !in REPLAYABLE) return null
+            val text = (step.args["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val field = (step.args["field"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (step.tool == "type_text" && (com.harnessmobile.app.ime.ImeAssist.containsSensitive(text) || SECRET_FIELD.containsMatchIn(field) ||
+                    com.harnessmobile.app.tools.SensitiveData.looksSensitive(text) || Regex("""^\d{4,8}$""").matches(text.trim()))) return null
+        }
+        return s
+    }
+
+    /** Apps a shortcut opens, for the preview before installing. */
+    fun appsOf(steps: List<ShortcutStep>) = steps.filter { it.tool == "open_app" }.mapNotNull { (it.args["app"] as? JsonPrimitive)?.contentOrNull }.distinct()
+
+    /** What a shortcut does on the phone, in words, for the preview before installing. */
+    fun asksOf(steps: List<ShortcutStep>): List<String> = steps.map { it.tool }.distinct().map {
+        when (it) {
+            "open_app" -> "abrir apps"; "find_and_tap", "tap" -> "tocar na tela"; "type_text" -> "digitar"; "open_url" -> "abrir links"
+            "swipe", "swipe_on", "scroll" -> "rolar e deslizar"; "press_key" -> "botões do sistema"; else -> "esperar"
+        }
+    }.distinct()
 }
 
 /** Shortcuts in files/shortcuts.json. */
@@ -131,9 +163,14 @@ class ShortcutStore(private val file: File) {
     fun exportJson(): String = json.encodeToString(ListSerializer(Shortcut.serializer()), _all.value)
     fun importJson(text: String): Int {
         val incoming = runCatching { json.decodeFromString(ListSerializer(Shortcut.serializer()), text) }.getOrDefault(emptyList())
-        incoming.forEach { save(it) }
-        return incoming.size
+        // Imported paths pass the same sensitive-data filter as recorded ones; anything that fails is left out.
+        val kept = incoming.mapNotNull(ShortcutRules::sanitize)
+        kept.forEach { save(it) }
+        return kept.size
     }
+
+    /** After the user allowed the first replay of a Loja shortcut. */
+    fun markTrusted(id: String) = write(_all.value.map { if (it.id == id) it.copy(trusted = true) else it })
 }
 
 /** Collects the replayable steps of one run as it goes. */

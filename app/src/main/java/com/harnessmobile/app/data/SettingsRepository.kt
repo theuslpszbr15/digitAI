@@ -71,6 +71,14 @@ data class AppSettings(
     val activeProjectId: String? = null,
     /** Gatilhos: a routine that runs when the phone starts charging, a headset is plugged in or Wi-Fi connects. */
     val triggers: List<TriggerRule> = emptyList(),
+    /** Rotinas visuais (trigger + action blocks). New ones start paused. */
+    val routines: List<com.harnessmobile.app.routines.Routine> = emptyList(),
+    /** "Ok Digit": on-device wake phrase. Off by default. */
+    val wakeWord: Boolean = false,
+    /** Modo carro: apps whose notifications may be read aloud and answered by voice. Empty = none. */
+    val carApps: List<String> = emptyList(),
+    /** Hibernar apps: only the apps the user picked, each with its own rule. */
+    val hibernate: List<com.harnessmobile.app.hibernate.HibernateRule> = emptyList(),
     /** When the main model and the reserve fail (limit, no balance, down), try any other provider that has a key. */
     val autoFallback: Boolean = true,
     /** Modo econômico: shorter tool descriptions, one screen kept, smaller tool outputs, earlier summaries, smaller screenshots. */
@@ -188,7 +196,7 @@ data class TriggerRule(val id: String, val event: String, val routine: String, v
 
 /** A skill: [description] says when to use it (it goes in every prompt); [body] is loaded only on demand. */
 @kotlinx.serialization.Serializable
-data class Skill(val id: String, val name: String, val description: String, val body: String, val enabled: Boolean = true, val source: String = "usuário") {
+data class Skill(val id: String, val name: String, val description: String, val body: String, val enabled: Boolean = true, val source: String = "usuário", val approved: Boolean = true) {
     companion object {
         /**
          * Reads a SKILL.md: YAML-like front matter with name and description, then the instructions. Without front

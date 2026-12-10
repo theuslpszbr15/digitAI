@@ -15,12 +15,22 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Only to read the Wi-Fi name for a routine "ao chegar no Wi-Fi de casa"; asked when such a routine is created. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Hibernar apps: which apps worked in the background (the user grants it in Acesso ao uso). -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- Android 11+ package visibility: lets open_app/list_apps see launchable apps. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Hibernar: the home screen app is never hibernated. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -114,6 +124,17 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <!-- Teclado do Digit: digitação offline; a IA só insere depois de o usuário ver e tocar em Inserir. -->
+        <service
+            android:name=".ime.DigitKeyboardService"
+            android:exported="true"
+            android:label="Teclado do Digit"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/digit_ime" />
+        </service>
         <service
             android:name=".ui.CircleTileService"
             android:exported="true"
@@ -152,6 +173,28 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="On-device AI agent that operates the phone through accessibility on the user's request" />
         </service>
+        <!-- Tela espelhada no PC: local network only, each computer approved on the phone. -->
+        <service
+            android:name=".mirror.MirrorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows the phone screen to a computer on the same local network after the user approves it on the phone" />
+        </service>
+        <receiver android:name=".mirror.MirrorReceiver" android:exported="false" />
+        <receiver android:name=".routines.RoutineReceiver" android:exported="false" />
+        <!-- "Ok Digit": on-device speech recognizer only; off by default. -->
+        <activity
+            android:name=".car.CarActivity"
+            android:exported="false"
+            android:label="Modo carro"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:launchMode="singleTask" />
+        <service
+            android:name=".voice.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <receiver
             android:name=".schedule.ScheduleReceiver"

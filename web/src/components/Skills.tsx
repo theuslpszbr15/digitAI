@@ -50,9 +50,10 @@ export function SkillsPanel({ settings }: { settings: Settings }) {
                 </label>
               </div>
               <div className="pcard-meta">{s.description}</div>
-              <div className="pcard-meta mono">{s.source} · {Math.max(1, Math.round(s.body.length / 4 / 100) / 10)} mil tokens ao carregar</div>
+              <div className="pcard-meta mono">{s.source}{s.approved === false ? ' · pede aprovação no primeiro uso' : ''} · {Math.max(1, Math.round(s.body.length / 4 / 100) / 10)} mil tokens ao carregar</div>
               <div className="row-actions">
                 <button className="btn sm" onClick={() => setDraft(s)}>Editar</button>
+                <button className="btn sm" onClick={() => { try { call('storePublish', { kind: 'skill', id: s.id }); } catch (e) { notify((e as Error).message); } }}>Publicar na Loja</button>
                 <HoldButton label="Apagar" onConfirm={() => call('deleteSkill', { id: s.id })}><Icon.trash width={18} height={18} /></HoldButton>
               </div>
             </div>

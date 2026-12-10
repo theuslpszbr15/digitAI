@@ -4,6 +4,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.19.0] — 2026-12-10 (não publicada)
+
+### Novo
+- **Teclado do Digit** (Agente › Teclado do Digit): teclado com letras, números e acentos que funciona offline; a barra do Digit Completa, Reescreve, Resume e Preenche com o modelo. O resultado sempre aparece numa prévia e só entra no campo ao tocar em Inserir. Campo de senha/PIN: IA desligada. Texto com CPF, cartão ou senha pede confirmação antes de ir ao modelo.
+- **Tela no PC** (Configurações): o navegador do computador mostra a tela do celular (2–3 quadros/s), aceita toque, arraste, Voltar/Início/Recentes e texto, e mostra o trace da tarefa ao lado. Só rede local; cada computador precisa do código de 6 dígitos e de Permitir no celular; 5 códigos errados bloqueiam o endereço por 10 min; banco e apps sensíveis ficam escondidos. Fora da rede local não funciona (precisaria de conta na nuvem, ainda não existe).
+- **Replay**: "Gravar esta tarefa" no botão de modo grava só aquela tarefa (desligado por padrão). Em Execuções, o replay mostra cada print com o que o agente fez, os passos com erro em vermelho e "Ir ao erro"; exporta MP4 (Movies/Digit) ou GIF. Bancos e apps sensíveis nunca são gravados.
+- **Rotinas** (Configurações): gatilho (horário com dias, chegar num Wi-Fi, notificação de um app, carregar, fone) + blocos de ação arrastáveis (abrir app, tocar, digitar, mandar mensagem, esperar, voltar, início). Rodam sem modelo, passo a passo pela mesma política do agente: mandar mensagem pede aprovação. Cada rotina mostra a prévia e nasce pausada; editar pausa de novo. Rotinas não guardam CPF, cartão ou senha.
+- **Time de agentes**: um cartão por subagente (o que faz, onde, há quanto tempo), com Pausar e Parar individuais; subagentes pedidos juntos trabalham em paralelo.
+- **Ok Digit** (Agente, desligado por padrão): reconhecimento só no aparelho (Android 12+ com voz offline); mostra o pedido na tela com Fazer/Cancelar antes de agir.
+- **Loja** (Configurações): Skills e atalhos de outras pessoas, com nota de 1 a 5, busca, prévia (o que faz, apps que toca, o que pede) e publicar. Skill e atalho instalados pedem aprovação no primeiro uso. Atalhos com CPF, cartão, senha ou PIN são recusados no app e no servidor.
+- **Memória visual** (Agente › Memória visual): "lembra desse preço" guarda o print com uma nota, só quando você pede; aparece com miniatura e apaga com um toque. Nunca guarda banco, app sensível ou tela com senha/CPF/cartão.
+- **Modo carro** (Agente): tela gigante, só voz; lê as mensagens dos apps que você escolher e responde pela própria notificação depois de ler a resposta e ouvir "sim". Desliga sozinho quando o som do carro desconecta, depois de 3 h ou com "sair do modo carro".
+- **Gastos** (Configurações): custo estimado por modelo e por tarefa no mês, acerto por modelo, gasto de hoje contra o limite por dia, e "Dá para gastar menos" com Usar nos pedidos simples / Usar sempre quando um modelo mais barato acerta tanto quanto.
+- **Hibernar apps** (Configurações): lista o que mais trabalhou em segundo plano (Acesso ao uso), você escolhe o app, vê a prévia e confirma. Sem sincronizar, força a parada pela página do app (Acessibilidade) e ele só volta quando você abrir; com "permitir sincronizar", só encerra os processos e as notificações continuam. Regra "ao sair do app" opcional. Nunca: WhatsApp, banco, alarme, tela inicial, Digit, sistema. Mostra o comando adb para quem quiser a restrição permanente.
+
+### Corrigido
+- Subagentes clicavam no navegador sem aprovação: agora seguem a mesma regra do agente principal (cartão de aprovação).
+- Atalhos importados de arquivo passam pelo filtro de dado sensível.
 ## [0.18.1] — 2026-12-10
 
 ### Corrigido

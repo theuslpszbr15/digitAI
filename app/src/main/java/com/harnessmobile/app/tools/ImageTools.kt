@@ -90,6 +90,23 @@ object Gallery {
         resolver.update(uri, values, null, null)
         return "Pictures/Digit/$name"
     }
+
+    /** A video (run replay) into Movies/Digit, only when the user taps to export it. */
+    fun saveVideo(context: android.content.Context, file: File, name: String): String {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/Digit")
+            put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw ToolException("O Android não deixou criar o vídeo na galeria.")
+        resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: throw ToolException("Não consegui gravar o vídeo.")
+        values.clear(); values.put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return "Movies/Digit/$name"
+    }
 }
 
 /** Copies an image the app holds (a generated one, or the screen right now) to the gallery, only when the user asks. */

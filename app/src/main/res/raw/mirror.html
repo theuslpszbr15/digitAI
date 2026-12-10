@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digit · tela do celular</title>
+<style>
+  :root { color-scheme: dark; --bg: #121213; --raise: #1c1c1e; --line: rgb(255 255 255 / 0.08); --txt: #f2f2f2; --sub: #a1a1a6; --accent: #6ea8fe; --bad: #f28b82; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 16px; font-weight: 600; }
+  header .status { color: var(--sub); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  button { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  button:hover { background: #26262a; }
+  button.primary { background: var(--txt); color: #161616; border-color: transparent; }
+  input { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  #pair { max-width: 360px; margin: 12vh auto; display: flex; flex-direction: column; gap: 12px; }
+  #pair input { font-size: 24px; letter-spacing: 6px; text-align: center; }
+  #pair p { color: var(--sub); margin: 0; }
+  main { display: none; grid-template-columns: auto 1fr; gap: 20px; padding: 20px; height: calc(100vh - 57px); }
+  .phone { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .screen { position: relative; height: calc(100vh - 170px); aspect-ratio: 9 / 19.5; background: #000; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); cursor: crosshair; }
+  .screen img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+  .screen .hidden { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--sub); }
+  .keys { display: flex; gap: 8px; }
+  .typebox { display: flex; gap: 8px; width: 100%; }
+  .typebox input { flex: 1; }
+  .trace { overflow-y: auto; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .trace .it { padding: 8px 12px; border-radius: 10px; background: var(--raise); }
+  .trace .user { background: #23314a; }
+  .trace .tool { font-family: ui-monospace, monospace; font-size: 12px; color: var(--sub); }
+  .trace .tool b { color: var(--txt); font-weight: 500; }
+  .trace .err { color: var(--bad); }
+  .trace .intent { color: var(--accent); }
+  .muted { color: var(--sub); }
+</style>
+</head>
+<body>
+<header><b>Digit</b><span class="status" id="status">Tela do celular no seu computador</span><button id="stopAgent" hidden>Parar o agente</button></header>
+<section id="pair">
+  <h2>Conectar ao celular</h2>
+  <p>Digite o código que aparece na notificação “Tela espelhada no PC” do celular. Depois, toque em Permitir no celular.</p>
+  <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" autofocus>
+  <button class="primary" id="go">Conectar</button>
+  <p id="msg"></p>
+</section>
+<main id="app">
+  <div class="phone">
+    <div class="screen" id="screen"><img id="frame" alt="Tela do celular"><div class="hidden" id="hidden"></div></div>
+    <div class="keys"><button data-key="back">Voltar</button><button data-key="home">Início</button><button data-key="recents">Recentes</button></div>
+    <form class="typebox" id="typeForm"><input id="typeText" placeholder="Digitar no campo focado do celular"><button>Enviar texto</button></form>
+  </div>
+  <div class="trace" id="trace"><p class="muted">O que o agente faz aparece aqui, ao vivo.</p></div>
+</main>
+<script>
+let token = sessionStorage.getItem('digitToken');
+const $ = (id) => document.getElementById(id);
+const api = (path, body) => fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Digit-Token': token || '' }, body: body ? JSON.stringify(body) : undefined });
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+$('go').onclick = async () => {
+  $('msg').textContent = 'Conferindo…';
+  const r = await (await api('/pair', { code: $('code').value })).json();
+  if (r.state === 'wrong_code') { $('msg').textContent = 'Código errado.'; return; }
+  if (r.state === 'locked') { $('msg').textContent = 'Muitas tentativas. Espere 10 minutos.'; return; }
+  $('msg').textContent = 'Toque em Permitir no celular.';
+  const poll = async () => {
+    const p = await (await fetch('/pair/' + r.id)).json();
+    if (p.state === 'approved') { token = p.token; sessionStorage.setItem('digitToken', token); start(); }
+    else if (p.state === 'denied') $('msg').textContent = 'O celular negou o acesso.';
+    else setTimeout(poll, 1000);
+  };
+  poll();
+};
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('go').click(); });
+
+function start() {
+  $('pair').style.display = 'none';
+  $('app').style.display = 'grid';
+  frameLoop();
+  stateLoop();
+}
+
+function frameLoop() {
+  const img = $('frame');
+  const next = () => setTimeout(frameLoop, 300);
+  fetch('/frame.jpg?t=' + token + '&n=' + Date.now()).then((r) => {
+    if (r.status === 401) { sessionStorage.removeItem('digitToken'); location.reload(); return; }
+    if (r.status === 204) { next(); return; }
+    return r.blob().then((b) => { const old = img.src; img.src = URL.createObjectURL(b); if (old) URL.revokeObjectURL(old); next(); });
+  }).catch(next);
+}
+
+async function stateLoop() {
+  try {
+    const s = await (await api('/state')).json();
+    $('status').textContent = s.running ? (s.intent || s.status || 'Agente trabalhando') : 'Agente parado';
+    $('stopAgent').hidden = !s.running;
+    $('hidden').style.display = s.hidden ? 'flex' : 'none';
+    $('hidden').textContent = s.hidden || '';
+    $('trace').innerHTML = s.items.length ? s.items.map((it) => {
+      if (it.kind === 'tool') return `<div class="it tool ${it.error ? 'err' : ''}"><b>${esc(it.name)}</b> ${esc(it.args)}${it.output ? '<br>→ ' + esc(it.output) : it.done ? '' : ' …'}</div>`;
+      if (it.kind === 'user') return `<div class="it user">${esc(it.text)}</div>`;
+      if (it.kind === 'info') return `<div class="it ${it.error ? 'err' : 'muted'}">${esc(it.text)}</div>`;
+      return `<div class="it">${esc(it.text)}</div>`;
+    }).join('') : '<p class="muted">Nenhuma tarefa nesta conversa ainda.</p>';
+    const t = $('trace'); t.scrollTop = t.scrollHeight;
+  } catch (e) { /* phone asleep or Wi-Fi changed: keep trying */ }
+  setTimeout(stateLoop, 1000);
+}
+
+// Click = tap, drag = swipe, hold 600 ms = long press. Coordinates go as fractions of the picture.
+let down = null;
+const frac = (e) => { const r = $('frame').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, t: Date.now() }; };
+$('screen').addEventListener('pointerdown', (e) => { down = frac(e); });
+$('screen').addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const up = frac(e);
+  const moved = Math.hypot(up.x - down.x, up.y - down.y) > 0.02;
+  if (moved) api('/input', { type: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y });
+  else api('/input', { type: 'tap', x: down.x, y: down.y, long: up.t - down.t > 600 });
+  down = null;
+});
+document.querySelectorAll('[data-key]').forEach((b) => b.onclick = () => api('/input', { type: 'key', key: b.dataset.key }));
+$('typeForm').onsubmit = (e) => { e.preventDefault(); const v = $('typeText').value; if (v) api('/input', { type: 'text', text: v }); $('typeText').value = ''; };
+$('stopAgent').onclick = () => api('/input', { type: 'stop' });
+
+if (token) api('/state').then((r) => { if (r.ok) start(); else sessionStorage.removeItem('digitToken'); });
+</script>
+</body>
+</html>

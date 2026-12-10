@@ -9,6 +9,8 @@ import com.harnessmobile.app.tools.InjectionGuard
 import com.harnessmobile.app.tools.Risk
 import com.harnessmobile.app.tools.SensitiveData
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -116,10 +118,15 @@ class AgentLoop(
                 return
             }
             var stuck: String? = null
-            for (call in reply.toolCalls) {
+            // Subagents asked for in the same reply work side by side; everything else runs in order.
+            val parallel = reply.toolCalls.size > 1 && reply.toolCalls.all { it.name in PARALLEL } && tools["delegate"] != null
+            val results: List<ChatMessage.ToolResult>? = if (parallel) kotlinx.coroutines.withContext(SERIAL) {
+                reply.toolCalls.map { call -> async { executeCall(call) } }.awaitAll()
+            } else null
+            for ((i, call) in reply.toolCalls.withIndex()) {
                 if (call.name in LOOKS) actedSinceLook = false
                 else if (call.name in ACTS) actedSinceLook = true
-                val result = if (call.name == "run_shortcut" && shortcuts != null) runShortcut(call) else executeCall(call)
+                val result = results?.get(i) ?: if (call.name == "run_shortcut" && shortcuts != null) runShortcut(call) else executeCall(call)
                 history += result
                 if (result.isError && !result.content.startsWith(DENIED) && !result.content.startsWith(BLOCKED)) {
                     val key = call.name + "|" + call.arguments.toString()
@@ -195,6 +202,18 @@ class AgentLoop(
             onEvent(AgentEvent.ToolFinished(call, text, false, err, System.currentTimeMillis() - t0))
         }
         if (sc == null) return done("ERRO: não há atalho \"$name\". Atalhos: ${store.all.value.take(15).joinToString { it.name }.ifEmpty { "nenhum" }}", true)
+        // A shortcut from the Loja never runs its first time without the user's OK, whatever the confirmation setting.
+        if (!sc.trusted) {
+            val reason = "Atalho da Loja, primeira vez: ${sc.steps.size} passos${ShortcutRules.appsOf(sc.steps).takeIf { it.isNotEmpty() }?.let { " em " + it.joinToString() } ?: ""}"
+            onEvent(AgentEvent.ApprovalAsked(call, Risk.HIGH, reason))
+            if (!approver(call)) {
+                onEvent(AgentEvent.Decided(call, "negado", Risk.HIGH, reason))
+                return done("$DENIED Não tente novamente nem por outro caminho; pergunte o que fazer.", true)
+            }
+            onEvent(AgentEvent.Decided(call, "aprovado", Risk.HIGH, reason))
+            store.markTrusted(sc.id)
+        }
+        if (ShortcutRules.sanitize(sc) == null) return done("ERRO: o atalho \"${sc.name}\" tem um passo que digitaria dado sensível (CPF, cartão, senha ou PIN); não rodei.", true)
         var n = 0
         for ((i, step) in sc.steps.withIndex()) {
             onEvent(AgentEvent.ShortcutProgress(sc.name, i + 1, sc.steps.size))
@@ -258,6 +277,10 @@ class AgentLoop(
         const val VERIFY_NUDGE = "[Verificação do Digit] Antes de dizer que terminou, confira o resultado: leia a tela (read_screen) ou a página (browser_expect) " +
             "e diga em uma frase como confirmou que o objetivo foi atingido. Se não foi, continue."
         private val LOOKS = setOf("read_screen", "screenshot", "wait_for_text", "browser_read", "browser_expect", "browser_screenshot", "run_shortcut")
+        private val PARALLEL = setOf("delegate", "deep_research")
+        /** Parallel subagents interleave while waiting on the network, but their events never run at the same instant. */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private val SERIAL = kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)
         private val ACTS = setOf("tap", "tap_element", "find_and_tap", "type_text", "swipe", "swipe_on", "press_key", "browser_click", "browser_click_by", "browser_fill", "browser_type")
         const val DENIED = "ERRO: O usuário NEGOU esta ação."
         const val BLOCKED = "ERRO: BLOQUEADO:"

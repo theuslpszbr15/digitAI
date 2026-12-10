@@ -164,6 +164,51 @@ internal class TeachController(private val service: HarnessAccessibilityService)
     }
 }
 
+/**
+ * "Ok Digit" card at the top of the screen: "Ouvindo…" right after the wake phrase, then the request with Fazer and
+ * Cancelar. Nothing runs until Fazer is tapped.
+ */
+internal class WakeCard(private val service: HarnessAccessibilityService) {
+    private var view: View? = null
+    private val wm get() = service.getSystemService(WindowManager::class.java)
+
+    @SuppressLint("SetTextI18n")
+    fun show(request: String?, onDo: () -> Unit, onCancel: () -> Unit) {
+        hide()
+        val c = service
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pillBackground(c, Color.parseColor("#F21C1C1E"))
+            setPadding(c.dp(18), c.dp(14), c.dp(18), c.dp(14))
+        }
+        box.addView(TextView(c).apply { text = if (request == null) "● Ouvindo seu pedido…" else "Ok Digit, eu ouvi:"; setTextColor(Color.parseColor("#6EA8FE")); textSize = 13f })
+        if (request != null) {
+            box.addView(TextView(c).apply { text = request; setTextColor(Color.WHITE); textSize = 18f; setPadding(0, c.dp(6), 0, c.dp(10)) })
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+            fun button(label: String, primary: Boolean, f: () -> Unit) = TextView(c).apply {
+                text = label; textSize = 15f
+                setTextColor(if (primary) Color.parseColor("#161616") else Color.WHITE)
+                background = pillBackground(c, if (primary) Color.parseColor("#F2F2F2") else Color.parseColor("#33FFFFFF"))
+                setPadding(c.dp(18), c.dp(10), c.dp(18), c.dp(10))
+                setOnClickListener { hide(); f() }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(8) }
+            }
+            row.addView(button("Cancelar", false, onCancel))
+            row.addView(button("Fazer", true, onDo))
+            box.addView(row)
+        } else {
+            box.setOnClickListener { hide(); onCancel() }
+        }
+        val params = overlayParams(full = false).apply {
+            width = WindowManager.LayoutParams.MATCH_PARENT
+            gravity = Gravity.TOP; y = c.dp(48); horizontalMargin = 0.04f
+        }
+        runCatching { wm.addView(box, params); view = box }
+    }
+
+    fun hide() { view?.let { runCatching { wm.removeView(it) } }; view = null }
+}
+
 /** "Circule pra perguntar": the user draws around something; that part of the screen opens in Digit as an attachment. */
 internal class CircleController(private val service: HarnessAccessibilityService) {
     private var view: View? = null

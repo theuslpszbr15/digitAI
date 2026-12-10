@@ -76,6 +76,7 @@ export function ShortcutsPanel({ onRun, teaching }: { onRun: (name: string) => v
               <ol className="sc-steps">{s.steps.map((st, i) => <li key={i} className="small">{stepText(st)}</li>)}</ol>
               <div className="row-actions">
                 <input defaultValue={s.name} aria-label="Nome do atalho" onBlur={(e) => { if (e.target.value.trim() !== s.name) { call('shortcutRename', { id: s.id, name: e.target.value }); refresh(); } }} />
+                <button className="btn sm" onClick={() => { try { call('storePublish', { kind: 'shortcut', id: s.id }); } catch (e) { notify((e as Error).message); } }}>Publicar</button>
                 <HoldButton label="Apagar" onConfirm={() => { call('shortcutDelete', { id: s.id }); refresh(); }}><Icon.trash width={18} height={18} /></HoldButton>
               </div>
             </div>

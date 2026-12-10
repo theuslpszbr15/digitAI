@@ -13,6 +13,8 @@ import com.harnessmobile.app.tools.browserTools
 import com.harnessmobile.app.tools.reqStr
 import com.harnessmobile.app.tools.schema
 import com.harnessmobile.app.tools.webTools
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -23,7 +25,13 @@ import kotlinx.serialization.json.JsonObject
  * - delegate: any research/reading/comparison job.
  * - deep_research: several searches, reading the best sources, a report with numbered citations.
  */
-class SubAgent(private val app: HarnessApp, private val research: Boolean) : Tool {
+class SubAgent(
+    private val app: HarnessApp,
+    private val research: Boolean,
+    /** The main agent's approval card: a subagent's risky clicks ask the user exactly like the main agent's. */
+    private val approver: suspend (com.harnessmobile.app.llm.ToolCall) -> Boolean = { false },
+    private val unattended: () -> Boolean = { true },
+) : Tool {
     override val name = if (research) "deep_research" else "delegate"
     override val group = ToolGroups.WEB
     override val description = if (research) {
@@ -50,18 +58,30 @@ class SubAgent(private val app: HarnessApp, private val research: Boolean) : Too
         )
         val rec = TraceRecorder(trace)
         val history = mutableListOf<ChatMessage>(ChatMessage.User(task))
+        val card = SubAgentBoard.start(if (research) "Pesquisa" else "Subagente", task, provider.model)
+        var stopped = false
         try {
-            AgentLoop(
-                client = provider.createClient(app.settings.apiKey(provider.id)),
-                tools = tools,
-                systemPrompt = if (research) RESEARCH else DELEGATE,
-                maxSteps = if (research) 18 else 10,
-                requireApproval = false,
-                onEvent = rec::on,
-                policy = PolicyEngine(confirmOptional = false, unattended = true),
-                limits = RunLimits(maxMillis = if (research) 6 * 60_000L else 3 * 60_000L, maxTokens = if (research) 400_000 else 150_000),
-            ).run(history)
-            if (trace.status == "running") trace.status = "done"
+            kotlinx.coroutines.coroutineScope {
+                val work = launch {
+                    AgentLoop(
+                        client = provider.createClient(app.settings.apiKey(provider.id)),
+                        tools = tools,
+                        systemPrompt = if (research) RESEARCH else DELEGATE,
+                        maxSteps = if (research) 18 else 10,
+                        // Same rules as the main agent: browser clicks ask the first time, sensitive ones every time.
+                        approver = { call -> SubAgentBoard.approvals.withLock { approver(call) } },
+                        onEvent = { e -> rec.on(e); SubAgentBoard.onEvent(card, e) },
+                        policy = PolicyEngine(confirmOptional = s.confirmSensitive, unattended = unattended()),
+                        limits = RunLimits(maxMillis = if (research) 6 * 60_000L else 3 * 60_000L, maxTokens = if (research) 400_000 else 150_000),
+                        pauseGate = { SubAgentBoard.waitWhilePaused(card) },
+                    ).run(history)
+                }
+                SubAgentBoard.attach(card, work)
+                work.join()
+                stopped = work.isCancelled
+            }
+            if (trace.status == "running") trace.status = if (stopped) "cancelled" else "done"
+            if (stopped) trace.stopReason = "Parado pelo usuário no cartão do subagente"
         } catch (e: kotlinx.coroutines.CancellationException) {
             trace.status = "cancelled"; throw e
         } catch (e: Exception) {
@@ -71,7 +91,9 @@ class SubAgent(private val app: HarnessApp, private val research: Boolean) : Too
             trace.endedAt = System.currentTimeMillis()
             trace.costUsd = ModelRouter.costUsd(provider, trace.tokensIn, trace.tokensOut)
             runCatching { app.runs.save(trace) }
+            SubAgentBoard.finish(card, trace.status)
         }
+        if (stopped) return ToolOutput("O usuário parou este subagente. Parcial: ${trace.answer?.take(2_000) ?: "(nada ainda)"}")
         val answer = trace.answer?.trim().orEmpty().ifEmpty { trace.stopReason ?: "(sem resposta)" }
         return ToolOutput(
             "Resultado do ${if (research) "pesquisador" else "subagente"} (${provider.model}, ${trace.steps.size} passos, " +

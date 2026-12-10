@@ -9,6 +9,7 @@ import { Logo } from './components/Logo';
 import { InstallGuide } from './components/InstallGuide';
 import { loadShortcuts } from './components/Shortcuts';
 import { ArtifactHost } from './components/Artifact';
+import { TeamStrip } from './components/Extras';
 import { Message, Trail, ease } from './components/Message';
 import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
@@ -38,6 +39,7 @@ export default function App() {
   /** Pensar mais / Rápido for the next request only: '' = the provider's own setting. */
   const [effort, setEffort] = useState<'' | 'high' | 'low'>('');
   const [modeOpen, setModeOpen] = useState(false);
+  const [recordRun, setRecordRun] = useState(false);
   const modeBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (state.running || sheet) setModeOpen(false); }, [state.running, sheet]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -159,7 +161,7 @@ export default function App() {
         return;
       }
       if (editing) { call('editLast', { text: v }); setEditing(false); }
-      else call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst, effort });
+      else call('send', { text: v, attachments: attachments.map((a) => a.id), plan: planFirst, effort, record: recordRun }); setRecordRun(false);
       setAttachments([]);
     }
     setText('');
@@ -225,6 +227,7 @@ export default function App() {
             {state.running && [...state.items].reverse().find((i) => i.kind === 'tool')?.name?.startsWith('browser_') && (
               <button className="plan-chip" onClick={() => setSheet({ tab: 'browser' })}>Ver o navegador</button>
             )}
+            {(state.subagents?.length ?? 0) > 0 && <TeamStrip cards={state.subagents!} />}
 
             <AnimatePresence>
               {!state.running && state.lastRun && (
@@ -379,7 +382,7 @@ export default function App() {
                   aria-label={`Modo deste pedido${planFirst || effort ? `: ${[planFirst && 'planejar antes', effort === 'high' && 'pensar mais', effort === 'low' && 'rápido'].filter(Boolean).join(', ')}` : ''}`}
                   onClick={() => setModeOpen((v) => !v)}>
                   <Icon.brain width={18} height={18} />
-                  {(planFirst || effort) && <span className="mode-dot" />}
+                  {(planFirst || effort || recordRun) && <span className="mode-dot" />}
                 </button>
                 {createPortal(<AnimatePresence>
                   {modeOpen && <div className="mode-scrim" onClick={() => setModeOpen(false)} />}
@@ -389,6 +392,11 @@ export default function App() {
                       <button role="menuitemcheckbox" aria-checked={planFirst} className={`mm-item ${planFirst ? 'on' : ''}`} onClick={() => setPlanFirst((v) => !v)}>
                         <span className="grow"><span>Planejar antes</span><small>Mostra os passos para você aprovar</small></span>
                         {planFirst && <Icon.check width={16} height={16} />}
+                      </button>
+                      <div className="mode-sep" />
+                      <button role="menuitemcheckbox" aria-checked={recordRun} className={`mm-item ${recordRun ? 'on' : ''}`} onClick={() => setRecordRun((v) => !v)}>
+                        <span className="grow"><span>Gravar esta tarefa</span><small>Prints de cada passo para o replay; bancos nunca</small></span>
+                        {recordRun && <Icon.check width={16} height={16} />}
                       </button>
                       <div className="mode-sep" />
                       {([['', 'Pensar: automático', 'O que o modelo já usa'], ['high', 'Pensar mais', 'Mais lento, erra menos'], ['low', 'Rápido', 'Pensa pouco, responde logo']] as const).map(([v, label, sub]) => (

@@ -1,19 +1,24 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { type NotifRule, call, onNative, type Diagnostics, type Settings } from '../bridge';
+import { type NotifRule, call, notify, onNative, type Diagnostics, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
 import { InstallGuide } from './InstallGuide';
 import { BrowserPanel } from './BrowserPanel';
 import { ShortcutsPanel } from './Shortcuts';
 import { EvalsPanel, SkillsPanel } from './Skills';
+import { CarModeField, MirrorPanel, VisualMemoryPanel } from './Extras';
+import { RoutinesPanel } from './Routines';
+import { StorePanel } from './Store';
+import { CostsPanel } from './Costs';
+import { HibernatePanel } from './Hibernate';
 import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals';
+export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
@@ -24,6 +29,11 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
   { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
   { key: 'skills', label: 'Skills', icon: 'book', sub: (s) => (s.skills?.length ? `${s.skills.filter((k) => k.enabled).length} ligada(s)` : 'Manuais de apps que o agente carrega sozinho') },
   { key: 'evals', label: 'Teste de modelos', icon: 'check', sub: () => 'Qual modelo acerta mais e gasta menos' },
+  { key: 'costs', label: 'Gastos', icon: 'clock', sub: (s) => (s.spentTodayUsd ? `Hoje ≈ US$ ${s.spentTodayUsd.toFixed(2).replace('.', ',')} (estimado)` : 'Quanto cada modelo gastou no mês') },
+  { key: 'store', label: 'Loja', icon: 'search', sub: () => 'Skills e atalhos de outras pessoas, com nota' },
+  { key: 'routines', label: 'Rotinas', icon: 'clock', sub: (s) => (s.routines?.length ? `${s.routines.filter((r) => r.enabled).length} de ${s.routines.length} ativas` : 'Gatilho + ações, montadas com blocos') },
+  { key: 'hibernate', label: 'Hibernar apps', icon: 'app', sub: (s) => (s.hibernate?.length ? `${s.hibernate.length} app(s) escolhido(s)` : 'Pare apps que trabalham escondidos') },
+  { key: 'pc', label: 'Tela no PC', icon: 'phone', sub: () => 'Veja e controle o celular pelo computador' },
   { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
   { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
@@ -99,6 +109,11 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
         {tab === 'shortcuts' && <ShortcutsPanel teaching={!!settings.teaching} onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
         {tab === 'skills' && <SkillsPanel settings={settings} />}
         {tab === 'evals' && <EvalsPanel settings={settings} />}
+        {tab === 'pc' && <MirrorPanel />}
+        {tab === 'routines' && <RoutinesPanel settings={settings} />}
+        {tab === 'store' && <StorePanel />}
+        {tab === 'costs' && <CostsPanel />}
+        {tab === 'hibernate' && <HibernatePanel settings={settings} />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -406,6 +421,24 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.economyMode ?? false}
             onChange={(v) => call('updateAgent', { economyMode: v })}
           />
+          <Field label="Teclado do Digit" group hint="Em qualquer campo de texto: Completar, Reescrever, Resumir e Preencher com IA. Sempre mostra o texto antes de inserir; em campo de senha a IA fica desligada. Sem modelo, funciona como teclado comum">
+            <div className="row-actions">
+              <button className="btn" onClick={() => call('openKeyboardSettings')}>{settings.keyboardEnabled ? 'Ativado' : 'Ativar'}</button>
+              <button className="btn" disabled={!settings.keyboardEnabled} onClick={() => call('pickKeyboard')}>Usar agora</button>
+            </div>
+          </Field>
+          <Toggle
+            label="Ok Digit"
+            hint={settings.wakeWordAvailable || !settings.micGranted
+              ? 'Diga “Ok Digit” e o pedido, sem abrir o app. Escuta só no aparelho (nenhum áudio vai para a nuvem para isso) e mostra o pedido na tela para você tocar em Fazer antes de agir. Gasta mais bateria'
+              : 'Este aparelho não tem reconhecimento de voz no próprio aparelho (precisa de Android 12 ou mais com o pacote de voz offline). O Digit não usa a nuvem para isso'}
+            value={!!settings.wakeWord}
+            onChange={(v) => {
+              if (v && !settings.micGranted) { call('requestMic'); return; }
+              try { call('setWakeWord', { on: v }); } catch (e) { notify((e as Error).message); }
+            }}
+          />
+          <CarModeField carApps={settings.carApps ?? []} />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />
           </Field>
@@ -536,6 +569,7 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           </div>
         )}
       </Group>
+      <VisualMemoryPanel />
       <p className="muted small mono">{settings.workspace}</p>
     </div>
   );

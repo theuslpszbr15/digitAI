@@ -67,7 +67,13 @@ class DigitBridge(
             activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Digit trace", text))
         }
-    }) { bytes, name -> com.harnessmobile.app.tools.Gallery.save(activity, bytes, "image/gif", name) }
+    }, { bytes, name -> com.harnessmobile.app.tools.Gallery.save(activity, bytes, "image/gif", name) },
+        { file, name -> com.harnessmobile.app.tools.Gallery.saveVideo(activity, file, name) },
+        {
+            val s = app.settings.settings.value
+            Triple(s.dailyCostLimitUsd, s.activeProvider?.let { "${it.name} · ${it.model}" },
+                s.providers.filter { it.priceIn > 0 || it.priceOut > 0 }.map { "${it.name} · ${it.model}" }.toSet())
+        })
 
     fun runsJson(): JsonObject = runsApi.json()
 
@@ -135,7 +141,7 @@ class DigitBridge(
                 val taken = attachments.take(ids)
                 val docs = docAttachments.take(ids)
                 val text = a.s("text").orEmpty() + docs.joinToString("") { "\n\n[Arquivo anexado: ${it.name}]\n${it.text}" }
-                session.send(text, taken.map { it.image } + docs.flatMap { it.pages }, taken.map { it.thumb } + docs.mapNotNull { it.thumb }, plan = a.b("plan") == true, effort = a.s("effort")?.takeIf { it.isNotBlank() })
+                session.send(text, taken.map { it.image } + docs.flatMap { it.pages }, taken.map { it.thumb } + docs.mapNotNull { it.thumb }, plan = a.b("plan") == true, effort = a.s("effort")?.takeIf { it.isNotBlank() }, record = a.b("record") == true)
             }
             "pickImage" -> activity.runOnUiThread { activity.pickImages() }
             "removeAttachment" -> { attachments.remove(a.s("id").orEmpty()); docAttachments.remove(a.s("id").orEmpty()) }
@@ -151,6 +157,15 @@ class DigitBridge(
             "exportConversations" -> activity.runOnUiThread { activity.exportConversations() }
             "importConversations" -> activity.runOnUiThread { activity.importConversations() }
             "clearMemory" -> app.memory.facts.value.forEach { app.memory.remove(it.id) }
+            "visualList" -> return JsonArray(app.visual.all.value.reversed().map { m ->
+                buildJsonObject {
+                    put("id", m.id); put("note", m.note); put("app", m.app); put("screen", m.screen); put("createdAt", m.createdAt)
+                    app.visual.thumb(m.id)?.let { put("thumb", "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
+                }
+            })
+            "visualImage" -> return app.visual.image(a.s("id").orEmpty())?.let { JsonPrimitive("data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) } ?: JsonNull
+            "visualDelete" -> app.visual.delete(a.s("id").orEmpty())
+            "visualClear" -> app.visual.clear()
             "decidePlan" -> session.decidePlan(a.l("id") ?: 0, a.s("mode") ?: "cancel",
                 (a["steps"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
             "compactNow" -> scope.launch { toast(session.compactNow()) }
@@ -179,6 +194,77 @@ class DigitBridge(
                 toast(msg)
             }
             "runEvals" -> runEvals(a)
+            "storeList", "storeGet", "storeInstall", "storePublish", "storeRate" -> store(method, a)
+            "openKeyboardSettings" -> activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "mirrorStart" -> {
+                if (com.harnessmobile.app.device.HarnessAccessibilityService.instance == null) throw IllegalStateException("Ligue a Acessibilidade do Digit para espelhar a tela")
+                if (com.harnessmobile.app.mirror.MirrorServer.localAddress() == null) throw IllegalStateException("Conecte o celular a uma rede Wi-Fi para espelhar a tela")
+                com.harnessmobile.app.mirror.MirrorService.start(activity)
+            }
+            "mirrorStop" -> com.harnessmobile.app.mirror.MirrorService.stop(activity)
+            "subagentPause" -> com.harnessmobile.app.agent.SubAgentBoard.pause(a.l("id") ?: 0, a.b("on") == true)
+            "subagentStop" -> com.harnessmobile.app.agent.SubAgentBoard.stop(a.l("id") ?: 0)
+            "setCarApps" -> app.settings.update { s -> s.copy(carApps = (a["apps"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.distinct()?.take(20).orEmpty()) }
+            "openUsageAccess" -> com.harnessmobile.app.hibernate.Hibernator.openUsageAccess(activity)
+            "hibernateList" -> {
+                if (!com.harnessmobile.app.hibernate.Hibernator.usageGranted(activity)) return buildJsonObject { put("granted", false) }
+                val ranked = com.harnessmobile.app.hibernate.HibernateRules.rank(com.harnessmobile.app.hibernate.Hibernator.activity(activity)).take(40)
+                return buildJsonObject {
+                    put("granted", true)
+                    putJsonArray("apps") {
+                        ranked.forEach { x ->
+                            addJsonObject {
+                                put("pkg", x.pkg); put("label", x.label); put("serviceMillis", x.serviceMillis); put("serviceStarts", x.serviceStarts)
+                                put("foregroundMillis", x.foregroundMillis); put("lastUsed", x.lastUsed)
+                                put("never", com.harnessmobile.app.hibernate.Hibernator.neverReason(activity, x))
+                            }
+                        }
+                    }
+                }
+            }
+            "setHibernateRule" -> {
+                val rule = com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(com.harnessmobile.app.hibernate.HibernateRule.serializer(), a["rule"] ?: throw IllegalArgumentException("regra ausente"))
+                val info = runCatching { activity.packageManager.getApplicationInfo(rule.pkg, 0) }.getOrNull() ?: throw IllegalArgumentException("App não encontrado")
+                val probe = com.harnessmobile.app.hibernate.AppActivity(rule.pkg, rule.label, 0, 0, 0, 0,
+                    system = (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 && (info.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0)
+                com.harnessmobile.app.hibernate.Hibernator.neverReason(activity, probe)?.let { throw IllegalArgumentException("Nunca hibernar: $it") }
+                app.settings.update { s -> s.copy(hibernate = s.hibernate.filterNot { it.pkg == rule.pkg } + rule) }
+                return JsonPrimitive(com.harnessmobile.app.hibernate.HibernateRules.preview(rule))
+            }
+            "removeHibernateRule" -> app.settings.update { s -> s.copy(hibernate = s.hibernate.filterNot { it.pkg == a.s("pkg") }) }
+            "hibernateNow" -> {
+                val rule = app.settings.settings.value.hibernate.firstOrNull { it.pkg == a.s("pkg") } ?: throw IllegalArgumentException("Escolha o app primeiro")
+                scope.launch { toast(com.harnessmobile.app.hibernate.Hibernator.hibernate(activity, rule)) }
+            }
+            "useCheaper" -> {
+                val target = app.settings.settings.value.providers.firstOrNull { it.name == a.s("provider") } ?: throw IllegalArgumentException("Provedor não encontrado")
+                val model = a.s("model").orEmpty().ifBlank { target.model }
+                app.settings.update { s ->
+                    val providers = s.providers.map { if (it.id == target.id) it.copy(model = model, favorites = (it.favorites + model).distinct()) else it }
+                    if (a.s("mode") == "active") s.copy(providers = providers, activeProviderId = target.id)
+                    else s.copy(providers = providers, routerSimpleProviderId = target.id)
+                }
+            }
+            "startCarMode" -> {
+                val s = app.settings.settings.value
+                if (s.carApps.isEmpty()) throw IllegalStateException("Escolha de quais apps o modo carro pode ler as mensagens")
+                if (!com.harnessmobile.app.device.NotificationWatcher.isEnabled(activity)) throw IllegalStateException("Libere o Acesso a notificações do Digit (Agente › Automação por notificação)")
+                if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw IllegalStateException("Permita o microfone para responder por voz")
+                activity.startActivity(Intent(activity, com.harnessmobile.app.car.CarActivity::class.java))
+            }
+            "setWakeWord" -> {
+                val on = a.b("on") == true
+                if (on && !com.harnessmobile.app.voice.WakeWordService.available(activity)) {
+                    throw IllegalStateException(
+                        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) "Permita o microfone primeiro"
+                        else "Este aparelho não tem reconhecimento de voz no próprio aparelho (precisa de Android 12 ou mais e o pacote de voz offline). O Digit não usa a nuvem para isso",
+                    )
+                }
+                app.settings.update { it.copy(wakeWord = on) }
+                if (on) com.harnessmobile.app.voice.WakeWordService.start(activity) else com.harnessmobile.app.voice.WakeWordService.stop(activity)
+            }
+            "mirrorDecide" -> com.harnessmobile.app.mirror.MirrorService.current?.decide(a.s("id").orEmpty(), a.b("allow") == true)
+            "pickKeyboard" -> activity.runOnUiThread { activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker() }
             "evalResults" -> return loadEvals()
             "newConversation", "clear" -> session.newConversation()
             "openConversation" -> session.open(a.s("id").orEmpty())
@@ -333,6 +419,32 @@ class DigitBridge(
             "explainScreen" -> com.harnessmobile.app.agent.DigitActions.explainScreen(activity)
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }
+            "requestLocation" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 42) }
+            "saveRoutine" -> {
+                val r = com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(com.harnessmobile.app.routines.Routine.serializer(), a["routine"] ?: throw IllegalArgumentException("rotina ausente"))
+                    .let { it.copy(id = it.id.ifBlank { UUID.randomUUID().toString().take(8) }, name = it.name.trim().take(60)) }
+                // Edited blocks go back to paused: the user reviews the preview again before it can fire.
+                app.settings.update { s -> s.copy(routines = s.routines.filterNot { it.id == r.id } + r.copy(enabled = false)) }
+                com.harnessmobile.app.routines.RoutineEngine.rescheduleAll(activity)
+                return JsonPrimitive(r.id)
+            }
+            "deleteRoutine" -> {
+                app.settings.update { s -> s.copy(routines = s.routines.filterNot { it.id == a.s("id") }) }
+                com.harnessmobile.app.routines.RoutineEngine.cancel(activity, a.s("id").orEmpty())
+            }
+            "toggleRoutine" -> {
+                val r = app.settings.settings.value.routines.firstOrNull { it.id == a.s("id") } ?: throw IllegalArgumentException("Rotina não encontrada")
+                val on = a.b("enabled") == true
+                if (on) com.harnessmobile.app.routines.RoutineRules.problems(r).firstOrNull()?.let { throw IllegalArgumentException(it) }
+                app.settings.update { s -> s.copy(routines = s.routines.map { if (it.id == r.id) it.copy(enabled = on) else it }) }
+                com.harnessmobile.app.routines.RoutineEngine.rescheduleAll(activity)
+            }
+            "runRoutineNow" -> {
+                val r = app.settings.settings.value.routines.firstOrNull { it.id == a.s("id") } ?: throw IllegalArgumentException("Rotina não encontrada")
+                com.harnessmobile.app.routines.RoutineRules.problems(r).firstOrNull()?.let { throw IllegalArgumentException(it) }
+                if (session.running.value) throw IllegalStateException("Espere a tarefa atual terminar")
+                session.runRoutine(r, "teste manual")
+            }
             "listApps" -> return JsonArray(runCatching { com.harnessmobile.app.tools.launchableApps(activity) }.getOrDefault(emptyList())
                 .sortedBy { it.label.lowercase() }.map { buildJsonObject { put("pkg", it.packageName); put("label", it.label) } })
             "disableAccessibility" -> {
@@ -403,6 +515,94 @@ class DigitBridge(
     }
 
     private fun toast(message: String) = push("toast", buildJsonObject { put("message", message) })
+
+    /**
+     * Loja de Skills e atalhos, over the same Worker as sync. Browsing needs only the server address; publishing and
+     * rating need the account. Installed Skills start unapproved and shortcuts untrusted: the first use asks.
+     */
+    private fun store(method: String, a: JsonObject) {
+        val s = app.settings.settings.value
+        if (s.cloudUrl.isBlank()) throw IllegalStateException("A Loja usa o mesmo servidor da Conta: informe o endereço em Configurações › Conta")
+        val client = com.harnessmobile.app.data.CloudClient(s.cloudUrl, app.settings.cloudToken)
+        val json = com.harnessmobile.app.llm.LlmJson
+        scope.launch {
+            try {
+                when (method) {
+                    "storeList" -> push("store", client.storeList(a.s("kind")?.takeIf { it == "skill" || it == "shortcut" }, a.s("q").orEmpty()))
+                    "storeGet" -> push("storeItem", preview(client.storeGet(a.s("id").orEmpty())))
+                    "storeInstall" -> {
+                        val item = client.storeGet(a.s("id").orEmpty())
+                        val name = item.s("name").orEmpty()
+                        val body = item["body"] as? JsonObject ?: throw IllegalStateException("Item vazio")
+                        when (item.s("kind")) {
+                            "skill" -> {
+                                val text = body.s("text").orEmpty()
+                                if (com.harnessmobile.app.ime.ImeAssist.containsSensitive(text)) throw IllegalStateException("Esta skill tem dado sensível; não instalei")
+                                val skill = com.harnessmobile.app.data.Skill(UUID.randomUUID().toString().take(8), name, item.s("description").orEmpty(), text,
+                                    source = "loja", approved = false)
+                                app.settings.update { st -> st.copy(skills = st.skills.filterNot { it.name.equals(name, true) } + skill) }
+                                toast("Skill \"$name\" instalada. Na primeira vez que o agente for usar, ele pede sua aprovação")
+                            }
+                            "shortcut" -> {
+                                val steps = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.agent.ShortcutStep.serializer()), body["steps"] ?: JsonArray(emptyList()))
+                                val sc = com.harnessmobile.app.agent.ShortcutRules.sanitize(com.harnessmobile.app.agent.Shortcut(
+                                    UUID.randomUUID().toString().take(8), name, body.s("app").orEmpty(), steps, source = "loja", trusted = false,
+                                )) ?: throw IllegalStateException("Este atalho digitaria CPF, cartão, senha ou PIN, ou tem um passo não permitido; não instalei")
+                                app.shortcuts.save(sc)
+                                toast("Atalho \"$name\" instalado. Na primeira vez que rodar, ele pede sua aprovação")
+                            }
+                        }
+                    }
+                    "storePublish" -> {
+                        if (app.settings.cloudToken == null) throw IllegalStateException("Entre na sua conta (Configurações › Conta) para publicar")
+                        val id = a.s("id").orEmpty()
+                        val item = when (a.s("kind")) {
+                            "skill" -> s.skills.firstOrNull { it.id == id }?.let { k ->
+                                buildJsonObject {
+                                    put("kind", "skill"); put("name", k.name); put("description", k.description)
+                                    putJsonArray("apps") { (a["apps"] as? JsonArray)?.forEach { add(it) } }
+                                    putJsonArray("asks") { add(JsonPrimitive("instruções para o agente (load_skill)")) }
+                                    putJsonObject("body") { put("text", k.body) }
+                                }
+                            }
+                            else -> app.shortcuts.all.value.firstOrNull { it.id == id }?.let { sc ->
+                                com.harnessmobile.app.agent.ShortcutRules.sanitize(sc) ?: throw IllegalStateException("Este atalho tem dado sensível; não dá para publicar")
+                                buildJsonObject {
+                                    put("kind", "shortcut"); put("name", sc.name); put("description", a.s("description")?.takeIf { it.isNotBlank() } ?: sc.name)
+                                    putJsonArray("apps") { com.harnessmobile.app.agent.ShortcutRules.appsOf(sc.steps).forEach { add(JsonPrimitive(it)) } }
+                                    putJsonArray("asks") { com.harnessmobile.app.agent.ShortcutRules.asksOf(sc.steps).forEach { add(JsonPrimitive(it)) } }
+                                    putJsonObject("body") {
+                                        put("app", sc.app)
+                                        put("steps", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.agent.ShortcutStep.serializer()), sc.steps))
+                                    }
+                                }
+                            }
+                        } ?: throw IllegalStateException("Item não encontrado")
+                        if (com.harnessmobile.app.ime.ImeAssist.containsSensitive(item.toString())) throw IllegalStateException("Tem CPF, cartão ou senha no conteúdo; tire antes de publicar")
+                        client.storePublish(item)
+                        toast("Publicado na Loja")
+                    }
+                    "storeRate" -> { client.storeRate(a.s("id").orEmpty(), a.i("stars") ?: 0); toast("Avaliação enviada") }
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "A Loja não respondeu")
+                push("storeError", buildJsonObject { put("message", e.message ?: "erro") })
+            }
+        }
+    }
+
+    /** What the item does, which apps it touches and what it asks for, plus whether it passes the install filter. */
+    private fun preview(item: JsonObject): JsonObject {
+        val body = item["body"] as? JsonObject
+        val blocked = when (item.s("kind")) {
+            "skill" -> com.harnessmobile.app.ime.ImeAssist.containsSensitive(body?.s("text").orEmpty())
+            else -> runCatching {
+                val steps = com.harnessmobile.app.llm.LlmJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.agent.ShortcutStep.serializer()), body?.get("steps") ?: JsonArray(emptyList()))
+                com.harnessmobile.app.agent.ShortcutRules.sanitize(com.harnessmobile.app.agent.Shortcut("x", "x", "", steps)) == null
+            }.getOrDefault(true)
+        }
+        return JsonObject(item + ("blocked" to JsonPrimitive(blocked)))
+    }
 
     /** A SKILL.md from a link; GitHub page links are turned into the raw file. HTTPS only, 200 KB at most. */
     private fun fetchSkill(url: String): String {
@@ -694,6 +894,21 @@ class DigitBridge(
         put("outcomeKind", session.outcome.value?.kind)
         putJsonArray("queue") { session.queue.value.forEach { add(JsonPrimitive(it)) } }
         putJsonArray("memorySuggestions") { session.memorySuggestions.value.forEach { add(JsonPrimitive(it)) } }
+        putJsonArray("subagents") {
+            com.harnessmobile.app.agent.SubAgentBoard.cards.value.forEach { c ->
+                addJsonObject {
+                    put("id", c.id); put("kind", c.kind); put("task", c.task); put("model", c.model); put("startedAt", c.startedAt)
+                    put("step", c.step); put("doing", c.doing); put("place", c.place); put("status", c.status); put("endedAt", c.endedAt)
+                }
+            }
+        }
+        com.harnessmobile.app.mirror.MirrorService.status.value.let { m ->
+            putJsonObject("mirror") {
+                put("running", m.running); put("address", m.address); put("code", m.code); put("error", m.error)
+                put("pendingIp", m.pendingIp); put("pendingId", m.pendingId)
+                putJsonArray("clients") { m.clients.forEach { add(JsonPrimitive(it)) } }
+            }
+        }
         put("step", session.currentStep)
         put("maxSteps", app.settings.settings.value.maxSteps)
         put("status", session.status.value)
@@ -833,9 +1048,10 @@ class DigitBridge(
             put("autoMemory", s.autoMemory)
             put("autoFallback", s.autoFallback)
             put("economyMode", s.economyMode)
+            put("keyboardEnabled", runCatching { com.harnessmobile.app.ime.DigitKeyboard.enabled(activity) }.getOrDefault(false))
             put("teaching", com.harnessmobile.app.device.HarnessAccessibilityService.instance?.teaching == true)
             putJsonArray("skills") {
-                s.skills.forEach { k -> addJsonObject { put("id", k.id); put("name", k.name); put("description", k.description); put("body", k.body); put("enabled", k.enabled); put("source", k.source) } }
+                s.skills.forEach { k -> addJsonObject { put("id", k.id); put("name", k.name); put("description", k.description); put("body", k.body); put("enabled", k.enabled); put("source", k.source); put("approved", k.approved) } }
             }
             put("activeProjectId", s.activeProjectId)
             put("projects", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Project.serializer()), s.projects))
@@ -843,6 +1059,33 @@ class DigitBridge(
             put("recordFrames", s.recordFrames)
             put("voiceMode", s.voiceMode)
             put("micGranted", activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            put("locationGranted", activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+            put("wakeWord", s.wakeWord)
+            putJsonArray("carApps") { s.carApps.forEach { add(JsonPrimitive(it)) } }
+            putJsonArray("hibernate") {
+                s.hibernate.forEach { r ->
+                    addJsonObject {
+                        put("pkg", r.pkg); put("label", r.label); put("allowSync", r.allowSync); put("autoOnLeave", r.autoOnLeave)
+                        put("preview", com.harnessmobile.app.hibernate.HibernateRules.preview(r))
+                        put("adb", com.harnessmobile.app.hibernate.HibernateRules.adbCommand(r.pkg, r.allowSync)); put("adbUndo", com.harnessmobile.app.hibernate.HibernateRules.adbUndo(r.pkg))
+                    }
+                }
+            }
+            put("wakeWordAvailable", com.harnessmobile.app.voice.WakeWordService.available(activity))
+            put("wakeWordRunning", com.harnessmobile.app.voice.WakeWordService.running)
+            putJsonArray("routines") {
+                s.routines.forEach { r ->
+                    add(buildJsonObject {
+                        put("id", r.id); put("name", r.name); put("enabled", r.enabled); put("lastRunAt", r.lastRunAt)
+                        put("trigger", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(com.harnessmobile.app.routines.RoutineTrigger.serializer(), r.trigger))
+                        put("actions", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.routines.RoutineAction.serializer()), r.actions))
+                        put("when", com.harnessmobile.app.routines.RoutineRules.describeTrigger(r.trigger))
+                        putJsonArray("preview") { com.harnessmobile.app.routines.RoutineRules.describe(r).forEach { add(JsonPrimitive(it)) } }
+                        putJsonArray("problems") { com.harnessmobile.app.routines.RoutineRules.problems(r).forEach { add(JsonPrimitive(it)) } }
+                        com.harnessmobile.app.routines.RoutineRules.nextTime(r.trigger, System.currentTimeMillis())?.takeIf { r.enabled }?.let { put("next", it) }
+                    })
+                }
+            }
             put("notifAccess", com.harnessmobile.app.device.NotificationWatcher.isEnabled(activity))
             put("notifRules", com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.NotifRule.serializer()), s.notifRules))
             put("routerSimpleProviderId", s.routerSimpleProviderId)
