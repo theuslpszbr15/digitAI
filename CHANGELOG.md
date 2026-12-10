@@ -4,6 +4,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.19.2] — 2026-12-10
+
+### Melhorado
+- Bloco **Música** das rotinas (e a ferramenta de mídia do agente) toca por trás: escolha o player (ex.: Spotify) e o Digit manda o play direto para ele, sem abrir o app nem tirar você do que está fazendo. Com o acesso às notificações do Digit ligado, controla o player pela sessão de mídia; sem ele, envia o botão de mídia só para aquele app.
 ## [0.19.1] — 2026-12-10
 
 ### Corrigido

@@ -51,7 +51,7 @@ object RoutineRules {
                 step("find_and_tap") { put("text", "Enviar") },
             )
             "wait" -> listOf(step("wait") { put("seconds", a.seconds.coerceIn(1, 60)) })
-            "media" -> listOf(step("media_control") { put("action", a.text.takeIf { it in MEDIA } ?: "play") })
+            "media" -> listOf(step("media_control") { put("action", a.text.takeIf { it in MEDIA } ?: "play"); if (a.app.isNotBlank()) put("app", a.app) })
             "back" -> listOf(step("press_key") { put("key", "back") })
             "home" -> listOf(step("press_key") { put("key", "home") })
             else -> emptyList()
@@ -97,7 +97,7 @@ object RoutineRules {
             "type" -> "Digitar “${a.text}”" + if (a.field.isNotBlank()) " em ${a.field}" else ""
             "message" -> "Mandar “${a.text}” para ${a.contact} no ${a.app.ifBlank { "WhatsApp" }} (pede sua aprovação antes de enviar)"
             "wait" -> "Esperar ${a.seconds.coerceIn(1, 60)} s"
-            "media" -> MEDIA[a.text] ?: MEDIA.getValue("play")
+            "media" -> (MEDIA[a.text] ?: MEDIA.getValue("play")) + (if (a.app.isNotBlank()) " no ${a.app}" else "") + ", sem abrir o app"
             "back" -> "Voltar"
             "home" -> "Ir para a tela inicial"
             else -> a.kind

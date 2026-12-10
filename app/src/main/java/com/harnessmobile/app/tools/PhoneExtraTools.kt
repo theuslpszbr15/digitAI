@@ -2,11 +2,14 @@ package com.harnessmobile.app.tools
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.KeyEvent
@@ -150,17 +153,51 @@ private class Volume(private val context: Context) : Tool {
 
 private class Media(private val context: Context) : Tool {
     override val name = "media_control"
-    override val description = "Controla a mídia tocando (Spotify, YouTube Music…): play/pause, próxima, anterior."
-    override val parameters = schema { string("action", "Ação", required = true, enum = listOf("play_pause", "play", "pause", "next", "previous", "stop")) }
+    override val description = "Controla a mídia (Spotify, YouTube Music…) por trás, sem abrir o app: play, pause, próxima, anterior. " +
+        "Com 'app', manda o comando para esse player mesmo que ele não seja o último usado."
+    override val parameters = schema {
+        string("action", "Ação", required = true, enum = listOf("play_pause", "play", "pause", "next", "previous", "stop"))
+        string("app", "Nome ou pacote do player (opcional)")
+    }
 
     override suspend fun execute(args: JsonObject): ToolOutput {
-        val code = when (args.reqStr("action")) {
+        val action = args.reqStr("action")
+        val target = args.str("app")?.trim()?.takeIf { it.isNotEmpty() }?.let { q ->
+            val apps = launchableApps(context)
+            apps.firstOrNull { it.packageName.equals(q, true) } ?: apps.firstOrNull { it.label.equals(q, true) }
+                ?: apps.firstOrNull { it.label.contains(q, true) } ?: throw ToolException("App \"$q\" não encontrado. Use list_apps.")
+        }
+        // The player's own media session: no screen, no focus change. Needs Digit's notification access.
+        val controller = runCatching {
+            context.getSystemService(MediaSessionManager::class.java)
+                .getActiveSessions(ComponentName(context, com.harnessmobile.app.device.NotificationWatcher::class.java))
+        }.getOrNull()?.let { sessions -> if (target != null) sessions.firstOrNull { it.packageName == target.packageName } else sessions.firstOrNull() }
+        if (controller != null) {
+            val t = controller.transportControls
+            when (action) {
+                "play" -> t.play()
+                "pause" -> t.pause()
+                "play_pause" -> if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+                "next" -> t.skipToNext()
+                "previous" -> t.skipToPrevious()
+                else -> t.stop()
+            }
+            return ToolOutput("Comando de mídia enviado ao ${target?.label ?: controller.packageName}, sem abrir o app.")
+        }
+        val code = when (action) {
             "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> KeyEvent.KEYCODE_MEDIA_STOP
+        }
+        if (target != null) {
+            // No live session (player closed): its media button receiver wakes it in the background, like a headset button.
+            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach {
+                context.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(target.packageName).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(it, code)))
+            }
+            return ToolOutput("Botão de mídia enviado ao ${target.label}, sem abrir o app.")
         }
         val am = context.getSystemService(AudioManager::class.java)
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))

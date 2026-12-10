@@ -145,7 +145,8 @@ function Block({ a, i, setA, remove }: { a: RoutineAction & { key: number }; i: 
           {MEDIA.map(([k, l]) => <button key={k} className={`chip ${a.text === k ? 'on' : ''}`} onClick={() => setA(a.key, { text: k })}>{l}</button>)}
         </div>
       )}
-      {a.kind === 'media' && <small className="muted">Controla o player que tocou por último (Spotify, YouTube Music…), sem abrir o app</small>}
+      {a.kind === 'media' && <input list="routine-apps" value={a.app} placeholder="Player (opcional, ex.: Spotify)" onChange={(e) => setA(a.key, { app: e.target.value })} />}
+      {a.kind === 'media' && <small className="muted">Toca por trás, sem abrir o app nem tirar você do que está fazendo. Funciona melhor com o acesso às notificações do Digit ligado. Não precisa do bloco Abrir app</small>}
       {(a.kind === 'tap') && <input value={a.text} placeholder="Texto do botão na tela (ex.: Seguir)" onChange={(e) => setA(a.key, { text: e.target.value })} />}
       {(a.kind === 'type' || a.kind === 'message') && <input value={a.text} placeholder={a.kind === 'message' ? 'Mensagem (ex.: cheguei)' : 'Texto'} onChange={(e) => setA(a.key, { text: e.target.value })} />}
       {a.kind === 'type' && <input value={a.field} placeholder="Campo (opcional, ex.: Pesquisar)" onChange={(e) => setA(a.key, { field: e.target.value })} />}

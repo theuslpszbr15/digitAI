@@ -34,11 +34,12 @@ class RoutineTest {
 
     @Test
     fun `music block presses play without opening an app`() {
-        val r = Routine("r2", "Fone", RoutineTrigger("headset"), listOf(RoutineAction("media", text = "play")))
+        val r = Routine("r2", "Fone", RoutineTrigger("headset"), listOf(RoutineAction("media", app = "Spotify", text = "play")))
         val steps = RoutineRules.steps(r)
         assertEquals(listOf("media_control"), steps.map { it.tool })
         assertEquals("play", steps[0].args.str("action"))
-        assertEquals(listOf("Tocar música"), RoutineRules.describe(r))
+        assertEquals("Spotify", steps[0].args.str("app"))
+        assertEquals(listOf("Tocar música no Spotify, sem abrir o app"), RoutineRules.describe(r))
         assertTrue(RoutineRules.problems(r).isEmpty())
     }
 
