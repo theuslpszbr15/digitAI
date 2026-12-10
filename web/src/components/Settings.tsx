@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type NotifRule, call, notify, onNative, type Diagnostics, type Settings } from '../bridge';
 import { themeModes } from '../theme';
 import { Icon } from './Icons';
@@ -46,8 +46,17 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
 /** Lets the Android back button leave a section before closing the sheet. */
 export const sheetNav: { back: (() => boolean) | null } = { back: null };
 
+/** The sheet body keeps its scroll between sections, so each one sets it when it mounts: sections at the top, the list where it was. */
+function ScrollOnMount({ body, top }: { body: React.RefObject<HTMLDivElement>; top: number }) {
+  useLayoutEffect(() => { body.current?.scrollTo({ top }); }, []);
+  return null;
+}
+
 export function SettingsSheet({ settings, onClose, initialTab }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab | null>(initialTab ?? null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const homeScroll = useRef(0);
+  const openTab = (key: Tab) => { homeScroll.current = bodyRef.current?.scrollTop ?? 0; setTab(key); };
   useEffect(() => {
     sheetNav.back = () => { if (!tab) return false; setTab(null); return true; };
     return () => { sheetNav.back = null; };
@@ -73,7 +82,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
           <h2>{current ? current.label : 'Configurações'}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon.close width={18} height={18} /></button>
         </header>
-        <div className="sheet-body">
+        <div className="sheet-body" ref={bodyRef}>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={tab ?? 'home'}
@@ -82,12 +91,13 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               exit={{ opacity: 0, x: tab ? -16 : 16 }}
               transition={{ duration: 0.18, ease }}
             >
+              <ScrollOnMount body={bodyRef} top={tab ? 0 : homeScroll.current} />
               {!tab && (
                 <nav className="set-list" aria-label="Seções">
                   {sections.map((s) => {
                     const I = Icon[s.icon] as (p: React.SVGProps<SVGSVGElement>) => JSX.Element;
                     return (
-                      <button key={s.key} className="set-row" onClick={() => setTab(s.key)}>
+                      <button key={s.key} className="set-row" onClick={() => openTab(s.key)}>
                         <span className="set-icon"><I width={18} height={18} /></span>
                         <span className="set-main"><span>{s.label}</span><small>{s.sub(settings)}</small></span>
                         {s.key === 'perms' && updateReady && <span className="tag accent">Atualização</span>}
@@ -429,7 +439,9 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           </Field>
           <Toggle
             label="Ok Digit"
-            hint={settings.wakeWordAvailable || !settings.micGranted
+            hint={settings.wakeWord && settings.wakeWordStatus
+              ? `${settings.wakeWordRunning ? 'Ligado' : 'Parado'}: ${settings.wakeWordStatus}`
+              : settings.wakeWordAvailable || !settings.micGranted
               ? 'Diga “Ok Digit” e o pedido, sem abrir o app. Escuta só no aparelho (nenhum áudio vai para a nuvem para isso) e mostra o pedido na tela para você tocar em Fazer antes de agir. Gasta mais bateria'
               : 'Este aparelho não tem reconhecimento de voz no próprio aparelho (precisa de Android 12 ou mais com o pacote de voz offline). O Digit não usa a nuvem para isso'}
             value={!!settings.wakeWord}

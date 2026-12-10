@@ -4,6 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.19.1] — 2026-12-10
+
+### Corrigido
+- Configurações: as seções abriam no meio da página (na aba Agente, já perto do fim) e escondiam o começo, como o Teclado do Digit e o Ok Digit. Agora cada seção abre no topo, e Voltar devolve a lista para onde você estava.
+- Rotinas e gatilhos "Ao conectar o fone" só percebiam fone com fio. Agora valem também fone Bluetooth e USB.
+- Ok Digit: se faltar a voz em português offline, o Digit pede o download ao Android e avisa; a notificação e a chave em Agente mostram o que está acontecendo (escutando, baixando, sem microfone). Entende também "ok dígito" e outras grafias que o reconhecedor usa.
+
+### Novo
+- Rotinas: bloco **Música** (dar play, pausar, próxima, anterior) que controla o player que tocou por último, sem abrir o app.
 ## [0.19.0] — 2026-12-10
 
 ### Novo

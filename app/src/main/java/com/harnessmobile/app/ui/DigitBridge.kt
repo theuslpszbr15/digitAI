@@ -1073,6 +1073,7 @@ class DigitBridge(
             }
             put("wakeWordAvailable", com.harnessmobile.app.voice.WakeWordService.available(activity))
             put("wakeWordRunning", com.harnessmobile.app.voice.WakeWordService.running)
+            put("wakeWordStatus", com.harnessmobile.app.voice.WakeWordService.status)
             putJsonArray("routines") {
                 s.routines.forEach { r ->
                     add(buildJsonObject {

@@ -28,13 +28,14 @@ data class Routine(
 @Serializable
 data class RoutineTrigger(val kind: String, val time: String = "", val days: List<Int> = emptyList(), val ssid: String = "", val app: String = "", val text: String = "")
 
-/** [kind]: open_app, tap, type, message, wait, back, home. */
+/** [kind]: open_app, tap, type, message, media ([text] = play, pause, next, previous), wait, back, home. */
 @Serializable
 data class RoutineAction(val kind: String, val app: String = "", val text: String = "", val contact: String = "", val field: String = "", val seconds: Int = 0)
 
 object RoutineRules {
     val TRIGGERS = setOf("time", "wifi", "notification", "charging", "headset")
-    val ACTIONS = setOf("open_app", "tap", "type", "message", "wait", "back", "home")
+    val ACTIONS = setOf("open_app", "tap", "type", "message", "media", "wait", "back", "home")
+    val MEDIA = mapOf("play" to "Tocar música", "pause" to "Pausar música", "next" to "Próxima música", "previous" to "Música anterior")
     private val DAY = listOf("", "dom", "seg", "ter", "qua", "qui", "sex", "sáb")
 
     /** The phone steps a routine runs, in order. A message ends with a tap on Enviar, which always asks for approval. */
@@ -50,6 +51,7 @@ object RoutineRules {
                 step("find_and_tap") { put("text", "Enviar") },
             )
             "wait" -> listOf(step("wait") { put("seconds", a.seconds.coerceIn(1, 60)) })
+            "media" -> listOf(step("media_control") { put("action", a.text.takeIf { it in MEDIA } ?: "play") })
             "back" -> listOf(step("press_key") { put("key", "back") })
             "home" -> listOf(step("press_key") { put("key", "home") })
             else -> emptyList()
@@ -95,6 +97,7 @@ object RoutineRules {
             "type" -> "Digitar “${a.text}”" + if (a.field.isNotBlank()) " em ${a.field}" else ""
             "message" -> "Mandar “${a.text}” para ${a.contact} no ${a.app.ifBlank { "WhatsApp" }} (pede sua aprovação antes de enviar)"
             "wait" -> "Esperar ${a.seconds.coerceIn(1, 60)} s"
+            "media" -> MEDIA[a.text] ?: MEDIA.getValue("play")
             "back" -> "Voltar"
             "home" -> "Ir para a tela inicial"
             else -> a.kind

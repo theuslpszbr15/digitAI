@@ -38,13 +38,15 @@ class WakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        if (!available(this)) { stopSelf(); return START_NOT_STICKY }
+        if (!available(this)) { status = "Este celular não tem reconhecimento de voz offline, ou falta a permissão de microfone"; stopSelf(); return START_NOT_STICKY }
+        if (!running) status = "Iniciando o reconhecimento de voz"
         AgentService.createChannels(this)
         val n = notification()
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIF, n)
         } catch (e: Exception) {
             // Android refuses a microphone service started from the background: it starts again when Digit is opened.
+            status = "O Android não deixou ligar o microfone em segundo plano. Abra o Digit para religar"
             stopSelf(); return START_NOT_STICKY
         }
         running = true
@@ -90,25 +92,45 @@ class WakeWordService : Service() {
             override fun onError(error: Int) {
                 if (phase == Phase.REQUEST) HarnessAccessibilityService.instance?.hideWakeCard()
                 if (phase == Phase.CONFIRM) return
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    setStatus("Sem permissão de microfone. Abra o Digit e permita o microfone")
+                    stopSelf(); return
+                }
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    // The offline Portuguese voice is missing: ask the system to download it and try again in a minute.
+                    if (Build.VERSION.SDK_INT >= 33) runCatching { recognizer?.triggerModelDownload(intent()) }
+                    setStatus("Baixando a voz em português para uso offline. Se não começar, baixe em Configurações › Idioma › Reconhecimento de voz")
+                    main.postDelayed({ if (running) listen(Phase.WAKE) }, 60_000)
+                    return
+                }
                 // No speech / no match is the normal idle loop; anything else backs off so a busy mic is not hammered.
                 val idle = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 failures = if (idle) 0 else failures + 1
+                if (!idle && failures >= 3) setStatus("O reconhecimento de voz falhou (erro $error). Tentando de novo")
                 main.postDelayed({ if (running) listen(Phase.WAKE) }, if (idle) 150L else minOf(30_000L, 1_000L * failures * failures))
             }
 
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) { if (phase == Phase.WAKE) setStatus(LISTENING) }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, phase == Phase.WAKE)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        runCatching { r.startListening(intent) }.onFailure { main.postDelayed({ if (running) listen(Phase.WAKE) }, 5_000) }
+        runCatching { r.startListening(intent()) }.onFailure { main.postDelayed({ if (running) listen(Phase.WAKE) }, 5_000) }
+    }
+
+    private fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, phase == Phase.WAKE)
+        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+
+    /** What the service is doing, shown in its notification and next to the switch in Configurações. */
+    private fun setStatus(text: String) {
+        if (status == text) return
+        status = text
+        getSystemService(NotificationManager::class.java).notify(NOTIF, notification())
     }
 
     /** Heard "Ok Digit": the card shows up at once and the next sentence is the request. */
@@ -142,7 +164,8 @@ class WakeWordService : Service() {
         return Notification.Builder(this, AgentService.CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Ok Digit ligado")
-            .setContentText("Escutando só no aparelho. Nada é enviado até você confirmar o pedido.")
+            .setContentText(status)
+            .setStyle(Notification.BigTextStyle().bigText(status))
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Desligar", stop).build())
             .build()
@@ -152,6 +175,8 @@ class WakeWordService : Service() {
         const val NOTIF = 70
         const val ACTION_STOP = "com.harnessmobile.app.WAKE_STOP"
         @Volatile var running = false; private set
+        const val LISTENING = "Escutando só no aparelho. Diga “Ok Digit” e o pedido; nada é enviado até você confirmar"
+        @Volatile var status = "Iniciando o reconhecimento de voz"; private set
 
         /** On-device recognition exists from Android 12, and only when the phone ships a local recognizer. */
         fun available(context: Context): Boolean =

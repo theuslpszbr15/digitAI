@@ -151,11 +151,13 @@ private class Volume(private val context: Context) : Tool {
 private class Media(private val context: Context) : Tool {
     override val name = "media_control"
     override val description = "Controla a mídia tocando (Spotify, YouTube Music…): play/pause, próxima, anterior."
-    override val parameters = schema { string("action", "Ação", required = true, enum = listOf("play_pause", "next", "previous", "stop")) }
+    override val parameters = schema { string("action", "Ação", required = true, enum = listOf("play_pause", "play", "pause", "next", "previous", "stop")) }
 
     override suspend fun execute(args: JsonObject): ToolOutput {
         val code = when (args.reqStr("action")) {
             "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> KeyEvent.KEYCODE_MEDIA_STOP

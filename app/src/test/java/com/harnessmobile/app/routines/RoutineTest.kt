@@ -33,6 +33,16 @@ class RoutineTest {
     }
 
     @Test
+    fun `music block presses play without opening an app`() {
+        val r = Routine("r2", "Fone", RoutineTrigger("headset"), listOf(RoutineAction("media", text = "play")))
+        val steps = RoutineRules.steps(r)
+        assertEquals(listOf("media_control"), steps.map { it.tool })
+        assertEquals("play", steps[0].args.str("action"))
+        assertEquals(listOf("Tocar música"), RoutineRules.describe(r))
+        assertTrue(RoutineRules.problems(r).isEmpty())
+    }
+
+    @Test
     fun `routines refuse sensitive text and missing fields`() {
         val bad = home.copy(name = "", actions = listOf(RoutineAction("type", text = "senha: 1234"), RoutineAction("tap")))
         val p = RoutineRules.problems(bad)

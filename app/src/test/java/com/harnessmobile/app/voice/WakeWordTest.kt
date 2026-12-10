@@ -8,8 +8,8 @@ import org.junit.Test
 class WakeWordTest {
     @Test
     fun `hears the phrase in the spellings recognizers use`() {
-        listOf("ok digit", "Okay, Digit", "oi digite", "OK DIGIT abre o spotify", "ei dijit").forEach { assertTrue(it, WakeWord.heard(it)) }
-        listOf("ok", "digital", "o digitador chegou", "ok vamos digitar").forEach { assertFalse(it, WakeWord.heard(it)) }
+        listOf("ok digit", "Okay, Digit", "oi digite", "OK DIGIT abre o spotify", "ei dijit", "Ok dígito toca música", "oquei diget").forEach { assertTrue(it, WakeWord.heard(it)) }
+        listOf("ok", "digital", "ok digital", "o digitador chegou", "ok vamos digitar").forEach { assertFalse(it, WakeWord.heard(it)) }
     }
 
     @Test

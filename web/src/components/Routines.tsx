@@ -12,9 +12,10 @@ export type RoutineView = {
 };
 
 const TRIGGERS: [string, string][] = [['time', 'Horário'], ['wifi', 'Chegar num lugar (Wi-Fi)'], ['notification', 'Notificação'], ['charging', 'Começar a carregar'], ['headset', 'Conectar o fone']];
-const ACTIONS: [string, string][] = [['open_app', 'Abrir app'], ['tap', 'Tocar'], ['type', 'Digitar'], ['message', 'Mandar mensagem'], ['wait', 'Esperar'], ['back', 'Voltar'], ['home', 'Tela inicial']];
+const ACTIONS: [string, string][] = [['open_app', 'Abrir app'], ['media', 'Música'], ['tap', 'Tocar'], ['type', 'Digitar'], ['message', 'Mandar mensagem'], ['wait', 'Esperar'], ['back', 'Voltar'], ['home', 'Tela inicial']];
+const MEDIA: [string, string][] = [['play', 'Dar play'], ['pause', 'Pausar'], ['next', 'Próxima'], ['previous', 'Anterior']];
 const DAYS = ['', 'D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-const blank = (kind: string): RoutineAction => ({ kind, app: kind === 'message' ? 'WhatsApp' : '', text: '', contact: '', field: '', seconds: kind === 'wait' ? 3 : 0 });
+const blank = (kind: string): RoutineAction => ({ kind, app: kind === 'message' ? 'WhatsApp' : '', text: kind === 'media' ? 'play' : '', contact: '', field: '', seconds: kind === 'wait' ? 3 : 0 });
 
 type Draft = { id: string; name: string; trigger: RoutineTrigger; actions: (RoutineAction & { key: number })[] };
 let keySeq = 1;
@@ -139,7 +140,13 @@ function Block({ a, i, setA, remove }: { a: RoutineAction & { key: number }; i: 
       </div>
       {(a.kind === 'open_app' || a.kind === 'message') && <input list="routine-apps" value={a.app} placeholder="App" onChange={(e) => setA(a.key, { app: e.target.value })} />}
       {a.kind === 'message' && <input value={a.contact} placeholder="Contato ou grupo" onChange={(e) => setA(a.key, { contact: e.target.value })} />}
-      {(a.kind === 'tap') && <input value={a.text} placeholder="Texto do botão (ex.: Tocar música)" onChange={(e) => setA(a.key, { text: e.target.value })} />}
+      {a.kind === 'media' && (
+        <div className="chips">
+          {MEDIA.map(([k, l]) => <button key={k} className={`chip ${a.text === k ? 'on' : ''}`} onClick={() => setA(a.key, { text: k })}>{l}</button>)}
+        </div>
+      )}
+      {a.kind === 'media' && <small className="muted">Controla o player que tocou por último (Spotify, YouTube Music…), sem abrir o app</small>}
+      {(a.kind === 'tap') && <input value={a.text} placeholder="Texto do botão na tela (ex.: Seguir)" onChange={(e) => setA(a.key, { text: e.target.value })} />}
       {(a.kind === 'type' || a.kind === 'message') && <input value={a.text} placeholder={a.kind === 'message' ? 'Mensagem (ex.: cheguei)' : 'Texto'} onChange={(e) => setA(a.key, { text: e.target.value })} />}
       {a.kind === 'type' && <input value={a.field} placeholder="Campo (opcional, ex.: Pesquisar)" onChange={(e) => setA(a.key, { field: e.target.value })} />}
       {a.kind === 'wait' && <input type="number" min={1} max={60} value={a.seconds} onChange={(e) => setA(a.key, { seconds: Number(e.target.value) })} aria-label="Segundos" />}

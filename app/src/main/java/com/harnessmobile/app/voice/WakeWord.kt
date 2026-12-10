@@ -7,7 +7,7 @@ import java.text.Normalizer
  * sentence ("ok digit abre o spotify" → "abre o spotify"). Recognizers spell the name in several ways.
  */
 object WakeWord {
-    private val PHRASE = Regex("""\b(ok|okay|oquei|oi|ei|hey|o)\s*,?\s*(digit|digite|dijit|didjit|dig it)\b""")
+    private val PHRASE = Regex("""\b(ok|okay|oquei|oque|oi|ei|hey|o)\s*,?\s*(digit|digite|digito|digiti|dijit|didjit|diget|dichit|dig it)\b""")
 
     private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("\\s+"), " ").trim()
 

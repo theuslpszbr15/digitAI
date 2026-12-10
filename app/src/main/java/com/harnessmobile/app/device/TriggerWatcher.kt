@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -22,11 +25,26 @@ class TriggerWatcher(private val context: Context) {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_POWER_CONNECTED -> fire("charging")
-                Intent.ACTION_HEADSET_PLUG -> if (intent.getIntExtra("state", 0) == 1 && !isInitialStickyBroadcast) fire("headset")
-            }
+            if (intent.action == Intent.ACTION_POWER_CONNECTED) fire("charging")
         }
+    }
+
+    /**
+     * Fone: wired, USB and Bluetooth (A2DP/LE) all arrive here; ACTION_HEADSET_PLUG only covers wired ones. Fires when
+     * the first headset shows up, so a Bluetooth pair that registers several outputs at once counts as one connection.
+     */
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val headsets = mutableSetOf<Int>()
+    private val audioCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            val fresh = added.filter { isHeadset(it) && it.id !in headsets }
+            if (fresh.isEmpty()) return
+            val wasEmpty = headsets.isEmpty()
+            fresh.forEach { headsets += it.id }
+            if (wasEmpty) fire("headset")
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { removed.forEach { headsets -= it.id } }
     }
 
     private val wifi = object : ConnectivityManager.NetworkCallback() {
@@ -35,7 +53,10 @@ class TriggerWatcher(private val context: Context) {
     }
 
     fun start() {
-        context.registerReceiver(receiver, IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_HEADSET_PLUG) }, Context.RECEIVER_NOT_EXPORTED)
+        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), Context.RECEIVER_NOT_EXPORTED)
+        // Headsets already connected are not a new connection; the callback reports them again right after registering.
+        headsets += audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter(::isHeadset).map { it.id }
+        audio.registerAudioDeviceCallback(audioCallback, android.os.Handler(android.os.Looper.getMainLooper()))
         // The first callback reports the network that is already up: not a new connection.
         wifiUp = true
         runCatching {
@@ -52,6 +73,8 @@ class TriggerWatcher(private val context: Context) {
 
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
+        runCatching { audio.unregisterAudioDeviceCallback(audioCallback) }
+        headsets.clear()
         runCatching { context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifi) }
     }
 
@@ -67,5 +90,12 @@ class TriggerWatcher(private val context: Context) {
 
     companion object {
         val LABELS = mapOf("charging" to "começou a carregar", "headset" to "fone conectado", "wifi" to "Wi-Fi conectado")
+
+        private val HEADSET_TYPES = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+        )
+
+        fun isHeadset(d: AudioDeviceInfo) = d.isSink && d.type in HEADSET_TYPES
     }
 }

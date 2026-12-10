@@ -7,8 +7,15 @@ export function Tabs<T extends string>({ value, options, onChange, className = '
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  // Long tab rows scroll sideways; keep the chosen one visible.
-  useEffect(() => { box.current?.querySelector<HTMLElement>('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, [value]);
+  // Long tab rows scroll sideways; keep the chosen one visible without scrolling the page (scrollIntoView would).
+  useEffect(() => {
+    const b = box.current;
+    const on = b?.querySelector<HTMLElement>('.on');
+    if (b && on && b.scrollWidth > b.clientWidth) {
+      const x = on.getBoundingClientRect().left - b.getBoundingClientRect().left + b.scrollLeft;
+      b.scrollTo({ left: x - (b.clientWidth - on.offsetWidth) / 2 });
+    }
+  }, [value]);
   return (
     <div ref={box} className={`seg glide ${className}`} role="tablist" aria-label={label}>
       {options.map((o) => (
