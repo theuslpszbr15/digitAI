@@ -91,6 +91,11 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 - **Controlar o PC**: `pc/DigitPC.cmd` no Windows (PowerShell, sem instalar nada); o celular vê e usa o computador na mesma rede, e o agente ganha `pc_*`. Código de 6 dígitos + Sim no PC.
 - **Tela no PC fora de casa**: relé em Durable Object no Worker (`cloud/src/relay.js`, página `/pc`); exige a conta e o Permitir no celular. Teste: `node test/relay.mjs` com `npm run dev`.
 - **Sincronização** de rotinas, skills, projetos, atalhos e lições; **comandos /**; **traduzir** e **ler em voz alta** a tela; **bolha personalizada**.
+
+## Novidades da 0.22
+
+- **IA no celular**: `ProviderKind.ON_DEVICE` com MediaPipe LLM Inference (`llm/OnDevice.kt`); modelos na pasta `Android/media/ai.digit.agent/IA-local`. Chamadas de ferramenta por uma linha JSON no texto. O release leva só a biblioteca `arm64-v8a` (o debug também `x86_64`, para o emulador).
+- **Automações** fora da lista de chats (`Conversation.auto`).
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

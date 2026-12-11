@@ -85,7 +85,7 @@ class TriggerWatcher(private val context: Context) {
         val rule = app.settings.settings.value.triggers.firstOrNull { it.enabled && it.event == event && it.routine.isNotBlank() } ?: return
         if (app.session.running.value) return
         last[event] = now
-        app.session.runScheduled("Gatilho: ${LABELS[event] ?: event}", rule.routine)
+        app.session.runScheduled("Gatilho: ${LABELS[event] ?: event}", rule.routine, kind = "gatilho")
     }
 
     companion object {

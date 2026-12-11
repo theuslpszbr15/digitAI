@@ -43,6 +43,7 @@ class HarnessApp : Application() {
     override fun onCreate() {
         super.onCreate()
         settings = SettingsRepository(this)
+        com.harnessmobile.app.llm.OnDeviceModels.appContext = this
         updater = Updater(this)
         memory = MemoryStore(File(filesDir, "memory.json"))
         visual = com.harnessmobile.app.data.VisualMemoryStore(File(filesDir, "visual"))

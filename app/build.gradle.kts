@@ -24,10 +24,12 @@ android {
         // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
         minSdk = 30
         targetSdk = 35
-        versionCode = 40
-        versionName = "0.21.0"
+        versionCode = 41
+        versionName = "0.22.0"
         buildConfigField("String", "UPDATE_REPO", "\"theuslpszbr15/digitAI\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // IA no celular (MediaPipe) ships 25 MB per ABI: phones are arm64; the debug build also runs on the x86_64 emulator.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Release signing: see keystoreProps above. A release without the keystore is refused (see the check below),
@@ -44,6 +46,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("x86_64") }
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
@@ -99,6 +104,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // IA no celular: runs .task / .litertlm models (Gemma, Qwen…) on the phone, no internet.
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

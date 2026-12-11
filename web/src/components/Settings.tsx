@@ -14,13 +14,14 @@ import { CostsPanel } from './Costs';
 import { HibernatePanel } from './Hibernate';
 import { FeaturesPanel, LessonsGroup, BubbleStyleField } from './Features';
 import { PcControlPanel } from './PcControl';
+import { OnDevicePanel } from './OnDevice';
 import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'features' | 'pccontrol' | 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
+export type Tab = 'features' | 'pccontrol' | 'ondevice' | 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
@@ -32,6 +33,7 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
     return missing ? `${missing} desligada${missing > 1 ? 's' : ''} · onde fica cada coisa` : 'Tudo ligado · teclado, widgets, backup';
   } },
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
+  { key: 'ondevice', label: 'IA no celular', icon: 'phone', sub: (s) => (s.activeProviderId === 'ondevice' ? 'Em uso, sem internet' : 'Modelo local, sem internet e sem chave') },
   { key: 'projects', label: 'Projetos', icon: 'file', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? `${s.projects?.length ?? 0} projeto(s)` },
   { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
   { key: 'skills', label: 'Skills', icon: 'book', sub: (s) => (s.skills?.length ? `${s.skills.filter((k) => k.enabled).length} ligada(s)` : 'Manuais de apps que o agente carrega sozinho') },
@@ -120,6 +122,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
               )}
               {tab === 'features' && <FeaturesPanel settings={settings} go={openTab} />}
               {tab === 'models' && <Models settings={settings} />}
+              {tab === 'ondevice' && <OnDevicePanel settings={settings} />}
               {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}
               {tab === 'agent' && <Agent settings={settings} onClose={onClose} />}

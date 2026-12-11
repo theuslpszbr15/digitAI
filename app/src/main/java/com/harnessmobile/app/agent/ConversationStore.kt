@@ -37,7 +37,7 @@ sealed interface UiItem {
 }
 
 @Serializable
-data class ConversationMeta(val id: String, val title: String, val createdAt: Long, val updatedAt: Long, val projectId: String? = null)
+data class ConversationMeta(val id: String, val title: String, val createdAt: Long, val updatedAt: Long, val projectId: String? = null, val auto: String? = null)
 
 @Serializable
 data class Conversation(
@@ -50,8 +50,10 @@ data class Conversation(
     val todos: List<Todo> = emptyList(),
     /** Projeto the conversation belongs to (its instructions go into the prompt). */
     val projectId: String? = null,
+    /** Set for runs nobody started from the chat (rotina, agendada, gatilho, notificação): listed under Automações. */
+    val auto: String? = null,
 ) {
-    val meta get() = ConversationMeta(id, title, createdAt, updatedAt, projectId)
+    val meta get() = ConversationMeta(id, title, createdAt, updatedAt, projectId, auto)
 
     /** Screenshots are only useful to the model during a run; never write them to disk or the cloud. */
     fun withoutImages(): Conversation = copy(

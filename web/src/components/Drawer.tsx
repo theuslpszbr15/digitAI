@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { call, type ConversationMeta, type Settings } from '../bridge';
 import { Icon } from './Icons';
+import { HoldButton, Tabs } from './ui';
 import { ease } from './Message';
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
 }
 
 const DAY = 86_400_000;
+const AUTO_LABEL: Record<string, string> = { rotina: 'Rotina', agendada: 'Agendada', gatilho: 'Gatilho', 'notificação': 'Notificação' };
 
 function groupOf(updatedAt: number, now: number) {
   const start = new Date(now).setHours(0, 0, 0, 0);
@@ -31,6 +33,8 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
 
+  const [view, setView] = useState<'chats' | 'auto'>('chats');
+  const autoCount = conversations.filter((c) => c.auto).length;
   const [hits, setHits] = useState<{ id: string; title: string; updatedAt: number; snippet: string }[] | null>(null);
   // Content search: past the title, inside the messages (native side reads the saved conversations).
   useEffect(() => {
@@ -47,14 +51,15 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
     const out: { name: string; items: ConversationMeta[] }[] = [];
     const found = new Set(hits?.map((h) => h.id) ?? []);
     for (const c of conversations) {
-      if (project && c.projectId !== project.id) continue;
+      if ((view === 'auto') !== !!c.auto) continue;
+      if (project && view === 'chats' && c.projectId !== project.id) continue;
       if (q && !c.title.toLowerCase().includes(q) && !found.has(c.id)) continue;
       const name = groupOf(c.updatedAt, now);
       const g = out.find((x) => x.name === name) ?? out[out.push({ name, items: [] }) - 1];
       g.items.push(c);
     }
     return out;
-  }, [conversations, query, hits, project]);
+  }, [conversations, query, hits, project, view]);
   const snippetOf = (id: string) => hits?.find((h) => h.id === id)?.snippet;
 
   const choose = (id: string) => {
@@ -100,7 +105,18 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
                   <button className="link-btn small" onClick={() => call('updateAgent', { activeProjectId: '' })}>Ver todas</button>
                 </div>
               )}
-              {groups.length === 0 && <p className="chats-empty">{query ? 'Nada encontrado' : 'Suas conversas aparecem aqui'}</p>}
+              {autoCount > 0 && (
+                <div className="chats-tabs">
+                  <Tabs value={view} options={[{ key: 'chats', label: 'Chats' }, { key: 'auto', label: `Automações · ${autoCount}` }]} onChange={setView} label="Conversas ou automações" />
+                </div>
+              )}
+              {view === 'auto' && autoCount > 0 && (
+                <div className="project-bar">
+                  <span>Rotinas, gatilhos e tarefas agendadas</span>
+                  <HoldButton label="Apagar todas as automações" onConfirm={() => conversations.filter((c) => c.auto && c.id !== currentId).forEach((c) => call('deleteConversation', { id: c.id }))}><Icon.trash width={16} height={16} /></HoldButton>
+                </div>
+              )}
+              {groups.length === 0 && <p className="chats-empty">{query ? 'Nada encontrado' : view === 'auto' ? 'Nenhuma automação rodou ainda' : 'Suas conversas aparecem aqui'}</p>}
               {groups.map((g) => (
                 <section key={g.name}>
                   <h3>{g.name}</h3>
@@ -123,6 +139,7 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
                         <button className="chat-title" onClick={() => choose(c.id)} disabled={running && c.id !== currentId}>
                           {c.title}
                           {snippetOf(c.id) && <small className="chat-snippet">{snippetOf(c.id)}</small>}
+                          {c.auto && !snippetOf(c.id) && <small className="chat-snippet">{AUTO_LABEL[c.auto] ?? c.auto} · {new Date(c.updatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small>}
                         </button>
                         <button className="chat-more" aria-label="Opções" onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === c.id ? null : c.id); }}>
                           <Icon.more width={16} height={16} />

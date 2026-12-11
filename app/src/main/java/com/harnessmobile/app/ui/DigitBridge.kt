@@ -48,6 +48,9 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.util.UUID
 
+/** Provider id of "IA no celular": one entry, whose model is the file chosen in the IA-local folder. */
+private const val ON_DEVICE_ID = "ondevice"
+
 /**
  * JS ⇄ Kotlin bridge. The React UI calls `DigitNative.call(method, argsJson)`;
  * Kotlin pushes updates through [push] (`window.digit.receive(type, payload)`).
@@ -449,6 +452,39 @@ class DigitBridge(
             "readAloud" -> return JsonPrimitive(com.harnessmobile.app.device.ScreenText.readAloud(activity.applicationContext, a.s("text")?.takeIf { it.isNotBlank() }))
             "stopReading" -> com.harnessmobile.app.device.ScreenText.stopReading()
             "readScreenAloud" -> { activity.runOnUiThread { activity.moveTaskToBack(true) }; scope.launch { kotlinx.coroutines.delay(900); com.harnessmobile.app.device.ScreenText.readAloud(activity.applicationContext) } }
+            "onDeviceList" -> return buildJsonObject {
+                val folder = com.harnessmobile.app.llm.OnDeviceModels.folder(activity)
+                put("folder", folder.absolutePath.substringAfter("/emulated/0/", folder.absolutePath))
+                val active = app.settings.settings.value.providers.firstOrNull { it.id == ON_DEVICE_ID }
+                put("active", app.settings.settings.value.activeProviderId == ON_DEVICE_ID)
+                putJsonArray("models") {
+                    com.harnessmobile.app.llm.OnDeviceModels.list(activity).forEach { f ->
+                        addJsonObject {
+                            put("name", f.name); put("label", com.harnessmobile.app.llm.OnDeviceModels.label(f.name))
+                            put("sizeMb", f.length() / 1_048_576.0); put("context", com.harnessmobile.app.llm.OnDevicePrompt.contextTokens(f.name))
+                            put("selected", active?.model == f.name)
+                        }
+                    }
+                }
+            }
+            "onDeviceUse" -> {
+                val name = a.s("name").orEmpty()
+                val file = com.harnessmobile.app.llm.OnDeviceModels.file(activity, name) ?: throw IllegalArgumentException("Arquivo não encontrado na pasta")
+                val config = ProviderConfig(
+                    ON_DEVICE_ID, "IA no celular", ProviderKind.ON_DEVICE, "local://celular", file.name, vision = false,
+                    contextWindow = com.harnessmobile.app.llm.OnDevicePrompt.contextTokens(file.name), retries = 0,
+                )
+                app.settings.update { s -> s.copy(providers = s.providers.filterNot { it.id == ON_DEVICE_ID } + config, activeProviderId = ON_DEVICE_ID) }
+            }
+            "onDeviceImport" -> activity.runOnUiThread { activity.pickOnDeviceModel() }
+            "onDeviceDelete" -> {
+                val name = a.s("name").orEmpty()
+                com.harnessmobile.app.llm.OnDeviceModels.file(activity, name)?.delete()
+                app.settings.update { s ->
+                    val p = s.providers.firstOrNull { it.id == ON_DEVICE_ID }
+                    if (p?.model != name) s else s.copy(providers = s.providers - p, activeProviderId = if (s.activeProviderId == ON_DEVICE_ID) s.providers.firstOrNull { it.id != ON_DEVICE_ID }?.id else s.activeProviderId)
+                }
+            }
             "pcPair" -> scope.launch {
                 val result = runCatching { app.pc.pair(a.s("address").orEmpty(), a.s("code").orEmpty(), "${Build.MANUFACTURER} ${Build.MODEL}") }
                 push("pcPair", buildJsonObject {
@@ -977,7 +1013,7 @@ class DigitBridge(
         put("currentId", session.currentId.value)
         putJsonArray("conversations") {
             session.conversations.value.forEach { c ->
-                addJsonObject { put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt); put("projectId", c.projectId) }
+                addJsonObject { put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt); put("projectId", c.projectId); c.auto?.let { put("auto", it) } }
             }
         }
         putJsonObject("sync") {
@@ -1082,7 +1118,7 @@ class DigitBridge(
                     add(
                         JsonObject(
                             com.harnessmobile.app.llm.LlmJson.encodeToJsonElement(ProviderConfig.serializer(), p).jsonObject + mapOf(
-                                "hasKey" to JsonPrimitive(app.settings.hasApiKey(p.id)),
+                                "hasKey" to JsonPrimitive(app.settings.hasApiKey(p.id) || p.kind == ProviderKind.ON_DEVICE),
                                 "keyPreview" to (keyPreview(app.settings.apiKey(p.id))?.let { JsonPrimitive(it) } ?: JsonNull),
                                 "balance" to (session.knownBalance(p.id)?.toJson(p.id) ?: JsonNull),
                                 "quota" to (com.harnessmobile.app.llm.QuotaMeter.forUrl(p.baseUrl)?.toJson() ?: JsonNull),

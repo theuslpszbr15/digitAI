@@ -4,6 +4,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.22.0] — 2026-12-11
+
+### Novo
+- **IA no celular** (Configurações): coloque um modelo `.task` ou `.litertlm` (Gemma 3 1B, Qwen 2.5 1.5B…) na pasta `Android/media/ai.digit.agent/IA-local`, pelo app Arquivos ou pelo cabo USB, ou toque em Escolher arquivo; depois toque em Usar. O modelo roda dentro do celular (MediaPipe): sem internet, sem chave e sem custo. Usa só as ferramentas principais, para caber na memória de um modelo pequeno.
+- **Automações separadas dos chats**: rotinas, gatilhos, tarefas agendadas e automações por notificação não aparecem mais na lista de conversas; ficam na aba **Automações** do menu lateral, com o tipo e o horário, e um botão para apagar todas. Ao terminar, o app volta para o chat que estava aberto.
 ## [0.21.0] — 2026-12-11
 
 ### Novo

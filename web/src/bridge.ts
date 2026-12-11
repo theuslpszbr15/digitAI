@@ -34,14 +34,14 @@ export interface AgentState {
 
 export interface McpServer { name: string; url: string; secret: string | null }
 
-export interface ConversationMeta { id: string; title: string; updatedAt: number; projectId?: string | null }
+export interface ConversationMeta { id: string; title: string; updatedAt: number; projectId?: string | null; auto?: string }
 
 export interface Cloud { url: string; email: string | null; signedIn: boolean; lastSyncAt: number }
 
 export interface Provider {
   id: string;
   name: string;
-  kind: 'OPENAI_COMPATIBLE' | 'ANTHROPIC';
+  kind: 'OPENAI_COMPATIBLE' | 'ANTHROPIC' | 'ON_DEVICE';
   baseUrl: string;
   model: string;
   vision: boolean;
@@ -282,7 +282,7 @@ const mockSettings: Settings = {
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
   update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.21.0', workspace: '/data/.../workspace',
+  version: '0.22.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
   pc: { host: '', name: '', paired: false, download: 'https://github.com/theuslpszbr15/digitAI/releases/latest/download/DigitPC.zip' },
@@ -311,6 +311,7 @@ const mockState: AgentState = {
   conversations: [
     { id: 'a', title: 'Qual a bateria agora?', updatedAt: Date.now() - 3_600_000 },
     { id: 'b', title: 'Liste meus repositórios do GitHub', updatedAt: Date.now() - 3 * day },
+    { id: 'r1', title: 'Rotina: Fone = música', updatedAt: Date.now() - 600_000, auto: 'rotina' },
   ],
 };
 let seq = 1;
@@ -396,6 +397,9 @@ function mock(method: string, a: any): unknown {
     case 'searchConversations': return [];
     case 'saveArtifact': return 'artifacts/' + a.name;
     case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
+    case 'onDeviceList': return { folder: 'Android/media/ai.digit.agent/IA-local', active: mockSettings.activeProviderId === 'ondevice', models: [{ name: 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.task', label: 'Gemma3 1B IT', sizeMb: 529, context: 4096, selected: mockSettings.activeProviderId === 'ondevice' }] };
+    case 'onDeviceUse': mockSettings.providers = [...mockSettings.providers.filter((p) => p.id !== 'ondevice'), { id: 'ondevice', name: 'IA no celular', kind: 'ON_DEVICE', baseUrl: 'local://celular', model: a.name, vision: false, hasKey: true } as never]; mockSettings.activeProviderId = 'ondevice'; emit('settings', mockSettings); return null;
+    case 'onDeviceImport': case 'onDeviceDelete': return null;
     case 'answerShortcutOffer': mockState.shortcutOffer = null; emit('state', mockState); return null;
     case 'setMirrorRemote': mockSettings.mirrorRemote = !!a.on; emit('settings', mockSettings); return null;
     case 'pcPair': setTimeout(() => {

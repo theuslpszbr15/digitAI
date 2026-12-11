@@ -124,6 +124,31 @@ class MainActivity : ComponentActivity() {
 
     fun pickFilesForPc() = pcFilesPicker.launch(arrayOf("*/*"))
 
+    /** "Escolher arquivo" in IA no celular: copies a model (hundreds of MB) into the IA-local folder. */
+    private val onDevicePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val message = runCatching {
+                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }?.let(com.harnessmobile.app.mirror.MirrorServer::safeName) ?: throw IllegalArgumentException("arquivo sem nome")
+                    if (name.substringAfterLast('.').lowercase() !in com.harnessmobile.app.llm.OnDeviceModels.EXTENSIONS)
+                        throw IllegalArgumentException("Use um arquivo .task ou .litertlm")
+                    push("toast", buildJsonObject { put("message", "Copiando $name… pode levar um minuto") })
+                    val dest = java.io.File(com.harnessmobile.app.llm.OnDeviceModels.folder(this@MainActivity), name)
+                    val tmp = java.io.File(dest.path + ".parcial")
+                    contentResolver.openInputStream(uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
+                    tmp.renameTo(dest)
+                    "$name pronto. Toque em Usar"
+                }.getOrElse { "Não consegui copiar: ${it.message}" }
+                push("toast", buildJsonObject { put("message", message) })
+                pushSettings()
+            }
+        }
+
+    fun pickOnDeviceModel() = onDevicePicker.launch(arrayOf("*/*"))
+
     /** Backup: settings, routines, shortcuts, skills, memory and lessons in one file, never the API keys or tokens. */
     private val backupExport =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->

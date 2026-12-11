@@ -756,3 +756,4 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .pc-code { letter-spacing: 6px; font-size: 20px !important; }
 .slash-anchor { position: relative; height: 0; }
 .slash-anchor .slash-menu { bottom: 8px; }
+.chats-tabs { padding: 0 8px 8px; }

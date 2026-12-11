@@ -11,7 +11,12 @@ const loadCatalog = (): CatalogProvider[] => {
   return catalogCache;
 };
 
-export const shortModel = (id: string) => id.split('/').pop() ?? id;
+/** "org/model" → "model"; a local model file "Gemma3-1B-IT_…_q4_ekv4096.task" → "Gemma3 1B IT". */
+export const shortModel = (id: string) => {
+  const last = id.split('/').pop() ?? id;
+  if (!/\.(task|litertlm)$/i.test(last)) return last;
+  return last.replace(/\.[^.]+$/, '').replace(/[_-](q\d.*|int\d.*|ekv\d+.*|multi-prefill.*|seq.*|f16.*|cpu|gpu)$/i, '').replace(/[_-]+/g, ' ').trim();
+};
 
 /** What is known about a model, so switching also updates vision and the context window. */
 export function patchFor(p: Provider, model: string): { vision?: boolean; contextWindow?: number; reasoning?: string } {

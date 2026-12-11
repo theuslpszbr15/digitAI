@@ -3,7 +3,7 @@ package com.harnessmobile.app.llm
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class ProviderKind { OPENAI_COMPATIBLE, ANTHROPIC }
+enum class ProviderKind { OPENAI_COMPATIBLE, ANTHROPIC, ON_DEVICE }
 
 @Serializable
 data class ProviderConfig(
@@ -59,7 +59,7 @@ val ProviderConfig.seesImages: Boolean get() = vision && model !in textOnlyModel
 
 /** Model runs on this phone or the local network (Ollama, LM Studio…), so nothing leaves for the internet. */
 val ProviderConfig.isLocal: Boolean
-    get() = runCatching { java.net.URI(baseUrl.trim()).host }.getOrNull()
+    get() = kind == ProviderKind.ON_DEVICE || runCatching { java.net.URI(baseUrl.trim()).host }.getOrNull()
         ?.let { com.harnessmobile.app.net.CleartextGuard.isLocalHost(it) } == true
 
 fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
@@ -85,4 +85,5 @@ fun ProviderConfig.createClient(apiKey: String): LlmClient = when (kind) {
         baseUrl = baseUrl, apiKey = apiKey, model = model, supportsVision = seesImages,
         maxTokens = maxTokens.takeIf { it > 0 } ?: 4096, extraHeaders = headers, retries = retries.coerceIn(0, 5),
     )
+    ProviderKind.ON_DEVICE -> OnDeviceClient(model)
 }
