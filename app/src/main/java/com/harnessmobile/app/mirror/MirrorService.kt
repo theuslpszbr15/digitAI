@@ -54,12 +54,13 @@ class MirrorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        if (server != null) return START_NOT_STICKY
+        if (server != null || relay != null) return START_NOT_STICKY
         AgentService.createChannels(this)
         auth = MirrorAuth()
         val notification = baseNotification("Iniciando…")
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(NOTIF, notification)
         val app = application as HarnessApp
+        val remote = app.settings.settings.value.mirrorRemote
         val s = MirrorServer(
             auth = auth,
             page = { resources.openRawResource(R.raw.mirror).use { it.readBytes() } },
@@ -72,20 +73,49 @@ class MirrorService : Service() {
             openFile = { name -> java.io.File(outbox(app), name).takeIf { it.parentFile == outbox(app) } },
             receive = { name, data, size -> receiveFile(app, name, data, size) },
         )
+        // Without Wi-Fi the local page cannot open; "Fora de casa" still works through the account.
         val address = try { s.start() } catch (e: Exception) {
-            _status.value = Status(error = e.message ?: "Não consegui abrir a porta")
-            stopSelf(); return START_NOT_STICKY
+            if (!remote) {
+                _status.value = Status(error = e.message ?: "Não consegui abrir a porta")
+                stopSelf(); return START_NOT_STICKY
+            }
+            null
         }
-        server = s
+        if (address != null) server = s
         current = this
-        _status.value = Status(running = true, address = address, code = auth.code)
+        _status.value = Status(running = true, address = address, code = auth.code, remote = remote)
+        if (remote) startRelay(app)
         notifyStatus()
         scope.launch { frames() }
         return START_NOT_STICKY
     }
 
+    @Volatile private var relay: RemoteRelay? = null
+
+    private fun startRelay(app: HarnessApp) {
+        val s = app.settings.settings.value
+        val token = app.settings.cloudToken
+        if (token == null || RemoteRelay.relayUrl(s.cloudUrl) == null) {
+            _status.value = _status.value.copy(remoteError = "Entre na sua conta em Configurações › Conta para usar fora de casa")
+            return
+        }
+        relay = RemoteRelay(
+            s.cloudUrl, token,
+            onHello = { id, where -> askOnPhone("r:$id", where) },
+            onBye = { id -> _status.value = _status.value.copy(clients = _status.value.clients - "internet:$id"); notifyStatus() },
+            onInput = { handleInput(it) },
+            onAsk = { askAgent(app, it) },
+            onConnected = { ok ->
+                _status.value = _status.value.copy(remoteConnected = ok, remotePage = RemoteRelay.pageUrl(s.cloudUrl),
+                    remoteError = if (ok || relay == null) null else "Sem conexão com a nuvem; tentando de novo")
+                notifyStatus()
+            },
+        ).also { it.start() }
+    }
+
     override fun onDestroy() {
         server?.stop(); server = null
+        relay?.stop(); relay = null
         scope.cancel()
         if (current === this) current = null
         _status.value = Status()
@@ -93,10 +123,14 @@ class MirrorService : Service() {
         super.onDestroy()
     }
 
-    /** Captures only while a paired computer is watching, about 2–3 frames a second. */
+    /** Captures only while someone approved is watching (here or through the cloud), about 2–3 frames a second. */
     private suspend fun frames() {
+        val app = application as HarnessApp
+        var lastState = 0L
         while (scope.isActive) {
-            if (auth.clients().isEmpty()) { delay(500); continue }
+            val remote = relay?.viewers ?: 0
+            if (auth.clients().isEmpty() && remote == 0) { delay(500); continue }
+            if (remote > 0 && System.currentTimeMillis() - lastState > 1_000) { lastState = System.currentTimeMillis(); runCatching { relay?.sendState(stateJson(app)) } }
             val service = HarnessAccessibilityService.instance
             if (service == null) { hiddenReason = "Acessibilidade do Digit desligada no celular"; lastFrame = null; delay(1_000); continue }
             val pkg = service.foregroundPackage()
@@ -106,11 +140,14 @@ class MirrorService : Service() {
             hiddenReason = null
             runCatching {
                 val bmp = service.captureMasked(hideBubble = false)
-                val scale = minOf(1f, 720f / maxOf(bmp.width, bmp.height))
+                // Over the internet a smaller, lighter frame keeps it moving on slow connections.
+                val side = if (auth.clients().isEmpty()) 600f else 720f
+                val scale = minOf(1f, side / maxOf(bmp.width, bmp.height))
                 val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-                lastFrame = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+                lastFrame = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, if (auth.clients().isEmpty()) 50 else 60, it) }.toByteArray()
+                if (remote > 0) lastFrame?.let { relay?.sendFrame(it) }
             }
-            delay(350)
+            delay(if (auth.clients().isEmpty()) 450 else 350)
         }
     }
 
@@ -223,16 +260,25 @@ class MirrorService : Service() {
     }
 
     fun decide(id: String, allow: Boolean) {
-        auth.decide(id, allow)
         getSystemService(NotificationManager::class.java).cancel(NOTIF_PAIR)
+        if (id.startsWith("r:")) {
+            relay?.decide(id.removePrefix("r:"), allow)
+            _status.value = _status.value.copy(pendingIp = null, pendingId = null, clients = if (allow) (_status.value.clients + "internet:${id.removePrefix("r:")}").distinct() else _status.value.clients)
+            notifyStatus()
+            return
+        }
+        auth.decide(id, allow)
         _status.value = _status.value.copy(pendingIp = null, pendingId = null, clients = if (allow) (_status.value.clients + (auth.pendingIp(id) ?: "")).filter { it.isNotEmpty() }.distinct() else _status.value.clients)
         notifyStatus()
     }
 
     private fun notifyStatus() {
         val st = _status.value
+        val lan = st.address?.let { "$it · código ${st.code}" }
+        val net = if (st.remote) (if (st.remoteConnected) "fora de casa: ligado" else "fora de casa: conectando") else null
+        val watching = st.clients.map { if (it.startsWith("internet:")) "internet" else it }.distinct()
         getSystemService(NotificationManager::class.java).notify(NOTIF, baseNotification(
-            "${st.address} · código ${st.code}" + if (st.clients.isNotEmpty()) " · vendo: ${st.clients.joinToString()}" else "",
+            listOfNotNull(lan, net).joinToString(" · ") + if (watching.isNotEmpty()) " · vendo: ${watching.joinToString()}" else "",
         ))
     }
 
@@ -250,6 +296,7 @@ class MirrorService : Service() {
     data class Status(
         val running: Boolean = false, val address: String? = null, val code: String? = null, val clients: List<String> = emptyList(),
         val pendingIp: String? = null, val pendingId: String? = null, val error: String? = null,
+        val remote: Boolean = false, val remoteConnected: Boolean = false, val remotePage: String? = null, val remoteError: String? = null,
     )
 
     companion object {

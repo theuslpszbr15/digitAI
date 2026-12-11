@@ -9,3 +9,17 @@ binding = "DB"
 database_name = "digit-sync"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Tela no PC pela internet (relay.js): one Durable Object per account.
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[migrations]]
+tag = "v1-relay"
+new_sqlite_classes = ["Relay"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = false

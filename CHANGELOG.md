@@ -4,6 +4,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.21.0] — 2026-12-11
+
+### Novo
+- **Controlar o PC** (Configurações): baixe o Digit PC (`DigitPC.zip`, Windows, sem instalar nada) e abra o `DigitPC.cmd`. No celular, digite o endereço e o código da janela e toque em Sim no PC. A tela do computador aparece no celular: toque para clicar, segure para o botão direito, arraste, role, digite e use teclas (Enter, Win, Alt+Tab, Copiar, Colar…). O agente também mexe no PC (`pc_screenshot`, `pc_click`, `pc_type`, `pc_key`, `pc_scroll`) e pede sua permissão na primeira ação de cada tarefa. Só na mesma rede; fechar a janela corta o acesso.
+- **Tela no PC fora de casa**: ligue “Fora de casa” e abra `…/pc` no servidor do Digit em qualquer computador; entre com a sua conta e toque em Permitir no celular. A tela passa pelo servidor sem ficar guardada e só vai para navegadores que você permitiu.
+- **Nuvem completa**: rotinas, skills, projetos, atalhos e lições agora sincronizam pela sua conta. Rotinas que chegam de outro celular ficam pausadas até você ligar ali.
+- **Comandos /** no chat: digite `/` para ver modos (planejar, pensar, rápido, gravar), ações (traduzir, ler, o que é isso, rotina, PC, nova, compactar), seus atalhos, rotinas e skills.
+- **Traduzir a tela**: bloco nas configurações rápidas, `/traduzir` ou “traduz essa tela” no chat. A tradução aparece por cima do app (a caixa cresce para o lado quando o texto traduzido é maior); toque para fechar. Bancos e apps sensíveis nunca são enviados ao modelo. Funciona também com modelos locais sem chave (Ollama, LM Studio).
+- **Ler em voz alta**: bloco nas configurações rápidas, `/ler` ou “lê pra mim”. A voz do celular lê a tela, com Pausar e Parar.
+- **Bolha personalizada** (Agente): cor, tamanho e o que aparece ao lado (o que faz, tokens, passo, app), com prévia.
 ## [0.20.1] — 2026-12-11
 
 ### Corrigido

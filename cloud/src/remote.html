@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Digit · celular pela internet</title>
+<style>
+  :root { color-scheme: dark; --bg: #121213; --raise: #1c1c1e; --line: rgb(255 255 255 / 0.08); --txt: #f2f2f2; --sub: #a1a1a6; --accent: #6ea8fe; --bad: #f28b82; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 16px; font-weight: 600; }
+  header .status { color: var(--sub); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  button { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; cursor: pointer; transition: background-color 0.15s; }
+  button:hover { background: #26262a; }
+  button.primary { background: var(--txt); color: #161616; border-color: transparent; }
+  input { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .card { max-width: 380px; margin: 10vh auto; display: flex; flex-direction: column; gap: 12px; padding: 0 20px; }
+  .card p { color: var(--sub); margin: 0; }
+  .card h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; }
+  main { display: none; grid-template-columns: auto 1fr; gap: 20px; padding: 20px; height: calc(100vh - 57px); }
+  .phone { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .screen { position: relative; height: calc(100vh - 170px); aspect-ratio: 9 / 19.5; background: #000; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); cursor: crosshair; }
+  .screen img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+  .screen .hidden { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--sub); }
+  .keys, .typebox, .askbox { display: flex; gap: 8px; width: 100%; }
+  .keys { justify-content: center; }
+  .typebox input, .askbox input { flex: 1; }
+  .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .trace { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .trace .it { padding: 8px 12px; border-radius: 10px; background: var(--raise); }
+  .trace .user { background: #23314a; }
+  .trace .tool { font-family: ui-monospace, monospace; font-size: 12px; color: var(--sub); }
+  .trace .tool b { color: var(--txt); font-weight: 500; }
+  .trace .err { color: var(--bad); }
+  .muted { color: var(--sub); }
+  .bad { color: var(--bad); }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height: auto; } .screen { height: 70vh; } }
+</style>
+</head>
+<body>
+<header><b>Digit</b><span class="status" id="status">Seu celular pela internet</span><button id="stopAgent" hidden>Parar o agente</button><button id="logout" hidden>Sair</button></header>
+
+<section class="card" id="login">
+  <h2>Entrar</h2>
+  <p>Use a mesma conta do Digit que está no celular. No celular, “Fora de casa” precisa estar ligado em Tela no PC.</p>
+  <input id="email" type="email" placeholder="E-mail" autocomplete="username">
+  <input id="password" type="password" placeholder="Senha" autocomplete="current-password">
+  <button class="primary" id="go">Entrar</button>
+  <p id="msg"></p>
+</section>
+
+<section class="card" id="wait" hidden>
+  <h2 id="waitTitle">Toque em Permitir no celular</h2>
+  <p id="waitText">O celular mostra uma notificação pedindo para deixar este navegador ver e tocar na tela.</p>
+  <button id="retry" hidden>Tentar de novo</button>
+</section>
+
+<main id="app">
+  <div class="phone">
+    <div class="screen" id="screen"><img id="frame" alt="Tela do celular"><div class="hidden" id="hidden"></div></div>
+    <div class="keys"><button data-key="back">Voltar</button><button data-key="home">Início</button><button data-key="recents">Recentes</button></div>
+    <form class="typebox" id="typeForm"><input id="typeText" placeholder="Digitar no campo focado do celular"><button>Enviar texto</button></form>
+  </div>
+  <div class="side">
+    <form class="askbox" id="askForm"><input id="askText" placeholder="Peça ao Digit" autocomplete="off"><button class="primary">Pedir</button></form>
+    <div class="trace" id="trace"><p class="muted">O que o agente faz aparece aqui, ao vivo.</p></div>
+    <p class="muted">Pela internet a tela vem mais devagar que no mesmo Wi-Fi. Troca de arquivos só funciona no mesmo Wi-Fi.</p>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let token = sessionStorage.getItem('digitCloudToken');
+let ws = null;
+
+function show(which) {
+  $('login').hidden = which !== 'login';
+  $('wait').hidden = which !== 'wait';
+  $('app').style.display = which === 'app' ? 'grid' : 'none';
+  $('logout').hidden = which === 'login';
+}
+
+$('go').onclick = async () => {
+  $('msg').textContent = 'Entrando…';
+  const r = await fetch('/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('msg').textContent = j.error || 'Não deu para entrar'; $('msg').className = 'bad'; return; }
+  token = j.token; sessionStorage.setItem('digitCloudToken', token); $('password').value = ''; $('msg').textContent = '';
+  connect();
+};
+$('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('go').click(); });
+$('logout').onclick = () => { sessionStorage.removeItem('digitCloudToken'); token = null; if (ws) ws.close(); show('login'); };
+$('retry').onclick = () => connect();
+
+function waiting(title, text, retry) { $('waitTitle').textContent = title; $('waitText').textContent = text; $('retry').hidden = !retry; show('wait'); }
+
+function connect() {
+  if (ws) { ws.onclose = null; ws.close(); }
+  waiting('Conectando ao celular…', 'Um momento.', false);
+  ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/v1/relay/viewer', ['digit', token]);
+  ws.binaryType = 'blob';
+  let opened = false;
+  ws.onopen = () => { opened = true; };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') { const img = $('frame'); const old = img.src; img.src = URL.createObjectURL(e.data); if (old) URL.revokeObjectURL(old); return; }
+    const m = JSON.parse(e.data);
+    if (m.t === 'waiting') waiting('Toque em Permitir no celular', 'O celular mostra uma notificação pedindo para deixar este navegador ver e tocar na tela.', false);
+    else if (m.t === 'offline') waiting('O celular não está conectado', 'No celular, abra o Digit › Tela no PC e ligue “Fora de casa”. O celular precisa estar com internet.', true);
+    else if (m.t === 'denied') waiting('O celular negou o acesso', 'Se foi engano, tente de novo e toque em Permitir.', true);
+    else if (m.t === 'approved') show('app');
+    else if (m.t === 'state') render(m);
+    else if (m.t === 'result' && m.text) $('status').textContent = m.text;
+  };
+  ws.onclose = (e) => {
+    if (!token) return;
+    // Refused before opening: the session is gone (expired or logged out elsewhere).
+    if (!opened) { sessionStorage.removeItem('digitCloudToken'); token = null; show('login'); $('msg').textContent = 'Entre de novo'; $('msg').className = 'muted'; return; }
+    if (e.code === 4003) return;
+    waiting('Conexão encerrada', e.reason || 'A conexão caiu. O celular pode ter saído da internet ou parado de espelhar.', true);
+  };
+}
+
+function render(s) {
+  $('status').textContent = s.running ? (s.intent || s.status || 'Agente trabalhando') : 'Agente parado';
+  $('stopAgent').hidden = !s.running;
+  $('hidden').style.display = s.hidden ? 'flex' : 'none';
+  $('hidden').textContent = s.hidden || '';
+  $('trace').innerHTML = (s.items || []).length ? s.items.map((it) => {
+    if (it.kind === 'tool') return `<div class="it tool ${it.error ? 'err' : ''}"><b>${esc(it.name)}</b> ${esc(it.args)}${it.output ? '<br>→ ' + esc(it.output) : it.done ? '' : ' …'}</div>`;
+    if (it.kind === 'user') return `<div class="it user">${esc(it.text)}</div>`;
+    if (it.kind === 'info') return `<div class="it ${it.error ? 'err' : 'muted'}">${esc(it.text)}</div>`;
+    return `<div class="it">${esc(it.text)}</div>`;
+  }).join('') : '<p class="muted">Nenhuma tarefa nesta conversa ainda.</p>';
+  const t = $('trace'); t.scrollTop = t.scrollHeight;
+}
+
+const send = (input) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'input', input })); };
+let down = null;
+const frac = (e) => { const r = $('frame').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, t: Date.now() }; };
+$('screen').addEventListener('pointerdown', (e) => { down = frac(e); });
+$('screen').addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const up = frac(e);
+  if (Math.hypot(up.x - down.x, up.y - down.y) > 0.02) send({ type: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y });
+  else send({ type: 'tap', x: down.x, y: down.y, long: up.t - down.t > 600 });
+  down = null;
+});
+document.querySelectorAll('[data-key]').forEach((b) => b.onclick = () => send({ type: 'key', key: b.dataset.key }));
+$('typeForm').onsubmit = (e) => { e.preventDefault(); const v = $('typeText').value; if (v) send({ type: 'text', text: v }); $('typeText').value = ''; };
+$('askForm').onsubmit = (e) => { e.preventDefault(); const v = $('askText').value.trim(); if (v && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ask', text: v })); $('askText').value = ''; };
+$('stopAgent').onclick = () => send({ type: 'stop' });
+
+if (token) connect(); else show('login');
+</script>
+</body>
+</html>

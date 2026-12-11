@@ -133,6 +133,12 @@ export interface Settings {
   dailyCostLimitUsd?: number;
   spentTodayUsd?: number;
   bubbleEnabled?: boolean;
+  mirrorRemote?: boolean;
+  cloudSignedIn?: boolean;
+  pc?: { host: string; name: string; paired: boolean; download: string };
+  bubbleColor?: string;
+  bubbleSize?: string;
+  bubbleShows?: string[];
   routerSimpleProviderId?: string | null;
   imageProviderId?: string | null;
   autoOffInBanks?: boolean;
@@ -165,7 +171,7 @@ export interface Settings {
 }
 
 export interface Skill { id: string; name: string; description: string; body: string; enabled: boolean; source: string; approved?: boolean }
-export interface MirrorStatus { running: boolean; address: string | null; code: string | null; error: string | null; pendingIp: string | null; pendingId: string | null; clients: string[] }
+export interface MirrorStatus { running: boolean; address: string | null; code: string | null; error: string | null; pendingIp: string | null; pendingId: string | null; clients: string[]; remote?: boolean; remoteConnected?: boolean; remotePage?: string | null; remoteError?: string | null }
 export interface SubAgentCard { id: number; kind: string; task: string; model: string; startedAt: number; step: number; doing: string; place: string; status: string; endedAt: number }
 
 export interface EvalCase { id: string; title: string; passed: boolean; millis: number; got: string }
@@ -276,9 +282,10 @@ const mockSettings: Settings = {
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
   update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.20.1', workspace: '/data/.../workspace',
+  version: '0.21.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
+  pc: { host: '', name: '', paired: false, download: 'https://github.com/theuslpszbr15/digitAI/releases/latest/download/DigitPC.zip' },
 };
 type RoutineActionMock = { kind: string; text: string; contact: string; app: string };
 const mockStore = [
@@ -390,10 +397,19 @@ function mock(method: string, a: any): unknown {
     case 'saveArtifact': return 'artifacts/' + a.name;
     case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
     case 'answerShortcutOffer': mockState.shortcutOffer = null; emit('state', mockState); return null;
+    case 'setMirrorRemote': mockSettings.mirrorRemote = !!a.on; emit('settings', mockSettings); return null;
+    case 'pcPair': setTimeout(() => {
+      if (a.code !== '123456') { emit('pcPair', { ok: false, message: 'Código errado. Confira o código na janela do Digit PC' }); return; }
+      mockSettings.pc = { host: a.address, name: 'MEU-PC', paired: true, download: mockSettings.pc!.download }; emit('settings', mockSettings);
+      emit('pcPair', { ok: true, message: 'Conectado ao MEU-PC' });
+    }, 900); return null;
+    case 'pcFrame': setTimeout(() => emit('pcFrame', { width: 1920, height: 1080, image: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="#0b3a5e"/><rect y="1032" width="1920" height="48" fill="#1c1c1f"/><rect x="560" y="200" width="800" height="560" rx="8" fill="#f3f3f3"/><rect x="560" y="200" width="800" height="40" rx="8" fill="#ddd"/><text x="580" y="228" font-size="20" font-family="Segoe UI">Bloco de notas</text><text x="590" y="300" font-size="26" font-family="Consolas">Lista de compras</text></svg>') }), 250); return null;
+    case 'pcInput': return null;
+    case 'pcDisconnect': mockSettings.pc = { ...mockSettings.pc!, paired: false }; emit('settings', mockSettings); return null;
     case 'lessons': return [{ id: 'l1', app: 'Alight Motion', text: 'para criar camada toque no + no canto de baixo, não no menu', createdAt: Date.now() - 3_600_000 }];
     case 'lessonDelete': case 'lessonClear': return null;
     case 'mirrorOutbox': return [{ name: 'paisagem.mp4', size: 18_400_000 }];
-    case 'mirrorSendFiles': case 'mirrorOutboxDelete': case 'exportBackup': case 'importBackup': case 'pinWidget': return null;
+    case 'mirrorSendFiles': case 'mirrorOutboxDelete': case 'exportBackup': case 'importBackup': case 'pinWidget': case 'translateScreen': case 'readScreenAloud': case 'readAloud': case 'stopReading': return null;
     case 'openKeyboardSettings': case 'pickKeyboard': case 'openNotifAccess': case 'requestMic': case 'requestNotifications': case 'openAppInfo': return null;
     case 'compactNow': setTimeout(() => emit('toast', { message: 'Compactada: ~38 mil → ~6 mil tokens' }), 600); return null;
     case 'mirrorStart':

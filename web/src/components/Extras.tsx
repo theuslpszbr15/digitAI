@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { call, notify, onNative, type AgentState, type MirrorStatus, type SubAgentCard } from '../bridge';
+import { call, notify, onNative, type AgentState, type MirrorStatus, type Settings, type SubAgentCard } from '../bridge';
 import { Icon } from './Icons';
-import { Group } from './ui';
+import { Group, Toggle } from './ui';
 
 const elapsed = (from: number, to: number) => {
   const s = Math.max(0, Math.round((to - from) / 1000));
@@ -103,27 +103,50 @@ export function VisualMemoryPanel() {
 }
 
 /** Configurações › Tela no PC. */
-export function MirrorPanel() {
+export function MirrorPanel({ settings }: { settings?: Settings }) {
   const state = useAgentState();
   const m: MirrorStatus | undefined = state?.mirror;
   const [confirming, setConfirming] = useState(false);
   const start = () => { try { call('mirrorStart'); } catch (e) { notify((e as Error).message); } setConfirming(false); };
+  const remote = !!settings?.mirrorRemote;
+  const setRemote = (on: boolean) => { try { call('setMirrorRemote', { on }); } catch (e) { notify((e as Error).message); } };
 
   return (
     <div className="stack">
-      <p className="muted sec-lead">Veja e controle o celular pelo navegador do computador, com o agente trabalhando ao vivo e o que ele faz ao lado. Só funciona na mesma rede Wi-Fi.</p>
+      <p className="muted sec-lead">Veja e controle o celular pelo navegador do computador, com o agente trabalhando ao vivo e o que ele faz ao lado. No mesmo Wi-Fi, ou de qualquer lugar com “Fora de casa”.</p>
+      {!m?.running && (
+        <Toggle
+          label="Fora de casa"
+          hint={settings?.cloudSignedIn
+            ? 'Também abre pela internet, em qualquer computador: entre com a sua conta do Digit na página e toque em Permitir aqui. Fica mais lento que no mesmo Wi-Fi'
+            : 'Precisa da sua conta do Digit (Configurações › Conta). Aí qualquer computador com a sua senha pode pedir para ver, e você permite aqui'}
+          value={remote}
+          onChange={setRemote}
+        />
+      )}
       {m?.running ? (
         <Group title="Espelhando">
           <div className="pad stack">
-            <div className="mirror-addr">
-              <span className="small muted">No computador, abra</span>
-              <span className="mono mirror-url">{m.address}</span>
-              <span className="small muted">e digite o código</span>
-              <span className="mono mirror-code">{m.code}</span>
-            </div>
+            {m.address && (
+              <div className="mirror-addr">
+                <span className="small muted">No mesmo Wi-Fi, abra no computador</span>
+                <span className="mono mirror-url">{m.address}</span>
+                <span className="small muted">e digite o código</span>
+                <span className="mono mirror-code">{m.code}</span>
+              </div>
+            )}
+            {m.remote && (
+              <div className="mirror-addr">
+                <span className="small muted">De qualquer lugar, abra {m.remoteConnected ? '' : '(conectando…)'}</span>
+                <span className="mono mirror-url">{m.remotePage ?? '…'}</span>
+                <span className="small muted">e entre com a sua conta do Digit</span>
+                {m.remotePage && <button className="btn sm" onClick={() => { call('copy', { text: m.remotePage }); notify('Link copiado'); }}>Copiar link</button>}
+              </div>
+            )}
+            {m.remoteError && <p className="small bad">{m.remoteError}</p>}
             {m.pendingIp && (
               <div className="approval">
-                <div className="approval-head"><span>O computador {m.pendingIp} quer ver e tocar na tela</span></div>
+                <div className="approval-head"><span>{m.pendingIp.startsWith('pela internet') ? `Um navegador ${m.pendingIp}` : `O computador ${m.pendingIp}`} quer ver e tocar na tela</span></div>
                 <div className="actions">
                   <button className="btn" onClick={() => call('mirrorDecide', { id: m.pendingId, allow: false })}>Negar</button>
                   <button className="btn primary" onClick={() => call('mirrorDecide', { id: m.pendingId, allow: true })}>Permitir</button>
@@ -138,10 +161,12 @@ export function MirrorPanel() {
         <Group title="Antes de começar">
           <div className="pad stack">
             <ul className="policy-list small">
-              <li>Qualquer computador nesta rede que tiver o código e for aprovado aqui verá a tela e poderá tocar nela.</li>
+              <li>Qualquer computador {remote ? 'com a sua senha do Digit, ou nesta rede com o código,' : 'nesta rede que tiver o código'} e for aprovado aqui verá a tela e poderá tocar nela.</li>
               <li>Cada computador pede a sua permissão no celular antes de entrar.</li>
               <li>Bancos e apps sensíveis ficam escondidos; senhas e cartões saem tarjados.</li>
-              <li>Fora da rede local não funciona: o acesso pela internet precisaria de conta na nuvem, e isso ainda não existe.</li>
+              {remote
+                ? <li>Pela internet, a tela passa pelo servidor do Digit sem ficar guardada; só vai para navegadores que você permitiu.</li>
+                : <li>Fora da rede local não funciona; para isso, ligue “Fora de casa”.</li>}
             </ul>
             <div className="row-actions">
               <button className="btn" onClick={() => setConfirming(false)}>Cancelar</button>

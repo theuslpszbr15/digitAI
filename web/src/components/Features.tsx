@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { call, notify, type Settings } from '../bridge';
 import { Icon } from './Icons';
+import { Logo } from './Logo';
 import { Group } from './ui';
 import type { Tab } from './Settings';
 
@@ -34,6 +35,8 @@ export function FeaturesPanel({ settings, go }: { settings: Settings; go: (t: Ta
 
   const features: { title: string; text: string; tab?: Tab; icon: keyof typeof Icon }[] = [
     { title: 'Tela no PC', text: 'Ver, tocar, pedir ao agente e trocar arquivos pelo navegador do computador', tab: 'pc', icon: 'phone' },
+    { title: 'Controlar o PC', text: 'O contrário: ver e usar o computador pelo celular, e o agente mexendo nele', tab: 'pccontrol', icon: 'terminal' },
+    { title: 'Traduzir e ler a tela', text: 'Blocos “Traduzir a tela” e “Ler em voz alta” nas configurações rápidas do Android, ou /traduzir e /ler no chat', icon: 'globe' },
     { title: 'Rotinas', text: 'Gatilho + blocos; também dá para pedir no chat: “toda vez que eu conectar o fone, dá play”', tab: 'routines', icon: 'clock' },
     { title: 'Hibernar apps', text: 'Parar apps que gastam bateria escondidos', tab: 'hibernate', icon: 'app' },
     { title: 'Atalhos', text: 'Caminhos que o agente repete em segundos', tab: 'shortcuts', icon: 'tap' },
@@ -123,5 +126,39 @@ export function LessonsGroup() {
         </div>
       ))}
     </Group>
+  );
+}
+
+const BUBBLE_COLORS = ['#3FB950', '#6EA8FE', '#C084FC', '#F472B6', '#F59E0B', '#EDEDEF'];
+const BUBBLE_SHOWS: [string, string][] = [['acao', 'O que faz'], ['tokens', 'Tokens'], ['passo', 'Passo'], ['app', 'App']];
+
+/** Agente › Bolha: ring color, size and what the label beside it shows. */
+export function BubbleStyleField({ settings }: { settings: Settings }) {
+  const color = settings.bubbleColor ?? '#3FB950';
+  const size = settings.bubbleSize ?? 'M';
+  const shows = settings.bubbleShows ?? ['acao'];
+  const ring = size === 'P' ? 32 : size === 'G' ? 48 : 40;
+  const toggle = (k: string) => call('updateAgent', { bubbleShows: shows.includes(k) ? shows.filter((x) => x !== k) : [...shows, k] });
+  const sample = [shows.includes('acao') && 'Desenhando as estrelas', [shows.includes('tokens') && '48 mil tokens · 16%', shows.includes('passo') && 'passo 7 de 30', shows.includes('app') && 'Alight Motion'].filter(Boolean).join(' · ')].filter(Boolean);
+  return (
+    <div className="bubble-style">
+      <div className="bubble-preview" aria-hidden>
+        {sample.length > 0 && <span className="bubble-label">{sample.map((l, i) => <span key={i}>{l}</span>)}</span>}
+        <span className="bubble-ring" style={{ width: ring, height: ring, boxShadow: `0 0 0 2px ${color}` }}><Logo size={ring * 0.6} /></span>
+      </div>
+      <div className="chips" role="radiogroup" aria-label="Cor da bolha">
+        {BUBBLE_COLORS.map((c) => (
+          <button key={c} role="radio" aria-checked={c === color} aria-label={`Cor ${c}`} className={`swatch ${c === color ? 'on' : ''}`} style={{ background: c }} onClick={() => call('updateAgent', { bubbleColor: c })} />
+        ))}
+      </div>
+      <div className="chips" role="radiogroup" aria-label="Tamanho da bolha">
+        {[['P', 'Pequena'], ['M', 'Média'], ['G', 'Grande']].map(([k, l]) => (
+          <button key={k} role="radio" aria-checked={k === size} className={`chip ${k === size ? 'on' : ''}`} onClick={() => call('updateAgent', { bubbleSize: k })}>{l}</button>
+        ))}
+      </div>
+      <div className="chips" aria-label="O que aparece ao lado">
+        {BUBBLE_SHOWS.map(([k, l]) => <button key={k} className={`chip ${shows.includes(k) ? 'on' : ''}`} aria-pressed={shows.includes(k)} onClick={() => toggle(k)}>{l}</button>)}
+      </div>
+    </div>
   );
 }

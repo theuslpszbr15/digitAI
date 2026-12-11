@@ -80,6 +80,21 @@ class AgentBubble(
 
     val isShowing get() = root != null
 
+    /** Ring color and size chosen in Agente › Bolha; a change rebuilds the bubble. */
+    private var live = LIVE
+    private var ringDp = 60
+    private var styleKey = ""
+
+    private fun applyStyle() {
+        val s = settings.settings.value
+        val key = "${s.bubbleColor}|${s.bubbleSize}"
+        if (key == styleKey) return
+        styleKey = key
+        live = BubbleStyle.color(s.bubbleColor) ?: LIVE
+        ringDp = BubbleStyle.sizeDp(s.bubbleSize)
+        if (root != null) remove()
+    }
+
     fun start() {
         scope.launch {
             combine(session.running, session.status, session.pendingApproval, session.question, session.plan) { r, s, a, q, p -> Snapshot(r, s, a, q, p) }
@@ -88,7 +103,7 @@ class AgentBubble(
                 .combine(shownOutcome) { v, o -> v.copy(outcome = o) }
                 .combine(foreground) { v, fg -> v to fg }
                 .combine(settings.settings) { (v, fg), s -> Triple(v, fg, s.bubbleEnabled) }
-                .collect { (v, fg, on) -> render(v, if (on) fg else null) }
+                .collect { (v, fg, on) -> applyStyle(); render(v, if (on) fg else null) }
         }
         // The ring fills with the tokens this run spent, out of the limit in Agente.
         scope.launch {
@@ -98,6 +113,7 @@ class AgentBubble(
                     r.usage = if (limit > 0) used.toFloat() / limit else null
                     r.contentDescription = if (limit > 0) "Digit trabalhando · ${used * 100L / limit}% dos tokens" else "Digit trabalhando"
                 }
+                if (settings.settings.value.bubbleShows.any { it != "acao" }) state?.let { updatePill(it) }
             }
         }
         // Which app is in front decides whether the bubble shows: never on top of Digit itself.
@@ -192,7 +208,7 @@ class AgentBubble(
         box.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         pill = label
         box.addView(c, LinearLayout.LayoutParams(dp(272), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-        box.addView(r, LinearLayout.LayoutParams(dp(60), dp(60)))
+        box.addView(r, LinearLayout.LayoutParams(dp(ringDp), dp(ringDp)))
 
         // Tap the ring to open or close the card; drag it up and down along the edge.
         var downY = 0f
@@ -242,7 +258,7 @@ class AgentBubble(
     private fun fillCard(v: Snapshot, open: Boolean) {
         val c = card ?: return
         // The window does not grow by itself from the ball to ball + card: size it explicitly.
-        val width = if (open) dp(272 + 8 + 60) else WindowManager.LayoutParams.WRAP_CONTENT
+        val width = if (open) dp(272 + 8 + ringDp) else WindowManager.LayoutParams.WRAP_CONTENT
         if (params.width != width) { params.width = width; root?.let { runCatching { wm.updateViewLayout(it, params) } } }
         if (!open) { c.visibility = View.GONE; return }
         c.removeAllViews()
@@ -317,6 +333,15 @@ class AgentBubble(
             v.intent != null -> v.intent
             v.call != null -> describe(v.call)
             else -> humanStatus(v.status)
+        }?.let { base ->
+            val s = settings.settings.value
+            val shows = s.bubbleShows
+            val action = if ("acao" in shows || shows.isEmpty()) base else null
+            val extra = BubbleStyle.extras(
+                shows, session.tokens.value, session.tokenLimit, session.currentStep, s.maxSteps,
+                foreground.value?.let { pkg -> runCatching { service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() },
+            )
+            listOfNotNull(action, extra).joinToString("\n").ifBlank { base }
         }
         p.text = text.orEmpty()
         p.visibility = if (text == null || cardOpen) View.GONE else View.VISIBLE
@@ -467,7 +492,7 @@ class AgentBubble(
 
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f; val cy = height / 2f
-            val accent = if (attention) AMBER else LIVE
+            val accent = if (attention) AMBER else live
             // A wave spreads from the badge's edge, like a finger on glass.
             val badge = width / 2f - 6 * density
             wave.color = accent; wave.alpha = ((1f - phase) * 220).toInt()
@@ -491,7 +516,7 @@ class AgentBubble(
                     attention -> AMBER
                     shown >= 0.9f -> RED
                     shown >= 0.75f -> AMBER
-                    else -> LIVE
+                    else -> live
                 }
                 if (shown > 0.005f) canvas.drawArc(arcBox, -90f, 360f * shown, false, arc)
             }
@@ -527,3 +552,25 @@ class AgentBubble(
 
 suspend fun <T> AgentBubble?.hiddenWhile(block: suspend () -> T): T = this?.hidden(block) ?: block()
 suspend fun <T> AgentBubble?.passThrough(@Suppress("UNUSED_PARAMETER") millis: Long, block: suspend () -> T): T = this?.untouchable(block) ?: block()
+
+/** Choices of Agente › Bolha, kept apart from the view so they can be tested. */
+object BubbleStyle {
+    val COLORS = listOf("#3FB950", "#6EA8FE", "#C084FC", "#F472B6", "#F59E0B", "#EDEDEF")
+
+    fun color(hex: String): Int? = runCatching { Color.parseColor(hex) }.getOrNull()
+
+    fun sizeDp(size: String) = when (size.uppercase()) { "P" -> 48; "G" -> 72; else -> 60 }
+
+    /** Second line beside the ring: "12 mil tokens · 34%", "passo 3 de 30", the app in front. */
+    fun extras(shows: List<String>, tokens: Int, limit: Int, step: Int, maxSteps: Int, app: String?): String? = buildList {
+        if ("tokens" in shows && tokens > 0) add(formatTokens(tokens) + if (limit > 0) " · ${tokens * 100L / limit}%" else "")
+        if ("passo" in shows && step > 0) add("passo $step de $maxSteps")
+        if ("app" in shows && !app.isNullOrBlank()) add(app)
+    }.joinToString(" · ").ifBlank { null }
+
+    fun formatTokens(n: Int): String = when {
+        n >= 1_000_000 -> "%.1f mi tokens".format(java.util.Locale("pt", "BR"), n / 1_000_000.0)
+        n >= 1_000 -> "${n / 1_000} mil tokens"
+        else -> "$n tokens"
+    }
+}

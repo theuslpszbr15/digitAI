@@ -82,6 +82,32 @@ class HarnessAccessibilityService : AccessibilityService() {
         contentWindows().mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
 
     /**
+     * The visible texts of the app in front (not the status bar, keyboard or Digit's overlays) with where they are,
+     * top to bottom: for "Traduzir a tela" and "Ler em voz alta". Password fields are left out.
+     */
+    fun textBlocks(): List<Pair<Rect, String>> {
+        val out = mutableListOf<Pair<Rect, String>>()
+        fun visit(n: AccessibilityNodeInfo, depth: Int) {
+            if (out.size >= 160 || depth > 40 || !n.isVisibleToUser || n.isPassword) return
+            val text = n.text?.toString()?.trim().orEmpty().ifEmpty { if (n.childCount == 0) n.contentDescription?.toString()?.trim().orEmpty() else "" }
+            if (text.length >= 2 && text.any { it.isLetter() }) {
+                val r = Rect().also { n.getBoundsInScreen(it) }
+                if (!r.isEmpty && r.width() > 4 && r.height() > 4) out += r to text.take(600)
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1) }
+        }
+        runCatching {
+            contentWindows()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { it.root }
+                .filter { it.packageName?.toString() != packageName }
+                .forEach { visit(it, 0) }
+        }
+        // A parent and its child often repeat the same text: keep one.
+        return out.distinctBy { it.second to it.first.top / 8 }.sortedWith(compareBy({ it.first.top / 24 }, { it.first.left }))
+    }
+
+    /**
      * Cheap fingerprint of what is on screen (window + the first visible texts and their positions): equal
      * fingerprints mean nothing changed, so a tap can stop waiting as soon as it differs, and a read can be reused.
      */

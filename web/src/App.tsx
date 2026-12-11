@@ -15,6 +15,7 @@ import { BeamWhenBusy } from './components/BeamWhenBusy';
 import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
 import { ModelChip } from './components/ModelSwitcher';
 import { SettingsSheet, sheetNav, type Tab } from './components/Settings';
+import { SlashMenu, buildCommands, filterCommands, type SlashCommand } from './components/Slash';
 import { applyTheme } from './theme';
 
 const suggestions = [
@@ -167,6 +168,18 @@ export default function App() {
     setText('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
   };
+
+  // "/" commands: only on a fresh request (not while answering a question or correcting a run).
+  const slashOpen = text.startsWith('/') && !text.includes('\n') && !state.question && !state.running && !editing;
+  const [slashActive, setSlashActive] = useState(0);
+  const slashCommands = useMemo(() => slashOpen ? buildCommands(settings, {
+    setText: (t) => { setText(t); setTimeout(() => { inputRef.current?.focus(); growInput(); }, 0); },
+    setPlanFirst, setEffort, setRecord: setRecordRun,
+    send: (t) => send(t),
+    openSettings: (tab) => setSheet({ tab: tab as Tab }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }) : [], [slashOpen, settings]);
+  const pickSlash = (c: SlashCommand) => { setSlashActive(0); c.run(); };
 
   const removeAttachment = (id: string) => {
     call('removeAttachment', { id });
@@ -348,6 +361,7 @@ export default function App() {
             <button className="link-btn small" onClick={() => call('clearQueue')}>Limpar</button>
           </div>
         )}
+        <div className="slash-anchor">{slashOpen && <SlashMenu query={text.slice(1)} commands={slashCommands} active={slashActive} setActive={setSlashActive} onPick={pickSlash} />}</div>
         <BeamWhenBusy busy={state.running} light={settings.theme === 'claro' || (settings.theme === 'sistema' && settings.systemDark === false)}>
         <div className="composer">
           {attachments.length > 0 && (
@@ -365,9 +379,16 @@ export default function App() {
             ref={inputRef}
             rows={1}
             value={text}
-            placeholder={editing ? 'Editar o último pedido' : state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit'}
+            placeholder={editing ? 'Editar o último pedido' : state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit, ou / para comandos'}
             onChange={(e) => { setText(e.target.value); growInput(); }}
             onKeyDown={(e) => {
+              if (slashOpen) {
+                const list = filterCommands(slashCommands, text.slice(1));
+                if (e.key === 'ArrowDown') { e.preventDefault(); setSlashActive((i) => (i + 1) % Math.max(1, list.length)); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setSlashActive((i) => (i - 1 + list.length) % Math.max(1, list.length)); return; }
+                if (e.key === 'Escape') { e.preventDefault(); setText(''); return; }
+                if ((e.key === 'Enter' || e.key === 'Tab') && list[slashActive]) { e.preventDefault(); pickSlash(list[slashActive]); return; }
+              }
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
             }}
           />

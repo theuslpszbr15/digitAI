@@ -26,6 +26,8 @@ object RunFlags {
     @Volatile var economy = false
     /** The model of this run reads images, so read_screen may attach a screenshot when the tree is nearly empty. */
     @Volatile var vision = false
+    /** The user allowed actions on the paired PC in this run (asked once per task). */
+    @Volatile var pcApproved = false
 }
 
 /** Screens the accessibility tree barely describes: games, canvas editors (Alight Motion), Flutter and Unity apps. */

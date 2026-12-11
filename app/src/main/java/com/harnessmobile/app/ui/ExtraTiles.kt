@@ -42,6 +42,45 @@ class CircleTileService : TileService() {
     }
 }
 
+/** Quick Settings tile "Traduzir a tela": the app in front, translated over itself. */
+class TranslateTileService : TileService() {
+    override fun onStartListening() {
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = "Traduzir a tela"
+            if (Build.VERSION.SDK_INT >= 29) subtitle = "Digit"
+            updateTile()
+        }
+    }
+
+    override fun onClick() {
+        com.harnessmobile.app.device.HarnessAccessibilityService.instance
+            ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        android.os.Handler(mainLooper).postDelayed({ com.harnessmobile.app.device.ScreenText.translateFromOutside(applicationContext) }, 600)
+    }
+}
+
+/** Quick Settings tile "Ler em voz alta": reads the app in front with the phone's voice. */
+class ReadAloudTileService : TileService() {
+    override fun onStartListening() {
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = "Ler em voz alta"
+            if (Build.VERSION.SDK_INT >= 29) subtitle = "Digit"
+            updateTile()
+        }
+    }
+
+    override fun onClick() {
+        com.harnessmobile.app.device.HarnessAccessibilityService.instance
+            ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        android.os.Handler(mainLooper).postDelayed({
+            val msg = com.harnessmobile.app.device.ScreenText.readAloud(applicationContext)
+            if (!msg.startsWith("Lendo")) com.harnessmobile.app.agent.AgentService.postMessage(applicationContext, "Ler em voz alta", msg)
+        }, 600)
+    }
+}
+
 /** Quick Settings tile "Falar com o Digit": opens the app already listening. */
 class VoiceTileService : TileService() {
     override fun onStartListening() {

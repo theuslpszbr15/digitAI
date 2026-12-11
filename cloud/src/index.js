@@ -2,6 +2,8 @@
  * Digit sync backend: accounts + conversation/settings sync for the Android app.
  * API keys never reach this server; the app only uploads chats and non-secret settings.
  */
+import remotePage from './remote.html';
+export { Relay } from './relay.js';
 
 const SESSION_DAYS = 90;
 const MAX_BODY = 1_000_000;
@@ -33,6 +35,25 @@ async function route(request, env) {
   const method = request.method;
 
   if (path === '/health') return json({ ok: true, service: 'digit-sync' });
+
+  // Tela no PC pela internet: the page, and the two WebSocket ends of the relay (see relay.js).
+  if (method === 'GET' && path === '/pc') return new Response(remotePage, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
+  if (path === '/v1/relay/phone' || path === '/v1/relay/viewer') {
+    if (request.headers.get('Upgrade') !== 'websocket') throw new HttpError(426, 'WebSocket esperado');
+    // Browsers cannot set headers on a WebSocket: the viewer sends its session token as the second subprotocol.
+    const viewer = path.endsWith('/viewer');
+    let auth = request;
+    if (viewer) {
+      const protocols = (request.headers.get('Sec-WebSocket-Protocol') ?? '').split(',').map((s) => s.trim());
+      if (protocols[0] !== 'digit' || !protocols[1]) throw new HttpError(401, 'Faça login');
+      auth = new Request(request.url, { headers: { Authorization: `Bearer ${protocols[1]}` } });
+    }
+    const user = await authenticate(auth, env);
+    const stub = env.RELAY.get(env.RELAY.idFromName(user.id));
+    const forward = new Request(request.url, request);
+    forward.headers.set('X-Digit-Role', viewer ? 'viewer' : 'phone');
+    return stub.fetch(forward);
+  }
 
   if (method === 'POST' && path === '/v1/auth/register') return register(request, env);
   if (method === 'POST' && path === '/v1/auth/login') return login(request, env);

@@ -37,6 +37,8 @@ class HarnessApp : Application() {
         private set
     lateinit var lessons: com.harnessmobile.app.data.LessonStore
         private set
+    lateinit var pc: com.harnessmobile.app.pc.PcLink
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +47,7 @@ class HarnessApp : Application() {
         memory = MemoryStore(File(filesDir, "memory.json"))
         visual = com.harnessmobile.app.data.VisualMemoryStore(File(filesDir, "visual"))
         lessons = com.harnessmobile.app.data.LessonStore(File(filesDir, "lessons.json"))
+        pc = com.harnessmobile.app.pc.PcLink(settings)
         schedule = ScheduleStore(File(filesDir, "schedule.json"))
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)

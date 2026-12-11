@@ -85,6 +85,12 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 - **Atalho sugerido** depois de 3 vezes o mesmo caminho; **print automático** em telas sem botões legíveis.
 - **Tela no PC**: pedir ao agente pelo computador e trocar arquivos nos dois sentidos.
 - **Widget de rotinas**, tela **Recursos e permissões** e **Backup** sem chaves.
+
+## Novidades da 0.21
+
+- **Controlar o PC**: `pc/DigitPC.cmd` no Windows (PowerShell, sem instalar nada); o celular vê e usa o computador na mesma rede, e o agente ganha `pc_*`. Código de 6 dígitos + Sim no PC.
+- **Tela no PC fora de casa**: relé em Durable Object no Worker (`cloud/src/relay.js`, página `/pc`); exige a conta e o Permitir no celular. Teste: `node test/relay.mjs` com `npm run dev`.
+- **Sincronização** de rotinas, skills, projetos, atalhos e lições; **comandos /**; **traduzir** e **ler em voz alta** a tela; **bolha personalizada**.
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

@@ -1,0 +1,23 @@
+DIGIT PC (Windows)
+
+Deixa o app Digit no celular ver e usar este computador, na mesma rede Wi-Fi.
+
+1. Descompacte esta pasta em qualquer lugar.
+2. Abra DigitPC.cmd. Se o Windows perguntar sobre o Firewall, permita em redes PRIVADAS.
+   Se aparecer "O Windows protegeu o computador", toque em "Mais informações" > "Executar assim mesmo".
+3. A janela mostra o endereço (ex.: 192.168.0.10:8766) e um código de 6 dígitos.
+4. No celular: Digit > Configurações > Controlar o PC. Digite o endereço e o código.
+5. No PC aparece "Permitir?". Toque em Sim.
+
+Pronto: a tela do PC aparece no celular. Toque para clicar, segure para o botão direito.
+No chat do Digit dá para pedir: "no PC, abre o bloco de notas e escreve a lista de compras".
+
+Segurança
+- Só celulares da mesma rede local conseguem conectar.
+- Cada celular precisa do código E do seu Sim no PC.
+- 5 códigos errados bloqueiam aquele endereço por 10 minutos.
+- O código muda toda vez que você abre o programa.
+- Fechar a janela corta o acesso na hora. Nada fica rodando depois.
+- A tela de bloqueio e os pedidos de administrador do Windows não aparecem no celular.
+
+Precisa só do Windows 10 ou 11 (usa o PowerShell que já vem no Windows).

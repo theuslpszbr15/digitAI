@@ -32,6 +32,10 @@ data class SyncedSettings(
     val mcpServers: List<McpServer> = emptyList(),
     val disabledToolGroups: List<String> = emptyList(),
     val fallbackProviderId: String? = null,
+    /** Rotinas, skills and projects travel with the settings; routines arriving on another phone stay paused there. */
+    val routines: List<com.harnessmobile.app.routines.Routine>? = null,
+    val skills: List<Skill>? = null,
+    val projects: List<Project>? = null,
 )
 
 @Serializable
@@ -91,6 +95,17 @@ data class AppSettings(
     /** Floating bubble over other apps while the agent works, and where the user left it (fraction of screen height). */
     val bubbleEnabled: Boolean = true,
     val bubbleY: Float = 0.32f,
+    /** Bolha personalizada: ring color while working, size (P, M, G) and what the label beside it shows. */
+    val bubbleColor: String = "#3FB950",
+    val bubbleSize: String = "M",
+    val bubbleShows: List<String> = listOf("acao"),
+    /** Controlar o PC: address and name of the paired Digit PC (the token stays in the encrypted store). */
+    val pcHost: String = "",
+    val pcName: String = "",
+    /** When this phone was let in by the PC; 0 = not connected (the token was dropped or refused). */
+    val pcPairedAt: Long = 0,
+    /** Tela no PC "Fora de casa": also reachable through the cloud relay of the signed-in account. Off by default. */
+    val mirrorRemote: Boolean = false,
     /** Money limits in US dollars, from the prices set per provider (0 = no limit). */
     val runCostLimitUsd: Double = 0.0,
     val dailyCostLimitUsd: Double = 0.0,
@@ -107,12 +122,16 @@ data class AppSettings(
     val fallbackProvider: ProviderConfig? get() = providers.firstOrNull { it.id == fallbackProviderId && it.id != activeProvider?.id }
 
     /** The part shared across devices. API keys and integration tokens are never included. */
-    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups, fallbackProviderId)
+    val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups, fallbackProviderId, routines, skills, projects)
 
     fun withSynced(s: SyncedSettings) = copy(
         providers = s.providers, activeProviderId = s.activeProviderId, maxSteps = s.maxSteps,
         confirmSensitive = s.confirmSensitive, extraInstructions = s.extraInstructions, theme = s.theme,
         mcpServers = s.mcpServers, disabledToolGroups = s.disabledToolGroups, fallbackProviderId = s.fallbackProviderId,
+        // A routine only fires where the user turned it on: keep this phone's on/off, new arrivals start paused.
+        routines = s.routines?.map { r -> r.copy(enabled = routines.firstOrNull { it.id == r.id }?.enabled ?: false) } ?: routines,
+        skills = s.skills ?: skills,
+        projects = s.projects ?: projects,
     )
 }
 

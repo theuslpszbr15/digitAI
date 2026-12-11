@@ -63,6 +63,14 @@ class LessonStore(private val file: File) {
     fun clear() = write(emptyList())
     fun replaceAll(list: List<Lesson>) = write(list.takeLast(MAX))
 
+    /** Last change, for cloud sync (0 = never saved). */
+    val updatedAt: Long get() = file.lastModified()
+
+    @Synchronized fun replaceFromCloud(list: List<Lesson>, at: Long) {
+        write(list.filter { LessonRules.parse("${it.app}: ${it.text}") != null }.takeLast(MAX))
+        file.setLastModified(at)
+    }
+
     @Synchronized private fun write(list: List<Lesson>) {
         _all.value = list
         file.parentFile?.mkdirs()

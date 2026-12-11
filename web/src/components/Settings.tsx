@@ -12,14 +12,15 @@ import { RoutinesPanel } from './Routines';
 import { StorePanel } from './Store';
 import { CostsPanel } from './Costs';
 import { HibernatePanel } from './Hibernate';
-import { FeaturesPanel, LessonsGroup } from './Features';
+import { FeaturesPanel, LessonsGroup, BubbleStyleField } from './Features';
+import { PcControlPanel } from './PcControl';
 import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'features' | 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
+export type Tab = 'features' | 'pccontrol' | 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
@@ -40,6 +41,7 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
   { key: 'routines', label: 'Rotinas', icon: 'clock', sub: (s) => (s.routines?.length ? `${s.routines.filter((r) => r.enabled).length} de ${s.routines.length} ativas` : 'Gatilho + ações, montadas com blocos') },
   { key: 'hibernate', label: 'Hibernar apps', icon: 'app', sub: (s) => (s.hibernate?.length ? `${s.hibernate.length} app(s) escolhido(s)` : 'Pare apps que trabalham escondidos') },
   { key: 'pc', label: 'Tela no PC', icon: 'phone', sub: () => 'Veja e controle o celular pelo computador' },
+  { key: 'pccontrol', label: 'Controlar o PC', icon: 'terminal', sub: (s) => (s.pc?.paired ? `Conectado ao ${s.pc.name}` : 'Veja e use o computador pelo celular') },
   { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
   { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
   { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
@@ -129,7 +131,8 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
         {tab === 'shortcuts' && <ShortcutsPanel teaching={!!settings.teaching} onRun={(name) => { call('newConversation'); call('send', { text: `Rode o atalho "${name}"` }); onClose(); }} />}
         {tab === 'skills' && <SkillsPanel settings={settings} />}
         {tab === 'evals' && <EvalsPanel settings={settings} />}
-        {tab === 'pc' && <MirrorPanel />}
+        {tab === 'pc' && <MirrorPanel settings={settings} />}
+        {tab === 'pccontrol' && <PcControlPanel settings={settings} />}
         {tab === 'routines' && <RoutinesPanel settings={settings} onClose={onClose} />}
         {tab === 'store' && <StorePanel />}
         {tab === 'costs' && <CostsPanel />}
@@ -401,6 +404,7 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             value={settings.bubbleEnabled ?? true}
             onChange={(v) => call('updateAgent', { bubbleEnabled: v })}
           />
+          {(settings.bubbleEnabled ?? true) && <BubbleStyleField settings={settings} />}
           <Toggle
             label="Desligar em apps de banco"
             hint="Bancos bloqueiam a conta quando veem um app de fora da Play Store com Acessibilidade ligada. Com isto ligado, o Digit desliga a própria Acessibilidade quando um app de banco abre (fora de uma tarefa). Depois é só religar"

@@ -200,6 +200,15 @@ class ShortcutStore(private val file: File) {
     })
 
     fun exportJson(): String = json.encodeToString(ListSerializer(Shortcut.serializer()), _all.value)
+
+    /** Last change, for cloud sync (0 = never saved). */
+    val updatedAt: Long get() = file.lastModified()
+
+    /** The cloud copy is newer: take it as is (it passed the same filter on the phone that sent it, and again here). */
+    @Synchronized fun replaceFromCloud(list: List<Shortcut>, at: Long) {
+        write(list.mapNotNull(ShortcutRules::sanitize).take(200))
+        file.setLastModified(at)
+    }
     fun importJson(text: String): Int {
         val incoming = runCatching { json.decodeFromString(ListSerializer(Shortcut.serializer()), text) }.getOrDefault(emptyList())
         // Imported paths pass the same sensitive-data filter as recorded ones; anything that fails is left out.

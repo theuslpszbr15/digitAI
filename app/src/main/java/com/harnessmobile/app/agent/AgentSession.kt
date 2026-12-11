@@ -362,10 +362,11 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false, approver = ::subagentApproval, unattended = { unattended }) + SubAgent(app, research = true, approver = ::subagentApproval, unattended = { unattended }) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.CreateRoutine(app) + com.harnessmobile.app.tools.skillTools(app.settings) + com.harnessmobile.app.tools.visualMemoryTools(app.visual) {
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false, approver = ::subagentApproval, unattended = { unattended }) + SubAgent(app, research = true, approver = ::subagentApproval, unattended = { unattended }) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.CreateRoutine(app) + com.harnessmobile.app.tools.screenTextTools(app) + com.harnessmobile.app.tools.skillTools(app.settings) + com.harnessmobile.app.tools.visualMemoryTools(app.visual) {
                 history.lastOrNull { it is ChatMessage.User && !it.text.startsWith("[Verificação") && !it.text.startsWith(Compaction.SUMMARY_PREFIX) }
                     ?.let { (it as ChatMessage.User).text }.orEmpty()
             } + agentTools(hooks) + scheduleTools(app, app.schedule) +
+            (if (app.pc.paired) com.harnessmobile.app.tools.pcTools(app.pc) else emptyList()) +
             (if (app.linux.supported()) linuxTools(app.linux) else emptyList())
         val remote = if (ToolGroups.MCP in off) emptyList() else settings.mcpServers.filter { !settings.localOnly || com.harnessmobile.app.net.CleartextGuard.isLocalHost(android.net.Uri.parse(it.url).host.orEmpty()) }.flatMap { server ->
             try {
@@ -663,6 +664,7 @@ class AgentSession(private val app: HarnessApp) {
                 )
                 com.harnessmobile.app.tools.RunFlags.economy = settings.economyMode
                 com.harnessmobile.app.tools.RunFlags.vision = provider.vision
+                com.harnessmobile.app.tools.RunFlags.pcApproved = false
                 if (settings.economyMode) rec.note("Modo econômico")
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
@@ -1141,15 +1143,49 @@ class AgentSession(private val app: HarnessApp) {
         val remote = client.getSettings()
         val remoteUpdated = (remote?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L
         val remoteData = remote?.get("settings")
-        if (remoteData != null && remoteUpdated > local.settingsUpdatedAt) {
+        val remoteLib = remote?.get("library") as? kotlinx.serialization.json.JsonObject
+        val remoteLibAt = (remoteLib?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L
+        val localLibAt = maxOf(app.shortcuts.updatedAt, app.lessons.updatedAt)
+        val plan = CloudPlan.decide(local.settingsUpdatedAt, remoteUpdated, localLibAt, remoteLibAt)
+
+        if (plan.pullSettings && remoteData != null) {
             val synced = ConversationJson.decodeFromJsonElement(SyncedSettings.serializer(), remoteData)
             app.settings.update { it.withSynced(synced).copy(settingsUpdatedAt = remoteUpdated) }
-        } else if (local.settingsUpdatedAt > remoteUpdated) {
-            val data = buildJsonObject {
-                put("settings", ConversationJson.encodeToJsonElement(SyncedSettings.serializer(), local.synced))
-                put("updatedAt", JsonPrimitive(local.settingsUpdatedAt))
-            }
-            client.putSettings(data, local.settingsUpdatedAt)
+            com.harnessmobile.app.routines.RoutineEngine.rescheduleAll(app)
         }
+        if (plan.pullLibrary && remoteLib != null) {
+            runCatching {
+                remoteLib["shortcuts"]?.let { app.shortcuts.replaceFromCloud(ConversationJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(Shortcut.serializer()), it), remoteLibAt) }
+                remoteLib["lessons"]?.let { app.lessons.replaceFromCloud(ConversationJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Lesson.serializer()), it), remoteLibAt) }
+            }
+        }
+        if (plan.push) {
+            // One blob holds both parts; each keeps its own time, the row keeps the newest.
+            val now = app.settings.settings.value
+            val settingsAt = if (plan.pullSettings) remoteUpdated else now.settingsUpdatedAt
+            val libAt = if (plan.pullLibrary) remoteLibAt else localLibAt
+            val data = buildJsonObject {
+                put("settings", if (plan.pullSettings && remoteData != null) remoteData else ConversationJson.encodeToJsonElement(SyncedSettings.serializer(), now.synced))
+                put("updatedAt", JsonPrimitive(settingsAt))
+                put("library", if (plan.pullLibrary && remoteLib != null) remoteLib else buildJsonObject {
+                    put("shortcuts", ConversationJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Shortcut.serializer()), app.shortcuts.all.value))
+                    put("lessons", ConversationJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(com.harnessmobile.app.data.Lesson.serializer()), app.lessons.all.value))
+                    put("updatedAt", JsonPrimitive(libAt))
+                })
+            }
+            client.putSettings(data, maxOf(settingsAt, libAt))
+        }
+    }
+}
+
+/** Which half of the cloud blob (settings, or shortcuts + lessons) to take from the server and whether to send ours. */
+object CloudPlan {
+    data class Plan(val pullSettings: Boolean, val pullLibrary: Boolean, val push: Boolean)
+
+    fun decide(localSettingsAt: Long, remoteSettingsAt: Long, localLibAt: Long, remoteLibAt: Long): Plan {
+        val pullSettings = remoteSettingsAt > localSettingsAt
+        val pullLibrary = remoteLibAt > localLibAt
+        val push = localSettingsAt > remoteSettingsAt || localLibAt > remoteLibAt
+        return Plan(pullSettings, pullLibrary, push)
     }
 }

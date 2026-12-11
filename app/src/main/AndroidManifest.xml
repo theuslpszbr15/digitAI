@@ -23,6 +23,10 @@
 
     <!-- Android 11+ package visibility: lets open_app/list_apps see launchable apps. -->
     <queries>
+        <!-- Ler em voz alta e modo carro: the phone's text-to-speech engine. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -149,6 +153,26 @@
             android:exported="true"
             android:icon="@drawable/ic_notification"
             android:label="Circular"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ui.TranslateTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Traduzir a tela"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ui.ReadAloudTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Ler em voz alta"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

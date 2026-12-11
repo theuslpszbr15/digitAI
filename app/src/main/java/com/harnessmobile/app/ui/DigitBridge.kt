@@ -210,8 +210,15 @@ class DigitBridge(
             "openKeyboardSettings" -> activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "mirrorStart" -> {
                 if (com.harnessmobile.app.device.HarnessAccessibilityService.instance == null) throw IllegalStateException("Ligue a Acessibilidade do Digit para espelhar a tela")
-                if (com.harnessmobile.app.mirror.MirrorServer.localAddress() == null) throw IllegalStateException("Conecte o celular a uma rede Wi-Fi para espelhar a tela")
+                val remote = app.settings.settings.value.mirrorRemote
+                if (!remote && com.harnessmobile.app.mirror.MirrorServer.localAddress() == null) throw IllegalStateException("Conecte o celular a uma rede Wi-Fi para espelhar a tela, ou ligue “Fora de casa”")
+                if (remote && app.settings.cloudToken == null) throw IllegalStateException("Para usar fora de casa, entre na sua conta em Configurações › Conta")
                 com.harnessmobile.app.mirror.MirrorService.start(activity)
+            }
+            "setMirrorRemote" -> {
+                val on = a.b("on") == true
+                if (on && app.settings.cloudToken == null) throw IllegalStateException("Entre na sua conta em Configurações › Conta primeiro")
+                app.settings.update { it.copy(mirrorRemote = on) }
             }
             "mirrorStop" -> com.harnessmobile.app.mirror.MirrorService.stop(activity)
             "subagentPause" -> com.harnessmobile.app.agent.SubAgentBoard.pause(a.l("id") ?: 0, a.b("on") == true)
@@ -365,6 +372,9 @@ class DigitBridge(
                     runCostLimitUsd = a.d("runCostLimitUsd")?.coerceIn(0.0, 1000.0) ?: s.runCostLimitUsd,
                     dailyCostLimitUsd = a.d("dailyCostLimitUsd")?.coerceIn(0.0, 10_000.0) ?: s.dailyCostLimitUsd,
                     bubbleEnabled = a.b("bubbleEnabled") ?: s.bubbleEnabled,
+                    bubbleColor = a.s("bubbleColor")?.takeIf { com.harnessmobile.app.device.BubbleStyle.color(it) != null } ?: s.bubbleColor,
+                    bubbleSize = a.s("bubbleSize")?.uppercase()?.takeIf { it in setOf("P", "M", "G") } ?: s.bubbleSize,
+                    bubbleShows = (a["bubbleShows"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.filter { it in setOf("acao", "tokens", "passo", "app") }?.distinct() ?: s.bubbleShows,
                     autoOffInBanks = a.b("autoOffInBanks") ?: s.autoOffInBanks,
                     localOnly = a.b("localOnly") ?: s.localOnly,
                     autoMemory = a.b("autoMemory") ?: s.autoMemory,
@@ -435,6 +445,38 @@ class DigitBridge(
             }
             "editLast" -> session.regenerate(a.s("text"))
             "explainScreen" -> com.harnessmobile.app.agent.DigitActions.explainScreen(activity)
+            "translateScreen" -> { activity.runOnUiThread { activity.moveTaskToBack(true) }; scope.launch { kotlinx.coroutines.delay(900); com.harnessmobile.app.device.ScreenText.translateFromOutside(activity.applicationContext) } }
+            "readAloud" -> return JsonPrimitive(com.harnessmobile.app.device.ScreenText.readAloud(activity.applicationContext, a.s("text")?.takeIf { it.isNotBlank() }))
+            "stopReading" -> com.harnessmobile.app.device.ScreenText.stopReading()
+            "readScreenAloud" -> { activity.runOnUiThread { activity.moveTaskToBack(true) }; scope.launch { kotlinx.coroutines.delay(900); com.harnessmobile.app.device.ScreenText.readAloud(activity.applicationContext) } }
+            "pcPair" -> scope.launch {
+                val result = runCatching { app.pc.pair(a.s("address").orEmpty(), a.s("code").orEmpty(), "${Build.MANUFACTURER} ${Build.MODEL}") }
+                push("pcPair", buildJsonObject {
+                    result.onSuccess { r ->
+                        put("ok", r == com.harnessmobile.app.pc.PcLink.Pairing.APPROVED)
+                        put("message", when (r) {
+                            com.harnessmobile.app.pc.PcLink.Pairing.APPROVED -> "Conectado ao ${app.pc.name}"
+                            com.harnessmobile.app.pc.PcLink.Pairing.WRONG_CODE -> "Código errado. Confira o código na janela do Digit PC"
+                            com.harnessmobile.app.pc.PcLink.Pairing.LOCKED -> "Muitas tentativas erradas. Espere 10 minutos"
+                            com.harnessmobile.app.pc.PcLink.Pairing.DENIED -> "O PC não permitiu (ninguém tocou em Sim, ou tocaram em Não)"
+                        })
+                    }.onFailure { put("ok", false); put("message", it.message ?: "Não consegui conectar") }
+                })
+            }
+            "pcFrame" -> scope.launch {
+                val r = runCatching { app.pc.frame() }
+                push("pcFrame", buildJsonObject {
+                    r.onSuccess { f ->
+                        if (f == null) put("hidden", true)
+                        else { put("image", "data:image/jpeg;base64," + android.util.Base64.encodeToString(f.jpeg, android.util.Base64.NO_WRAP)); put("width", f.width); put("height", f.height) }
+                    }.onFailure { put("error", it.message ?: "PC não respondeu") }
+                })
+            }
+            "pcInput" -> scope.launch {
+                val action = a["action"] as? JsonObject ?: return@launch
+                runCatching { app.pc.input(action) }.onSuccess { if (it != "ok") toast(it) }.onFailure { toast(it.message ?: "PC não respondeu") }
+            }
+            "pcDisconnect" -> scope.launch { app.pc.disconnect() }
             "openNotifAccess" -> activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "requestMic" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41) }
             "requestLocation" -> activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 42) }
@@ -925,7 +967,8 @@ class DigitBridge(
             putJsonObject("mirror") {
                 put("running", m.running); put("address", m.address); put("code", m.code); put("error", m.error)
                 put("pendingIp", m.pendingIp); put("pendingId", m.pendingId)
-                putJsonArray("clients") { m.clients.forEach { add(JsonPrimitive(it)) } }
+                putJsonArray("clients") { m.clients.forEach { add(JsonPrimitive(if (it.startsWith("internet:")) "pela internet" else it)) } }
+                put("remote", m.remote); put("remoteConnected", m.remoteConnected); put("remotePage", m.remotePage); put("remoteError", m.remoteError)
             }
         }
         put("step", session.currentStep)
@@ -1062,6 +1105,12 @@ class DigitBridge(
             put("spentTodayUsd", runCatching { app.runs.spentToday() }.getOrDefault(0.0))
             put("usageToday", usageToday(null))
             put("bubbleEnabled", s.bubbleEnabled)
+            putJsonObject("pc") { put("host", s.pcHost.removePrefix("http://")); put("name", s.pcName); put("paired", app.pc.paired); put("download", com.harnessmobile.app.pc.PcLink.DOWNLOAD) }
+            put("mirrorRemote", s.mirrorRemote)
+            put("cloudSignedIn", app.settings.cloudToken != null && s.cloudUrl.startsWith("https://"))
+            put("bubbleColor", s.bubbleColor)
+            put("bubbleSize", s.bubbleSize)
+            putJsonArray("bubbleShows") { s.bubbleShows.forEach { add(JsonPrimitive(it)) } }
             put("autoOffInBanks", s.autoOffInBanks)
             put("localOnly", s.localOnly)
             put("autoMemory", s.autoMemory)
