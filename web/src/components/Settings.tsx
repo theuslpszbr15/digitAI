@@ -49,6 +49,9 @@ const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) =>
   { key: 'perms', label: 'Aparelho', icon: 'phone', sub: (s) => `Permissões, privacidade e versão ${s.version}` },
 ];
 
+/** The Digit sync Worker; accounts can still point at a self-hosted one. */
+const DEFAULT_CLOUD = 'https://digit-sync.dynamic-island-relay.workers.dev';
+
 /** Lets the Android back button leave a section before closing the sheet. */
 export const sheetNav: { back: (() => boolean) | null } = { back: null };
 
@@ -616,7 +619,7 @@ function MoneyLimits({ settings }: { settings: Settings }) {
 
 function Account({ settings }: { settings: Settings }) {
   const cloud = settings.cloud;
-  const [url, setUrl] = useState(cloud.url);
+  const [url, setUrl] = useState(cloud.url || DEFAULT_CLOUD);
   const [email, setEmail] = useState(cloud.email ?? '');
   const [password, setPassword] = useState('');
   const [invite, setInvite] = useState('');
@@ -677,10 +680,10 @@ function Account({ settings }: { settings: Settings }) {
   return (
     <div className="form">
       <p className="muted">
-        Use o servidor de sincronização do Digit na sua conta Cloudflare (pasta <code>cloud/</code> do projeto). Assim suas conversas aparecem em outros aparelhos.
+        A conta guarda suas conversas e configurações na nuvem do Digit, para aparecerem em outro celular. É opcional: sem conta, tudo continua funcionando só neste aparelho. Não é uma conta da Cloudflare; você só cria e-mail e senha aqui.
       </p>
       <Tabs value={mode} options={[{ key: 'login', label: 'Entrar' }, { key: 'create', label: 'Criar conta' }]} onChange={setMode} />
-      <Field label="Servidor" hint="Ex.: https://digit-sync.seu-usuario.workers.dev">
+      <Field label="Servidor" hint="Já vem preenchido com o servidor do Digit. Só troque se você publicou o seu próprio">
         <input className="mono" value={url} inputMode="url" autoCapitalize="off" spellCheck={false} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
       </Field>
       <Field label="E-mail"><input type="email" value={email} autoCapitalize="off" onChange={(e) => setEmail(e.target.value)} /></Field>
@@ -688,7 +691,7 @@ function Account({ settings }: { settings: Settings }) {
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       {mode === 'create' && (
-        <Field label="Código de convite" hint="Só se o servidor exigir; quem publicou o Worker define">
+        <Field label="Código de convite" hint="O servidor do Digit é fechado: peça o código a quem cuida dele. Para entrar numa conta que já existe, não precisa">
           <input className="mono" value={invite} autoCapitalize="off" spellCheck={false} onChange={(e) => setInvite(e.target.value)} />
         </Field>
       )}

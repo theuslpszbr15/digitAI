@@ -4,6 +4,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.20.1] — 2026-12-11
+
+### Corrigido
+- Conta: o endereço do servidor do Digit já vem preenchido, e a tela explica que não é uma conta da Cloudflare e para que serve o código de convite.
 ## [0.20.0] — 2026-12-11
 
 ### Novo
