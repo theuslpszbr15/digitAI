@@ -101,6 +101,58 @@ class MainActivity : ComponentActivity() {
     fun exportConversations() = exportLauncher.launch("digit-conversas-${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())}.json")
     fun importConversations() = importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
 
+    /** "Mandar para o PC": copies of the chosen files go to the folder the computer page lists. */
+    private val pcFilesPicker =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isEmpty()) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val dir = com.harnessmobile.app.mirror.MirrorService.outbox(application as com.harnessmobile.app.HarnessApp)
+                var ok = 0
+                uris.forEach { uri ->
+                    runCatching {
+                        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }?.let(com.harnessmobile.app.mirror.MirrorServer::safeName) ?: "arquivo-${System.currentTimeMillis()}"
+                        contentResolver.openInputStream(uri)!!.use { input -> java.io.File(dir, name).outputStream().use { input.copyTo(it) } }
+                        ok++
+                    }
+                }
+                push("toast", buildJsonObject { put("message", if (ok == 0) "Não consegui copiar os arquivos" else "$ok arquivo${if (ok > 1) "s" else ""} pronto${if (ok > 1) "s" else ""} para baixar no PC") })
+                pushSettings()
+            }
+        }
+
+    fun pickFilesForPc() = pcFilesPicker.launch(arrayOf("*/*"))
+
+    /** Backup: settings, routines, shortcuts, skills, memory and lessons in one file, never the API keys or tokens. */
+    private val backupExport =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val message = runCatching {
+                    contentResolver.openOutputStream(uri)!!.use { it.write(com.harnessmobile.app.data.Backup.export(application as com.harnessmobile.app.HarnessApp).toByteArray()) }
+                    "Backup salvo. Chaves de API e tokens não vão no arquivo."
+                }.getOrElse { "Não consegui salvar o backup: ${it.message}" }
+                push("toast", buildJsonObject { put("message", message) })
+            }
+        }
+
+    private val backupImport =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val message = runCatching {
+                    val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                    com.harnessmobile.app.data.Backup.import(application as com.harnessmobile.app.HarnessApp, text)
+                }.getOrElse { "Não consegui ler o backup: ${it.message}" }
+                push("toast", buildJsonObject { put("message", message) })
+                pushSettings()
+            }
+        }
+
+    fun exportBackup() = backupExport.launch("digit-backup-${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())}.json")
+    fun importBackup() = backupImport.launch(arrayOf("application/json", "text/plain", "*/*"))
+
     /** Share sheet and the quick tile: only prefill the composer, never start the agent by themselves. */
     private fun handleIncoming(intent: Intent?) {
         if (intent == null || !::bridge.isInitialized) return
@@ -213,7 +265,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             merge(
                 session.items, session.running, session.status, session.pendingApproval, session.conversations,
-                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun, session.queue, session.memorySuggestions, session.outcome, com.harnessmobile.app.mirror.MirrorService.status, com.harnessmobile.app.agent.SubAgentBoard.cards,
+                session.currentId, session.sync, session.question, session.todos, session.plan, session.paused, session.tokens, session.lastRun, session.queue, session.memorySuggestions, session.shortcutOffer, session.outcome, com.harnessmobile.app.mirror.MirrorService.status, com.harnessmobile.app.agent.SubAgentBoard.cards,
             )
                 .debounce(40)
                 .collect { pushState() }

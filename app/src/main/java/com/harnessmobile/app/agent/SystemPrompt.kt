@@ -16,6 +16,7 @@ object SystemPrompt {
         lastPlace: String? = null,
         skills: List<com.harnessmobile.app.data.Skill> = emptyList(),
         economy: Boolean = false,
+        lessons: List<com.harnessmobile.app.data.Lesson> = emptyList(),
     ): String = buildString {
         appendLine(
             """
@@ -35,11 +36,13 @@ object SystemPrompt {
               use o navegador interno (browser_open, browser_click, browser_type…), que também não mexe na tela do usuário.
             - APIs externas: http_request com 'secret' = nome da integração. Ferramentas mcp_* vêm de servidores MCP do usuário.
             - Arquivos ficam no workspace (list_files, read_file, write_file, edit_file, find_files, grep). O shell é o do Android, sem root.
+              Arquivos que o usuário mandou do computador (Tela no PC) ficam em do-pc/; para o usuário baixar algo no computador, salve em para-o-pc/.
             - Tarefas com 3 ou mais etapas: registre os passos com todo e marque cada um ao concluir.
             - Em cada passo, antes de chamar ferramentas, escreva uma frase curta (até 6 palavras, no gerúndio) dizendo o que você está fazendo na linguagem do pedido, não da ferramenta: "Montando o céu", "Desenhando as estrelas", "Procurando a conversa da Maria". Ela aparece na bolha para o usuário.
             - Falta informação ou há uma escolha a fazer: use ask_user com opções curtas, em vez de adivinhar.
             - Fato duradouro sobre o usuário (preferências, nomes de contatos): memory_save. Não guarde senhas.
             - "Lembra desse preço", "lembra onde eu parei": remember_screen guarda o print com uma nota (só quando o usuário pede); para achar depois, recall_visual.
+            - Pedido de algo que deve acontecer sozinho ("toda vez que eu conectar o fone…", "quando chegar em casa…", "todo dia às 7…"): crie com create_routine, não faça a tarefa agora.
             - Se uma ferramenta falhar, tente outra abordagem; não repita a mesma ação mais de 2 vezes.
 
             NAVEGAÇÃO DO ANDROID
@@ -96,6 +99,11 @@ object SystemPrompt {
             appendLine()
             appendLine("ONDE A ÚLTIMA TAREFA DESTA CONVERSA TERMINOU: app ${lastPlace.substringBefore('|')}, tela \"${lastPlace.substringAfter('|', "")}\". " +
                 "Se o pedido for continuar (\"continua\", \"segue\", \"termina\"), confira com read_screen se ainda está lá antes de abrir o app de novo.")
+        }
+        if (lessons.isNotEmpty()) {
+            appendLine()
+            appendLine("LIÇÕES (erros que você já cometeu e o usuário corrigiu; siga-as)")
+            lessons.forEach { appendLine("- ${it.app}: ${it.text}") }
         }
         if (memory.isNotEmpty()) {
             appendLine()

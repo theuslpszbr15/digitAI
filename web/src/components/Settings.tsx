@@ -12,18 +12,24 @@ import { RoutinesPanel } from './Routines';
 import { StorePanel } from './Store';
 import { CostsPanel } from './Costs';
 import { HibernatePanel } from './Hibernate';
+import { FeaturesPanel, LessonsGroup } from './Features';
 import { ProjectsPanel, Triggers } from './Projects';
 import { ease } from './Message';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
 
-export type Tab = 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
+export type Tab = 'features' | 'models' | 'tools' | 'integrations' | 'agent' | 'schedule' | 'account' | 'perms' | 'browser' | 'shortcuts' | 'projects' | 'skills' | 'evals' | 'pc' | 'routines' | 'store' | 'costs' | 'hibernate';
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
 type IconName = keyof typeof Icon;
 const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
+  { key: 'features', label: 'Recursos e permissões', icon: 'check', sub: (s) => {
+    const p = s.permissions;
+    const missing = [p.accessibilityConnected, p.notifications, s.notifAccess, s.micGranted, s.locationGranted, p.usage, s.exactAlarms].filter((x) => !x).length;
+    return missing ? `${missing} desligada${missing > 1 ? 's' : ''} · onde fica cada coisa` : 'Tudo ligado · teclado, widgets, backup';
+  } },
   { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
   { key: 'projects', label: 'Projetos', icon: 'file', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? `${s.projects?.length ?? 0} projeto(s)` },
   { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
@@ -107,6 +113,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
                   })}
                 </nav>
               )}
+              {tab === 'features' && <FeaturesPanel settings={settings} go={openTab} />}
               {tab === 'models' && <Models settings={settings} />}
               {tab === 'tools' && <Tools settings={settings} />}
               {tab === 'integrations' && <Integrations settings={settings} />}
@@ -120,7 +127,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
         {tab === 'skills' && <SkillsPanel settings={settings} />}
         {tab === 'evals' && <EvalsPanel settings={settings} />}
         {tab === 'pc' && <MirrorPanel />}
-        {tab === 'routines' && <RoutinesPanel settings={settings} />}
+        {tab === 'routines' && <RoutinesPanel settings={settings} onClose={onClose} />}
         {tab === 'store' && <StorePanel />}
         {tab === 'costs' && <CostsPanel />}
         {tab === 'hibernate' && <HibernatePanel settings={settings} />}
@@ -581,6 +588,7 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
           </div>
         )}
       </Group>
+      <LessonsGroup />
       <VisualMemoryPanel />
       <p className="muted small mono">{settings.workspace}</p>
     </div>

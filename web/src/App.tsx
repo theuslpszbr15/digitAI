@@ -210,6 +210,7 @@ export default function App() {
                     <small>{s.s}</small>
                   </motion.button>
                 ))}
+                <button className="link-btn small features-link" onClick={() => setSheet({ tab: 'features' })}>Ver tudo o que o Digit faz e o que falta ligar</button>
               </div>
             )}
           </motion.section>
@@ -340,6 +341,7 @@ export default function App() {
             <button className="link-btn small" onClick={() => call('acceptMemory', {})}>Não lembrar</button>
           </div>
         )}
+        {state.shortcutOffer && !state.running && <ShortcutOfferCard offer={state.shortcutOffer} />}
         {(state.queue?.length ?? 0) > 0 && (
           <div className="queue-bar mono">
             Na fila: {state.queue!.length} · {state.queue![0].slice(0, 40)}{state.queue!.length > 1 ? '…' : ''}
@@ -529,6 +531,24 @@ function SetupRow({ done, title, sub, onClick }: { done: boolean; title: string;
       </span>
       {!done && <Icon.chevron width={16} height={16} />}
     </button>
+  );
+}
+
+/** "Você fez isso 3 vezes": name the route and it becomes a shortcut of yours (widget, instant replay). */
+function ShortcutOfferCard({ offer }: { offer: { id: string; name: string; app: string; times: number } }) {
+  const [name, setName] = useState(offer.name);
+  useEffect(() => setName(offer.name), [offer.id, offer.name]);
+  return (
+    <div className="mem-suggest">
+      <div className="mem-row">
+        <span>Você fez este caminho {offer.times} vezes{offer.app ? ` no ${offer.app}` : ''}. Salvar como atalho?</span>
+      </div>
+      <input className="offer-name" value={name} aria-label="Nome do atalho" onChange={(e) => setName(e.target.value)} />
+      <div className="mem-row">
+        <button className="chip" onClick={() => call('answerShortcutOffer', { save: true, name })}>Salvar atalho</button>
+        <button className="link-btn small" onClick={() => call('answerShortcutOffer', { save: false })}>Agora não</button>
+      </div>
+    </div>
   );
 }
 

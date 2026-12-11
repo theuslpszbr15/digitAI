@@ -41,6 +41,10 @@ data class Shortcut(
     val source: String = "auto",
     /** False for shortcuts installed from the Loja: the first replay asks the user before any step runs. */
     val trusted: Boolean = true,
+    /** Times the agent walked exactly this path (automatic saves merge into one shortcut). */
+    val seen: Int = 1,
+    /** The "Salvar como atalho?" offer was already shown for this path (accepted or dismissed). */
+    val offered: Boolean = false,
 ) {
     val needsReview get() = failures >= 3
 }
@@ -86,6 +90,25 @@ object ShortcutRules {
 
     /** Two paths are the same when their steps match; then the newer name wins and the counts add up. */
     fun sameSteps(a: Shortcut, b: Shortcut) = a.steps == b.steps
+
+    /** The route of a path, ignoring waits and what was typed: "abrir Alight Motion, tocar Paisagem" twice is the same route. */
+    fun pathKey(s: Shortcut): List<String> = s.steps.filter { it.tool !in setOf("wait", "wait_for_text") }.map { step ->
+        if (step.tool == "type_text") "type_text:" + ((step.args["field"] as? JsonPrimitive)?.contentOrNull ?: "") else step.tool + ":" + step.args.toString()
+    }
+
+    const val OFFER_AFTER = 3
+
+    /**
+     * After [saved] was stored automatically: the number of times its route was walked, when it reached [OFFER_AFTER]
+     * and the user has not named it nor answered the offer yet; null otherwise.
+     */
+    fun offer(all: List<Shortcut>, saved: Shortcut): Int? {
+        if (saved.source != "auto" || saved.offered) return null
+        val key = pathKey(saved)
+        val same = all.filter { pathKey(it) == key }
+        if (same.any { it.source != "auto" || it.offered }) return null
+        return same.sumOf { it.seen }.takeIf { it >= OFFER_AFTER }
+    }
 
     /** Removes "Fiz certo"-style noise from a prompt to name an automatic shortcut. */
     fun nameFrom(prompt: String) = prompt.trim().lineSequence().first().replace(Regex("\\s+"), " ").take(60).trimEnd('.', '!', '?')
@@ -149,9 +172,25 @@ class ShortcutStore(private val file: File) {
     @Synchronized fun save(s: Shortcut): Shortcut {
         val list = _all.value
         val same = list.firstOrNull { ShortcutRules.sameSteps(it, s) }
-        val stored = same?.copy(name = if (s.source == "auto" && same.source != "auto") same.name else s.name, failures = 0) ?: s
+        val stored = same?.copy(name = if (s.source == "auto" && same.source != "auto") same.name else s.name, failures = 0, seen = same.seen + 1) ?: s
         write(listOf(stored) + list.filterNot { it.id == same?.id }.take(199))
         return stored
+    }
+
+    /** "Salvar como atalho": the route becomes a named shortcut of the user's (it goes to the widget and is never offered again). */
+    @Synchronized fun promote(id: String, name: String): Shortcut? {
+        val s = _all.value.firstOrNull { it.id == id } ?: return null
+        val key = ShortcutRules.pathKey(s)
+        val named = s.copy(name = name.trim().take(80).ifBlank { s.name }, source = "usuário", offered = true, uses = maxOf(s.uses, 1), lastUsed = System.currentTimeMillis())
+        // Near copies of the same route (other typed text) go away: one named shortcut stands for them.
+        write(listOf(named) + _all.value.filterNot { it.id == id || (it.source == "auto" && ShortcutRules.pathKey(it) == key) })
+        return named
+    }
+
+    /** "Agora não": this route is not offered again. */
+    fun dismissOffer(id: String) {
+        val key = _all.value.firstOrNull { it.id == id }?.let(ShortcutRules::pathKey) ?: return
+        write(_all.value.map { if (ShortcutRules.pathKey(it) == key) it.copy(offered = true) else it })
     }
 
     fun delete(id: String) = write(_all.value.filterNot { it.id == id })

@@ -12,3 +12,5 @@ app/src/main/assets/web/
 cloud/node_modules/
 cloud/.wrangler/
 cloud/wrangler.local.toml
+web/smoke-out/
+tools/emu-out/

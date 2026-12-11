@@ -153,6 +153,35 @@ export function MirrorPanel() {
         <button className="btn primary" onClick={() => setConfirming(true)}>Espelhar no PC</button>
       )}
       {m?.error && <p className="small bad">{m.error}</p>}
+      <Group title="O que dá para fazer no computador">
+        <ul className="policy-list small pad">
+          <li>Ver a tela ao vivo, clicar, arrastar e usar Voltar, Início e Recentes</li>
+          <li>Pedir ao Digit pela caixa “Peça ao Digit”, digitando no teclado do PC</li>
+          <li>Arrastar arquivos para a página: eles chegam em Downloads/Digit no celular</li>
+          <li>Baixar no PC os arquivos que você mandar daqui (abaixo)</li>
+        </ul>
+      </Group>
+      <OutboxGroup />
     </div>
+  );
+}
+
+/** Files waiting to be downloaded on the computer page (workspace/para-o-pc). */
+function OutboxGroup() {
+  const [files, setFiles] = useState<{ name: string; size: number }[]>([]);
+  const load = () => { try { setFiles(call<{ name: string; size: number }[]>('mirrorOutbox') ?? []); } catch { /* none */ } };
+  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t); }, []);
+  const size = (n: number) => n < 1_048_576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1_048_576).toFixed(1).replace('.', ',')} MB`;
+  return (
+    <Group title="Mandar para o PC">
+      <p className="muted small pad">Escolha arquivos do celular; eles aparecem na página do computador para baixar. O agente também pode deixar arquivos aqui</p>
+      {files.map((f) => (
+        <div key={f.name} className="row">
+          <div className="row-main"><span>{f.name}</span><small className="mono">{size(f.size)}</small></div>
+          <button className="icon-btn" aria-label={`Tirar ${f.name}`} onClick={() => { call('mirrorOutboxDelete', { name: f.name }); load(); }}><Icon.trash width={18} height={18} /></button>
+        </div>
+      ))}
+      <div className="row-actions pad"><button className="btn" onClick={() => call('mirrorSendFiles')}>Escolher arquivos</button></div>
+    </Group>
   );
 }

@@ -114,6 +114,15 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/digit_widget" />
         </receiver>
+        <receiver
+            android:name=".ui.RoutinesWidget"
+            android:exported="false"
+            android:label="Rotinas do Digit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/routines_widget" />
+        </receiver>
         <service
             android:name=".ui.ExplainTileService"
             android:exported="true"

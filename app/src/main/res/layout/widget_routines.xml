@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/wr_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Rotinas do Digit"
+        android:textColor="#FFF2F2F2"
+        android:textSize="14sp" />
+
+    <TextView android:id="@+id/wr_1" style="@style/WidgetShortcut" />
+    <TextView android:id="@+id/wr_2" style="@style/WidgetShortcut" />
+    <TextView android:id="@+id/wr_3" style="@style/WidgetShortcut" />
+    <TextView android:id="@+id/wr_4" style="@style/WidgetShortcut" />
+
+    <TextView
+        android:id="@+id/wr_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Crie uma rotina em Configurações › Rotinas"
+        android:textColor="#FF8A8A90"
+        android:textSize="12sp" />
+</LinearLayout>

@@ -4,6 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.20.0] — 2026-12-11
+
+### Novo
+- **Rotina falando**: peça no chat ou pelo microfone (“toda vez que eu conectar o fone, dá play no Spotify”) e o agente monta os blocos com `create_routine`. A rotina chega pausada em Rotinas para você conferir e ativar. Botão **Criar falando** na tela de Rotinas.
+- **Aprender com o erro**: quando você corrige o agente (“não, é o outro botão”, ou durante a tarefa) e ela dá certo, ele grava uma lição curta para aquele app e segue nas próximas vezes. Aparece no chat e fica em Agente › Lições, com lixeira.
+- **Atalho sugerido**: depois de fazer o mesmo caminho 3 vezes, o Digit pergunta se quer salvar como atalho, com nome editável. O atalho vai para o widget e repete em segundos.
+- **Telas sem botões legíveis** (jogos, Alight Motion, apps em Flutter): `read_screen` já manda o print junto quando o modelo enxerga imagens, em vez de tocar no escuro.
+- **Tela no PC**: caixa **Peça ao Digit** na página do computador; arraste arquivos para a página e eles chegam em Downloads/Digit (até 500 MB; até 20 MB também ficam para o agente em `do-pc/`). Em Tela no PC › **Mandar para o PC**, escolha arquivos do celular para baixar no computador.
+- **Widget de rotinas**: suas rotinas na tela inicial, cada uma com um toque (ações de alto risco continuam pedindo aprovação).
+- **Recursos e permissões** (primeiro item das Configurações): cada permissão com o que ela libera e um botão para ligar, o passo a passo do teclado do Digit, onde fica cada recurso, adicionar widgets e backup. Link “Ver tudo o que o Digit faz” na tela inicial do chat.
+- **Backup**: salva configurações, modelos, rotinas, atalhos, skills, memória e lições num arquivo; restaurar adiciona sem apagar o que existe e deixa as rotinas pausadas. Chaves de API, tokens e login da nuvem não vão no arquivo.
+- **Teste antes de publicar**: `npm run smoke` (em `web/`) abre todas as seções das Configurações no tamanho de celular e falha se alguma abrir fora do topo ou der erro; `tools\emu-smoke.ps1` instala no emulador, abre o app e falha se ele cair.
 ## [0.19.2] — 2026-12-10
 
 ### Melhorado

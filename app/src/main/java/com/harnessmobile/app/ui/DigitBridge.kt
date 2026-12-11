@@ -156,6 +156,18 @@ class DigitBridge(
             "dismissVerdict" -> session.dismissVerdict()
             "exportConversations" -> activity.runOnUiThread { activity.exportConversations() }
             "importConversations" -> activity.runOnUiThread { activity.importConversations() }
+            "exportBackup" -> activity.runOnUiThread { activity.exportBackup() }
+            "pinWidget" -> {
+                val manager = activity.getSystemService(android.appwidget.AppWidgetManager::class.java)
+                val cls = if (a.s("kind") == "routines") RoutinesWidget::class.java else DigitWidget::class.java
+                if (!manager.isRequestPinAppWidgetSupported) throw IllegalStateException("Esta tela inicial não aceita adicionar pelo app: segure num espaço vazio da tela inicial › Widgets › Digit")
+                manager.requestPinAppWidget(android.content.ComponentName(activity, cls), null, null)
+            }
+            "importBackup" -> activity.runOnUiThread { activity.importBackup() }
+            "mirrorSendFiles" -> activity.runOnUiThread { activity.pickFilesForPc() }
+            "mirrorOutbox" -> return JsonArray(com.harnessmobile.app.mirror.MirrorService.outbox(app).listFiles().orEmpty().filter { it.isFile }
+                .sortedByDescending { it.lastModified() }.map { f -> buildJsonObject { put("name", f.name); put("size", f.length()) } })
+            "mirrorOutboxDelete" -> com.harnessmobile.app.mirror.MirrorServer.safeName(a.s("name").orEmpty())?.let { java.io.File(com.harnessmobile.app.mirror.MirrorService.outbox(app), it).delete() }
             "clearMemory" -> app.memory.facts.value.forEach { app.memory.remove(it.id) }
             "visualList" -> return JsonArray(app.visual.all.value.reversed().map { m ->
                 buildJsonObject {
@@ -405,6 +417,12 @@ class DigitBridge(
             "enqueue" -> session.enqueue(a.s("text").orEmpty())
             "clearQueue" -> session.clearQueue()
             "acceptMemory" -> session.acceptMemory(a.s("text"))
+            "answerShortcutOffer" -> session.answerShortcutOffer(a.b("save") == true, a.s("name"))
+            "lessons" -> return JsonArray(app.lessons.all.value.reversed().map { l ->
+                buildJsonObject { put("id", l.id); put("app", l.app); put("text", l.text); put("createdAt", l.createdAt) }
+            })
+            "lessonDelete" -> app.lessons.remove(a.s("id").orEmpty())
+            "lessonClear" -> app.lessons.clear()
             "searchConversations" -> return JsonArray(app.session.searchConversations(a.s("query").orEmpty()).map { (m, snip) ->
                 buildJsonObject { put("id", m.id); put("title", m.title); put("updatedAt", m.updatedAt); put("snippet", snip) }
             })
@@ -894,6 +912,7 @@ class DigitBridge(
         put("outcomeKind", session.outcome.value?.kind)
         putJsonArray("queue") { session.queue.value.forEach { add(JsonPrimitive(it)) } }
         putJsonArray("memorySuggestions") { session.memorySuggestions.value.forEach { add(JsonPrimitive(it)) } }
+        session.shortcutOffer.value?.let { o -> put("shortcutOffer", buildJsonObject { put("id", o.id); put("name", o.name); put("app", o.app); put("times", o.times) }) }
         putJsonArray("subagents") {
             com.harnessmobile.app.agent.SubAgentBoard.cards.value.forEach { c ->
                 addJsonObject {
@@ -1101,6 +1120,11 @@ class DigitBridge(
                 put("accessibility", isAccessibilityEnabled())
                 put("accessibilityConnected", HarnessAccessibilityService.instance != null)
                 put("notifications", notificationsAllowed())
+                put("usage", runCatching { com.harnessmobile.app.hibernate.Hibernator.usageGranted(activity) }.getOrDefault(false))
+                put("keyboardActive", Settings.Secure.getString(activity.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith(activity.packageName + "/"))
+                put("widgets", android.appwidget.AppWidgetManager.getInstance(activity).let { m ->
+                    m.getAppWidgetIds(android.content.ComponentName(activity, DigitWidget::class.java)).size + m.getAppWidgetIds(android.content.ComponentName(activity, RoutinesWidget::class.java)).size
+                })
             }
             put("version", BuildConfig.VERSION_NAME)
             put("voiceAvailable", activity.voiceAvailable())

@@ -21,7 +21,7 @@ type Draft = { id: string; name: string; trigger: RoutineTrigger; actions: (Rout
 let keySeq = 1;
 
 /** Configurações › Rotinas: trigger + action blocks; each routine shows what it will do and starts paused. */
-export function RoutinesPanel({ settings }: { settings: Settings }) {
+export function RoutinesPanel({ settings, onClose }: { settings: Settings; onClose?: () => void }) {
   const routines = settings.routines ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [apps, setApps] = useState<{ pkg: string; label: string }[]>([]);
@@ -55,6 +55,16 @@ export function RoutinesPanel({ settings }: { settings: Settings }) {
         </div>
       ))}
       <button className="btn primary" onClick={() => setDraft({ id: '', name: '', trigger: { kind: 'time', time: '08:00', days: [], ssid: '', app: '', text: '' }, actions: [] })}>Nova rotina</button>
+      {onClose && (
+        <>
+          <button className="btn" onClick={() => {
+            onClose();
+            window.digit.receive('voice', { text: 'Cria uma rotina:' });
+            if (settings.voiceAvailable) setTimeout(() => call('voiceInput'), 300);
+          }}><Icon.mic width={16} height={16} /> Criar falando</button>
+          <p className="muted small">Diga, por exemplo, “toda vez que eu conectar o fone, dá play no Spotify”. O agente monta os blocos e a rotina chega aqui pausada para você conferir</p>
+        </>
+      )}
     </div>
   );
 }

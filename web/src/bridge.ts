@@ -16,6 +16,7 @@ export interface AgentState {
   outcomeKind?: string | null;
   queue?: string[];
   memorySuggestions?: string[];
+  shortcutOffer?: { id: string; name: string; app: string; times: number } | null;
   mirror?: MirrorStatus;
   subagents?: SubAgentCard[];
   step?: number;
@@ -116,7 +117,7 @@ export interface Settings {
     lastCheckAt: number;
     info?: { version: string; notes: string; sizeMb: number; sha256?: string | null; url?: string; fileName?: string };
   };
-  permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean };
+  permissions: { accessibility: boolean; accessibilityConnected: boolean; notifications: boolean; usage?: boolean; keyboardActive?: boolean; widgets?: number };
   version: string;
   voiceAvailable?: boolean;
   exactAlarms: boolean;
@@ -275,7 +276,7 @@ const mockSettings: Settings = {
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
   update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.19.2', workspace: '/data/.../workspace',
+  version: '0.20.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
 };
@@ -388,6 +389,12 @@ function mock(method: string, a: any): unknown {
     case 'searchConversations': return [];
     case 'saveArtifact': return 'artifacts/' + a.name;
     case 'enqueue': case 'clearQueue': case 'acceptMemory': return null;
+    case 'answerShortcutOffer': mockState.shortcutOffer = null; emit('state', mockState); return null;
+    case 'lessons': return [{ id: 'l1', app: 'Alight Motion', text: 'para criar camada toque no + no canto de baixo, não no menu', createdAt: Date.now() - 3_600_000 }];
+    case 'lessonDelete': case 'lessonClear': return null;
+    case 'mirrorOutbox': return [{ name: 'paisagem.mp4', size: 18_400_000 }];
+    case 'mirrorSendFiles': case 'mirrorOutboxDelete': case 'exportBackup': case 'importBackup': case 'pinWidget': return null;
+    case 'openKeyboardSettings': case 'pickKeyboard': case 'openNotifAccess': case 'requestMic': case 'requestNotifications': case 'openAppInfo': return null;
     case 'compactNow': setTimeout(() => emit('toast', { message: 'Compactada: ~38 mil → ~6 mil tokens' }), 600); return null;
     case 'mirrorStart':
       mockState.mirror = { running: true, address: 'http://192.168.0.23:8765', code: '482913', error: null, pendingIp: null, pendingId: null, clients: [] };

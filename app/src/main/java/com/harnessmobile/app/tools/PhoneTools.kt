@@ -25,7 +25,16 @@ private object ReadScreen : Tool {
         "Lê a tela atual como lista numerada de elementos ([índice] tipo \"texto\" @(x,y) flags). " +
             "Use antes de agir e depois para verificar. Os índices valem até a próxima leitura."
     override val parameters = schema {}
-    override suspend fun execute(args: JsonObject) = ToolOutput(HarnessAccessibilityService.require().readScreenCached())
+    override suspend fun execute(args: JsonObject): ToolOutput {
+        val service = HarnessAccessibilityService.require()
+        val text = service.readScreenCached()
+        if (!ScreenVision.blind(text) || text.startsWith("(tela igual")) return ToolOutput(text)
+        // Nearly nothing readable: look at the picture instead of tapping blind.
+        if (!RunFlags.vision) return ToolOutput(text + "\n[Esta tela quase não tem elementos legíveis (jogo, editor ou app em Canvas/Flutter), e o modelo atual não vê imagens. " +
+            "Use os poucos elementos acima, ou diga ao usuário para escolher um modelo com visão.]")
+        val (image, info) = runCatching { service.screenshot(maxSide = if (RunFlags.economy) 720 else 1280) }.getOrNull() ?: return ToolOutput(text)
+        return ToolOutput("$text\n[Esta tela quase não tem elementos legíveis, então a imagem dela vai junto. $info Toque com tap(x,y).]", image)
+    }
 }
 
 private object Screenshot : Tool {

@@ -9,6 +9,9 @@ import com.harnessmobile.app.linux.LinuxEnvironment
 import com.harnessmobile.app.schedule.ScheduleStore
 import com.harnessmobile.app.schedule.Scheduler
 import com.harnessmobile.app.update.Updater
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 class HarnessApp : Application() {
@@ -32,6 +35,8 @@ class HarnessApp : Application() {
         private set
     lateinit var visual: com.harnessmobile.app.data.VisualMemoryStore
         private set
+    lateinit var lessons: com.harnessmobile.app.data.LessonStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -39,6 +44,7 @@ class HarnessApp : Application() {
         updater = Updater(this)
         memory = MemoryStore(File(filesDir, "memory.json"))
         visual = com.harnessmobile.app.data.VisualMemoryStore(File(filesDir, "visual"))
+        lessons = com.harnessmobile.app.data.LessonStore(File(filesDir, "lessons.json"))
         schedule = ScheduleStore(File(filesDir, "schedule.json"))
         linux = LinuxEnvironment(this)
         browser = HeadlessBrowser(this)
@@ -46,6 +52,11 @@ class HarnessApp : Application() {
         shortcuts.onChange = { com.harnessmobile.app.ui.DigitWidget.refresh(this) }
         session = AgentSession(this)
         runs = com.harnessmobile.app.agent.RunHistory(this)
+        // The routines widget redraws whenever the list or its state changes, from the app, the agent or a backup.
+        kotlinx.coroutines.MainScope().launch {
+            settings.settings.map { s -> s.routines.map { Triple(it.id, it.name, it.enabled) } }.distinctUntilChanged()
+                .collect { runCatching { com.harnessmobile.app.ui.RoutinesWidget.refresh(this@HarnessApp) } }
+        }
         // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.
         Scheduler.rescheduleAll(this, catchUp = false)
     }

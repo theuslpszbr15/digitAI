@@ -76,4 +76,55 @@ class MirrorTest {
             assertEquals(1, taps.size)
         } finally { server.stop() }
     }
+
+    @Test
+    fun `the computer sends requests and files, and downloads only from the outbox, all behind the token`() {
+        val auth = MirrorAuth()
+        val asked = mutableListOf<String>()
+        val received = mutableMapOf<String, ByteArray>()
+        val outbox = java.nio.file.Files.createTempDirectory("outbox").toFile()
+        java.io.File(outbox, "foto.jpg").writeBytes(ByteArray(3000) { (it % 256).toByte() })
+        var pairId: String? = null
+        val server = MirrorServer(
+            auth, { ByteArray(0) }, { null }, { "{}" }, { "ok" }, { id, _ -> pairId = id },
+            ask = { asked += it; "Pedido enviado ao agente" },
+            files = { outbox.listFiles()!!.map { it.name to it.length() } },
+            openFile = { java.io.File(outbox, it).takeIf { f -> f.parentFile == outbox } },
+            receive = { name, data, _ -> received[name] = data.readBytes(); "Salvo" },
+        )
+        val base = server.start(port = java.net.ServerSocket(0).use { it.localPort }, bindTo = InetAddress.getLoopbackAddress())
+        try {
+            assertEquals(401, http("$base/ask", """{"text":"abre o spotify"}""").first)
+            assertEquals(401, http("$base/files").first)
+            http("$base/pair", """{"code":"${auth.code}"}""")
+            auth.decide(pairId!!, true)
+            val token = Regex("\"token\":\"(\\w+)\"").find(http("$base/pair/$pairId").second)!!.groupValues[1]
+
+            assertTrue(http("$base/ask", """{"text":"abre o spotify"}""", token).second.contains("Pedido enviado"))
+            assertEquals(listOf("abre o spotify"), asked)
+            assertTrue(http("$base/files", token = token).second.contains("\"foto.jpg\""))
+
+            val download = URL("$base/file?name=foto.jpg&t=$token").openConnection() as HttpURLConnection
+            assertEquals(3000, download.inputStream.use { it.readBytes() }.size)
+            assertTrue(download.getHeaderField("Content-Disposition").contains("foto.jpg"))
+            // A path that tries to leave the folder only ever names a file inside it.
+            assertEquals(404, http("$base/file?name=..%2F..%2Fsecret.txt&t=$token").first)
+
+            val body = ByteArray(200_000) { 7 }
+            val up = URL("$base/upload?name=..%2Fnotas%20do%20pc.pdf").openConnection() as HttpURLConnection
+            up.requestMethod = "POST"; up.doOutput = true; up.setFixedLengthStreamingMode(body.size); up.setRequestProperty("X-Digit-Token", token)
+            up.outputStream.use { it.write(body) }
+            assertEquals(200, up.responseCode)
+            assertEquals(body.size, received["notas do pc.pdf"]?.size)
+        } finally { server.stop(); outbox.deleteRecursively() }
+    }
+
+    @Test
+    fun `file names lose folders, control characters and leading dots`() {
+        assertEquals("a.txt", MirrorServer.safeName("../../a.txt"))
+        assertEquals("b.png", MirrorServer.safeName("C:\\Users\\x\\b.png"))
+        assertEquals("bashrc", MirrorServer.safeName(".bashrc"))
+        assertEquals(null, MirrorServer.safeName("../.."))
+        assertEquals(null, MirrorServer.safeName(""))
+    }
 }

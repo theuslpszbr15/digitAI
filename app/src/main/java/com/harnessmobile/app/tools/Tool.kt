@@ -24,6 +24,24 @@ class ToolException(message: String) : Exception(message)
 object RunFlags {
     /** Modo econômico: screenshots go out smaller. */
     @Volatile var economy = false
+    /** The model of this run reads images, so read_screen may attach a screenshot when the tree is nearly empty. */
+    @Volatile var vision = false
+}
+
+/** Screens the accessibility tree barely describes: games, canvas editors (Alight Motion), Flutter and Unity apps. */
+object ScreenVision {
+    private val ELEMENT = Regex("""^\s*\[\d+] \S+.*?(?: "[^"]+"| desc="[^"]+")""")
+
+    /** True when the app windows of a read_screen text hold fewer than [min] elements with a label. */
+    fun blind(screen: String, min: Int = 3): Boolean {
+        var inApp = false
+        var labelled = 0
+        for (line in screen.lineSequence()) {
+            if (line.startsWith("== ")) { inApp = line.startsWith("== Janela [app]"); continue }
+            if (inApp && ELEMENT.containsMatchIn(line)) labelled++
+        }
+        return labelled < min
+    }
 }
 
 interface Tool {

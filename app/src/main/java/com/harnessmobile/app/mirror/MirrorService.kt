@@ -67,6 +67,10 @@ class MirrorService : Service() {
             state = { stateJson(app) },
             input = { handleInput(it) },
             onPairRequest = { id, ip -> askOnPhone(id, ip) },
+            ask = { text -> askAgent(app, text) },
+            files = { outbox(app).listFiles().orEmpty().filter { it.isFile }.sortedByDescending { it.lastModified() }.take(200).map { it.name to it.length() } },
+            openFile = { name -> java.io.File(outbox(app), name).takeIf { it.parentFile == outbox(app) } },
+            receive = { name, data, size -> receiveFile(app, name, data, size) },
         )
         val address = try { s.start() } catch (e: Exception) {
             _status.value = Status(error = e.message ?: "Não consegui abrir a porta")
@@ -163,7 +167,43 @@ class MirrorService : Service() {
         }
     }
 
-    /** A computer typed the right code: it only gets in after Permitir on the phone. */
+    /** A request typed on the computer: a new task, or a correction when the agent is already working. */
+    private fun askAgent(app: HarnessApp, text: String): String {
+        val running = app.session.running.value
+        android.os.Handler(mainLooper).post { app.session.send(text) }
+        return if (running) "Correção enviada para a tarefa em andamento" else "Pedido enviado ao agente"
+    }
+
+    /**
+     * A file from the computer goes to Downloads/Digit (visible in the Files app). Files up to 20 MB are also copied
+     * into the agent's workspace (do-pc/), so "usa o arquivo que eu mandei" works. A transfer that stops halfway is thrown away.
+     */
+    private fun receiveFile(app: HarnessApp, name: String, data: java.io.InputStream, size: Long): String {
+        val tmp = java.io.File(cacheDir, "pc-upload-${System.nanoTime()}")
+        try {
+            val copied = tmp.outputStream().use { data.copyTo(it) }
+            if (copied != size) return "Transferência interrompida; nada foi salvo"
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Digit")
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return "Não consegui criar o arquivo em Downloads"
+            runCatching {
+                resolver.openOutputStream(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                resolver.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            }.onFailure { resolver.delete(uri, null, null); throw it }
+            if (size <= 20L * 1024 * 1024) runCatching {
+                val dir = java.io.File(app.session.workspace, "do-pc").apply { mkdirs() }
+                tmp.copyTo(java.io.File(dir, name), overwrite = true)
+            }
+            AgentService.postMessage(this, "Arquivo do computador", "$name está em Downloads/Digit")
+            return "Salvo no celular em Downloads/Digit/$name"
+        } finally {
+            tmp.delete()
+        }
+    }
     private fun askOnPhone(id: String, ip: String) {
         fun action(allow: Boolean, rc: Int) = PendingIntent.getBroadcast(
             this, rc, Intent(this, MirrorReceiver::class.java).setAction(if (allow) ACTION_ALLOW else ACTION_DENY).putExtra(EXTRA_ID, id),
@@ -225,6 +265,9 @@ class MirrorService : Service() {
 
         fun start(context: Context) { context.startForegroundService(Intent(context, MirrorService::class.java)) }
         fun stop(context: Context) { context.stopService(Intent(context, MirrorService::class.java)) }
+
+        /** Files the phone offers to the computer: workspace/para-o-pc (the app's "Mandar para o PC" and the agent both write here). */
+        fun outbox(app: HarnessApp) = java.io.File(app.session.workspace, "para-o-pc").apply { mkdirs() }
     }
 }
 

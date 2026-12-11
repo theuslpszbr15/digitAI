@@ -77,6 +77,14 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 - **Replay**: grave uma tarefa (botão de modo) e reveja passo a passo ou exporte MP4/GIF. Bancos nunca são gravados.
 - **Rotinas**: gatilho + blocos de ação, sem modelo; mandar mensagem pede aprovação.
 - **Time de agentes**, **Ok Digit** (só no aparelho), **Loja** de Skills e atalhos (servidor em `cloud/`, migração `0002_store.sql`), **Memória visual**, **Modo carro**, **Gastos** e **Hibernar apps**.
+
+## Novidades da 0.20
+
+- **Rotina falando** (`create_routine`): o agente monta a rotina a partir de uma frase e ela chega pausada.
+- **Lições**: correções que deram certo viram uma regra por app, em Agente › Lições.
+- **Atalho sugerido** depois de 3 vezes o mesmo caminho; **print automático** em telas sem botões legíveis.
+- **Tela no PC**: pedir ao agente pelo computador e trocar arquivos nos dois sentidos.
+- **Widget de rotinas**, tela **Recursos e permissões** e **Backup** sem chaves.
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):
@@ -195,6 +203,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Testar todos os modelos de uma chave de verdade: `$env:GROQ_API_KEY='…'; $env:NVIDIA_API_KEY='…'; .\gradlew.bat :app:testDebugUnitTest -PskipWeb --tests '*ProviderProbe*'` (relatório em `app/build/real-runs/probe.txt`).
 - Testes: `.\gradlew.bat :app:testDebugUnitTest -PskipWeb` (113 testes; o `ProviderProbe` fica pulado sem chaves). Com o Worker rodando (`cd cloud; npm run dev`), defina `DIGIT_SYNC_URL=http://127.0.0.1:8787` para incluir o teste de integração.
 - Testes no aparelho (navegador interno e web, precisa de internet): `.\gradlew.bat :app:connectedDebugAndroidTest -PskipWeb`. **Atenção:** ao final o Gradle desinstala o app, e os dados do Digit no celular são apagados.
+- Antes de publicar: `cd web; npm run smoke` (abre cada seção das Configurações a 360 px no Edge/Chrome; prints em `web/smoke-out/`) e, com o emulador ligado, `.\tools\emu-smoke.ps1` (instala o APK de release, abre o app e falha se ele cair; print em `tools/emu-out/`).
 
 ### Assinar uma release
 

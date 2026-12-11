@@ -34,6 +34,19 @@
   .trace .err { color: var(--bad); }
   .trace .intent { color: var(--accent); }
   .muted { color: var(--sub); }
+  .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .side .trace { flex: 1; min-height: 0; }
+  .askbox { display: flex; gap: 8px; }
+  .askbox input { flex: 1; font-size: 15px; padding: 10px 14px; }
+  .files { border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; max-height: 34vh; }
+  .files.over { border-color: var(--accent); background: rgb(110 168 254 / 0.06); }
+  .files h3 { margin: 0; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+  .files h3 span { flex: 1; }
+  .files ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .files li { display: flex; gap: 8px; align-items: center; }
+  .files li a { color: var(--txt); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .files li small { color: var(--sub); font-variant-numeric: tabular-nums; }
+  progress { width: 100%; height: 6px; }
 </style>
 </head>
 <body>
@@ -51,7 +64,16 @@
     <div class="keys"><button data-key="back">Voltar</button><button data-key="home">Início</button><button data-key="recents">Recentes</button></div>
     <form class="typebox" id="typeForm"><input id="typeText" placeholder="Digitar no campo focado do celular"><button>Enviar texto</button></form>
   </div>
-  <div class="trace" id="trace"><p class="muted">O que o agente faz aparece aqui, ao vivo.</p></div>
+  <div class="side">
+    <form class="askbox" id="askForm"><input id="askText" placeholder="Peça ao Digit (ex.: abre o Spotify e toca minha playlist)" autocomplete="off"><button class="primary">Pedir</button></form>
+    <div class="trace" id="trace"><p class="muted">O que o agente faz aparece aqui, ao vivo.</p></div>
+    <section class="files" id="files">
+      <h3><span>Arquivos</span><button type="button" id="pickFile">Enviar para o celular</button><input type="file" id="fileInput" multiple hidden></h3>
+      <p class="muted" id="filesHint">Arraste arquivos para cá: eles vão para Downloads/Digit no celular. Para baixar do celular, use “Mandar para o PC” na tela Tela no PC do app.</p>
+      <progress id="upProgress" max="1" value="0" hidden></progress>
+      <ul id="fileList"></ul>
+    </section>
+  </div>
 </main>
 <script>
 let token = sessionStorage.getItem('digitToken');
@@ -80,7 +102,49 @@ function start() {
   $('app').style.display = 'grid';
   frameLoop();
   stateLoop();
+  filesLoop();
 }
+
+$('askForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('askText').value.trim();
+  if (!text) return;
+  $('askText').value = '';
+  try { const r = await (await api('/ask', { text })).json(); $('status').textContent = r.result; } catch (err) { $('status').textContent = 'Não consegui falar com o celular'; }
+};
+
+const size = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+async function filesLoop() {
+  try {
+    const list = await (await api('/files')).json();
+    $('fileList').innerHTML = list.map((f) => `<li><a href="/file?name=${encodeURIComponent(f.name)}&t=${encodeURIComponent(token)}" download>${esc(f.name)}</a><small>${size(f.size)}</small></li>`).join('');
+  } catch (e) { /* keep trying */ }
+  setTimeout(filesLoop, 4000);
+}
+
+// One file at a time, streamed: the phone writes it straight to Downloads/Digit.
+function upload(file) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/upload?name=' + encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Digit-Token', token || '');
+    $('upProgress').hidden = false;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) $('upProgress').value = e.loaded / e.total; };
+    xhr.onload = () => { try { $('filesHint').textContent = JSON.parse(xhr.responseText).result || JSON.parse(xhr.responseText).error; } catch (e) { $('filesHint').textContent = 'Erro ao enviar'; } resolve(); };
+    xhr.onerror = () => { $('filesHint').textContent = 'A conexão caiu durante o envio'; resolve(); };
+    xhr.send(file);
+  });
+}
+async function sendFiles(files) {
+  for (const f of files) { $('filesHint').textContent = 'Enviando ' + f.name + '…'; $('upProgress').value = 0; await upload(f); }
+  $('upProgress').hidden = true;
+}
+$('pickFile').onclick = () => $('fileInput').click();
+$('fileInput').onchange = () => { sendFiles([...$('fileInput').files]); $('fileInput').value = ''; };
+const zone = $('files');
+['dragenter', 'dragover'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove('over'); }));
+zone.addEventListener('drop', (e) => sendFiles([...e.dataTransfer.files]));
 
 function frameLoop() {
   const img = $('frame');

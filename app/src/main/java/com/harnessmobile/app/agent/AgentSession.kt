@@ -196,6 +196,58 @@ class AgentSession(private val app: HarnessApp) {
         _memorySuggestions.value = if (text == null) emptyList() else _memorySuggestions.value - text
     }
 
+    data class ShortcutOffer(val id: String, val name: String, val app: String, val times: Int)
+    private val _shortcutOffer = MutableStateFlow<ShortcutOffer?>(null)
+    /** "Você fez isso 3 vezes: salvar como atalho?" after the same route was walked again. */
+    val shortcutOffer: StateFlow<ShortcutOffer?> = _shortcutOffer.asStateFlow()
+
+    fun answerShortcutOffer(save: Boolean, name: String?) {
+        val offer = _shortcutOffer.value ?: return
+        _shortcutOffer.value = null
+        if (save) app.shortcuts.promote(offer.id, name ?: offer.name)?.let { add(UiItem.Info(nextId(), "Atalho “${it.name}” salvo. Ele aparece no widget e o agente repete em segundos.")) }
+        else app.shortcuts.dismissOffer(offer.id)
+    }
+
+    /** The last attended task of this conversation, summarised, and whether it went wrong: a correction learns from it. */
+    @Volatile private var lastAttempt: String? = null
+    @Volatile private var lastAttemptFailed = false
+    /** Corrections typed while the current run was going. */
+    private val steeredThisRun = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /**
+     * Aprender com o erro: after a task the user had to correct succeeds, one short call turns "what went wrong and
+     * what fixed it" into a lesson for that app. It is shown in the chat and can be deleted in Agente › Lições.
+     */
+    private fun learnLesson(provider: com.harnessmobile.app.llm.ProviderConfig, before: String, correction: String, after: String) {
+        scope.launch {
+            val known = app.lessons.all.value.takeLast(30).joinToString("\n") { "- ${it.app}: ${it.text}" }
+            val reply = runCatching {
+                kotlinx.coroutines.withTimeout(30_000) {
+                    provider.createClient(app.settings.apiKey(provider.id)).complete(
+                        "Você ajuda um agente que controla um celular a não repetir erros. Compare a tentativa que deu errado com a correção do usuário e o que funcionou. " +
+                            "Escreva UMA lição prática para a próxima vez, no formato 'App: lição' (ex.: 'Alight Motion: para criar camada toque no + no canto de baixo, não no menu'). " +
+                            "Sem dados pessoais, senhas ou números. Se não houver nada útil para reaproveitar, responda só NADA. Não repita o que já sabe:\n$known",
+                        listOf(ChatMessage.User("Tentativa anterior:\n${before.take(1_500)}\n\nCorreção do usuário: ${correction.take(500)}\n\nO que funcionou:\n${after.take(1_500)}")), emptyList(),
+                    )
+                }.text.orEmpty()
+            }.getOrNull() ?: return@launch
+            val (lessonApp, text) = com.harnessmobile.app.data.LessonRules.parse(reply) ?: return@launch
+            app.lessons.add(lessonApp, text) ?: return@launch
+            add(UiItem.Info(nextId(), "Aprendi para a próxima vez (${lessonApp}): $text. Dá para apagar em Configurações › Agente › Lições."))
+            persist()
+        }
+    }
+
+    /** Pedido, resultado, erros de ferramenta e correções de uma tarefa, em poucas linhas. */
+    private fun summarize(prompt: String, status: String, answer: String?, from: Int): String = buildString {
+        appendLine("Pedido: ${prompt.take(400)}")
+        appendLine("Resultado: $status${answer?.let { " · ${it.take(300)}" } ?: ""}")
+        _items.value.drop(from).filterIsInstance<UiItem.Tool>().takeLast(12).forEach { t ->
+            appendLine("- ${t.name} ${t.args.take(120)}${if (t.isError) " → ERRO ${t.output.orEmpty().take(160)}" else ""}")
+        }
+        steeredThisRun.forEach { appendLine("Correção durante a tarefa: ${it.take(200)}") }
+    }
+
     @Volatile private var shortcutRecorder: ShortcutRecorder? = null
     /** Model step of the run in progress, for the live counter. */
     @Volatile var currentStep = 0; private set
@@ -209,6 +261,7 @@ class AgentSession(private val app: HarnessApp) {
         val t = text.trim()
         if (t.isEmpty() || !_running.value) return
         steering += t
+        steeredThisRun += t
         add(UiItem.User(nextId(), t))
         recorder?.note("Correção do usuário durante a execução: ${t.take(200)}")
     }
@@ -309,7 +362,7 @@ class AgentSession(private val app: HarnessApp) {
         val off = settings.disabledToolGroups.toSet() + if (settings.localOnly) setOf(ToolGroups.WEB, ToolGroups.BROWSER) else emptySet()
         val local = phoneTools() + phoneExtraTools(app) + systemTools(app) +
             workspaceTools(workspace) { app.settings.integrationToken(it) } +
-            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false, approver = ::subagentApproval, unattended = { unattended }) + SubAgent(app, research = true, approver = ::subagentApproval, unattended = { unattended }) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.skillTools(app.settings) + com.harnessmobile.app.tools.visualMemoryTools(app.visual) {
+            webTools() + browserTools(app.browser) + GenerateImageTool(app.settings, workspace) + com.harnessmobile.app.tools.SaveToGallery(app, workspace) + com.harnessmobile.app.tools.RunShortcut() + com.harnessmobile.app.tools.SaveShortcut(app.shortcuts) { shortcutRecorder } + SubAgent(app, research = false, approver = ::subagentApproval, unattended = { unattended }) + SubAgent(app, research = true, approver = ::subagentApproval, unattended = { unattended }) + com.harnessmobile.app.tools.RunJs(app) + com.harnessmobile.app.tools.CreateRoutine(app) + com.harnessmobile.app.tools.skillTools(app.settings) + com.harnessmobile.app.tools.visualMemoryTools(app.visual) {
                 history.lastOrNull { it is ChatMessage.User && !it.text.startsWith("[Verificação") && !it.text.startsWith(Compaction.SUMMARY_PREFIX) }
                     ?.let { (it as ChatMessage.User).text }.orEmpty()
             } + agentTools(hooks) + scheduleTools(app, app.schedule) +
@@ -407,6 +460,10 @@ class AgentSession(private val app: HarnessApp) {
             currentCreatedAt = System.currentTimeMillis()
         }
         val isFirst = _items.value.none { it is UiItem.User }
+        // A correction of the previous attempt (or a retry after it failed) is a chance to learn something for next time.
+        val correcting = lastAttempt?.takeIf { script == null && !unattended && (lastAttemptFailed || com.harnessmobile.app.data.LessonRules.isCorrection(prompt)) }
+        val itemsAtStart = _items.value.size
+        steeredThisRun.clear()
         add(UiItem.User(nextId(), prompt, thumbs))
         if (provider == null) {
             add(UiItem.Info(nextId(), "Configure um provedor de IA em Configurações.", isError = true))
@@ -581,6 +638,12 @@ class AgentSession(private val app: HarnessApp) {
                         lastPlace = lastPlace,
                         skills = settings.skills.filter { it.enabled },
                         economy = settings.economyMode,
+                        lessons = com.harnessmobile.app.data.LessonRules.relevant(
+                            app.lessons.all.value, prompt,
+                            com.harnessmobile.app.device.HarnessAccessibilityService.instance?.foregroundPackage()?.let { pkg ->
+                                runCatching { com.harnessmobile.app.tools.launchableApps(app) }.getOrDefault(emptyList()).firstOrNull { it.packageName == pkg }?.label
+                            },
+                        ),
                     ),
                     maxSteps = settings.maxSteps,
                     maxToolOutputChars = if (settings.economyMode) 5_000 else 12_000,
@@ -599,12 +662,17 @@ class AgentSession(private val app: HarnessApp) {
                     economy = settings.economyMode,
                 )
                 com.harnessmobile.app.tools.RunFlags.economy = settings.economyMode
+                com.harnessmobile.app.tools.RunFlags.vision = provider.vision
                 if (settings.economyMode) rec.note("Modo econômico")
                 loop.run(history)
                 if (trace.status == "running") trace.status = "done"
                 // A task that finished on its own becomes a shortcut the next similar request can replay.
                 if (trace.status == "done" && !unattended && shortcutRec.steps.size >= 3 && shortcutRec.firstApp != null) {
-                    shortcutRec.shortcut(ShortcutRules.nameFrom(prompt), "auto")?.let { runCatching { app.shortcuts.save(it) } }
+                    shortcutRec.shortcut(ShortcutRules.nameFrom(prompt), "auto")?.let { sc ->
+                        runCatching { app.shortcuts.save(sc) }.getOrNull()?.let { saved ->
+                            ShortcutRules.offer(app.shortcuts.all.value, saved)?.let { times -> _shortcutOffer.value = ShortcutOffer(saved.id, saved.name, saved.app, times) }
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 if (costStop != null) {
@@ -660,6 +728,13 @@ class AgentSession(private val app: HarnessApp) {
                 this@AgentSession.unattended = false
                 syncInBackground()
                 if (attended && trace.status == "done" && !readOnly && script == null && settings.autoMemory) suggestMemory(provider, prompt, trace.answer)
+                if (attended && script == null && !readOnly && trace.status != "cancelled") {
+                    val summary = summarize(prompt, trace.status, trace.answer ?: errorText, itemsAtStart)
+                    if (trace.status == "done" && (correcting != null || steeredThisRun.isNotEmpty()))
+                        learnLesson(provider, correcting ?: summary, steeredThisRun.joinToString(" / ").ifBlank { prompt }, summary)
+                    lastAttempt = summary
+                    lastAttemptFailed = trace.status != "done"
+                }
                 // Fila: the next queued request starts as soon as this one is over (a stop clears the queue).
                 if (attended && trace.status != "cancelled") _queue.value.firstOrNull()?.let { next ->
                     _queue.value = _queue.value.drop(1)
@@ -705,6 +780,7 @@ class AgentSession(private val app: HarnessApp) {
     fun open(id: String) {
         if (_running.value || id == _currentId.value) return
         val conversation = store.load(id) ?: return
+        lastAttempt = null
         history.clear()
         history.addAll(conversation.history)
         _items.value = conversation.items
@@ -717,6 +793,7 @@ class AgentSession(private val app: HarnessApp) {
     fun newConversation() {
         if (_running.value) return
         lastPlace = null
+        lastAttempt = null
         history.clear()
         _items.value = emptyList()
         _todos.value = emptyList()
