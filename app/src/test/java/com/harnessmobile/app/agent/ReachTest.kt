@@ -1,6 +1,7 @@
 package com.harnessmobile.app.agent
 
 import com.harnessmobile.app.data.AppSettings
+import com.harnessmobile.app.data.DEFAULT_BUBBLE_COLOR
 import com.harnessmobile.app.device.BubbleStyle
 import com.harnessmobile.app.device.ReadAloudRules
 import com.harnessmobile.app.device.TranslateRules
@@ -42,7 +43,7 @@ class ReachTest {
     fun `the old saved bubble default migrates once without changing custom settings`() {
         val old = AppSettings(bubbleColor = "#3FB950", bubbleSize = "P", settingsUpdatedAt = 42)
         val migrated = old.migrateBubbleColor()
-        assertEquals(old.copy(bubbleColor = "#FF5B1F"), migrated)
+        assertEquals(old.copy(bubbleColor = DEFAULT_BUBBLE_COLOR), migrated)
         assertSame(migrated, migrated.migrateBubbleColor())
         val custom = old.copy(bubbleColor = "#F472B6")
         assertSame(custom, custom.migrateBubbleColor())

@@ -528,13 +528,13 @@ class AgentBubble(
     }
 
     private companion object {
-        val BG = Color.parseColor("#0E0C0A")
-        val CARD = Color.parseColor("#1A1714")
-        val TXT = Color.parseColor("#F6F1EA")
-        val SUB = Color.parseColor("#B5ADA2")
-        val LINE = Color.argb(33, 255, 240, 220)
-        val INK = Color.parseColor("#160A04")
-        val LIVE = Color.parseColor("#FF5B1F")
+        val BG = Color.parseColor("#212121")
+        val CARD = Color.parseColor("#2F2F2F")
+        val TXT = Color.parseColor("#ECECEC")
+        val SUB = Color.parseColor("#B4B4B4")
+        val LINE = Color.argb(33, 255, 255, 255)
+        val INK = Color.parseColor("#0B1D3A")
+        val LIVE = Color.parseColor("#8AB4FF")
         val AMBER = Color.parseColor("#F2B33D")
         val RED = Color.parseColor("#FF6B5E")
         val EASE = PathInterpolator(0.22f, 1f, 0.36f, 1f)
@@ -556,7 +556,7 @@ suspend fun <T> AgentBubble?.passThrough(@Suppress("UNUSED_PARAMETER") millis: L
 
 /** Choices of Agente › Bolha, kept apart from the view so they can be tested. */
 object BubbleStyle {
-    val COLORS = listOf("#FF5B1F", "#F6F1EA", "#F2B33D", "#6EA8FE", "#F472B6")
+    val COLORS = listOf("#8AB4FF", "#ECECEC", "#F2B33D", "#C58AF9", "#F472B6")
 
     fun color(hex: String): Int? = runCatching { Color.parseColor(hex) }.getOrNull()
 

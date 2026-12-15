@@ -38,7 +38,7 @@ data class SyncedSettings(
     val projects: List<Project>? = null,
 )
 
-internal const val DEFAULT_BUBBLE_COLOR = "#FF5B1F"
+internal const val DEFAULT_BUBBLE_COLOR = "#8AB4FF"
 
 @Serializable
 data class AppSettings(

@@ -141,17 +141,17 @@ class CarActivity : Activity() {
 
     private fun layout() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.parseColor("#0E0C0A"))
+        setBackgroundColor(Color.parseColor("#212121"))
         setPadding(dp(24), dp(48), dp(24), dp(24))
-        addView(TextView(context).apply { text = "Modo carro"; textSize = 22f; setTextColor(Color.parseColor("#B5ADA2")) })
-        status = TextView(context).apply { text = "Esperando mensagens"; textSize = 40f; setTextColor(Color.parseColor("#F6F1EA")); setPadding(0, dp(24), 0, dp(12)) }
+        addView(TextView(context).apply { text = "Modo carro"; textSize = 22f; setTextColor(Color.parseColor("#B4B4B4")) })
+        status = TextView(context).apply { text = "Esperando mensagens"; textSize = 40f; setTextColor(Color.parseColor("#ECECEC")); setPadding(0, dp(24), 0, dp(12)) }
         addView(status)
-        detail = TextView(context).apply { textSize = 26f; setTextColor(Color.parseColor("#F6F1EA")); maxLines = 6 }
+        detail = TextView(context).apply { textSize = 26f; setTextColor(Color.parseColor("#ECECEC")); maxLines = 6 }
         addView(detail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         fun big(label: String, primary: Boolean, onTap: () -> Unit) = TextView(context).apply {
             text = label; textSize = 28f; gravity = Gravity.CENTER
-            setTextColor(if (primary) Color.parseColor("#160A04") else Color.parseColor("#F6F1EA"))
-            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.parseColor(if (primary) "#FF5B1F" else "#2E2924")) }
+            setTextColor(if (primary) Color.parseColor("#0B1D3A") else Color.parseColor("#ECECEC"))
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.parseColor(if (primary) "#8AB4FF" else "#424242")) }
             setOnClickListener { onTap() }
             layoutParams = LinearLayout.LayoutParams(0, dp(120), 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
         }

@@ -7,8 +7,11 @@ As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branc
 ## [0.24.0] — 2026-12-15
 
 ### Novo
-- **Visual e ícone**: um dedo tocando o ponto laranja identifica o Digit. A tela inicial traz sugestões e atalhos em cartões. No tema escuro, o fundo é preto quente e as letras são creme. O tema claro usa o mesmo laranja.
-- **Conversa**: a tecla laranja serve para ditar, enviar e parar. A lista de ações mostra o passo atual e marca os concluídos. Antes de permitir uma ação, confira a prévia ou toque em **Agora não**.
+- **Visual novo, no estilo do ChatGPT**: fundo grafite no tema escuro e branco no claro, sem cores fortes. O ícone volta a ser o "d" com o ponto azul.
+- **Início**: a tela abre com "Em que posso ajudar?" e as sugestões ficam logo acima da caixa de mensagem. Toque no nome do modelo no topo para trocar de modelo.
+- **Caixa de mensagem**: o **+** anexa imagens, **Modo** escolhe como o Digit trabalha e o botão redondo dita, envia ou para.
+- **Conversa**: suas mensagens aparecem num balão cinza e as respostas, em texto corrido. A lista de ações mostra o passo atual e marca os concluídos. Antes de permitir uma ação, confira a prévia ou toque em **Agora não**.
+- **Gaveta**: **Nova conversa** fica no topo e as **Configurações**, no rodapé, ao lado da conta.
 - **Configurações**: as seções ficam agrupadas por assunto. Em **Agente**, a opção **Conversa por voz** aparece logo abaixo de **Ok Digit** quando ele está ligado.
 
 ### Melhorado
@@ -17,7 +20,7 @@ As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branc
 - **Conversa por voz testada**: o fluxo inteiro (confirmar, permitir, responder, continuar sem o Ok Digit, “tchau”, silêncio e barulho de fundo) agora tem testes automáticos.
 
 ### Corrigido
-- **Bolha flutuante**: quem usava a cor padrão anterior passa a ver o contorno laranja. Outras cores escolhidas, o tamanho e os dados da bolha são mantidos.
+- **Bolha flutuante**: quem usava a cor padrão anterior (verde) passa a ver o contorno azul. Outras cores escolhidas, o tamanho e os dados da bolha são mantidos.
 - **Avisos**: erros ao ativar recursos, como o reconhecimento de voz offline, aparecem sobre as Configurações.
 
 ## [0.23.0] — 2026-12-15

@@ -14,6 +14,7 @@ interface Props {
   sync: { busy: boolean; error: string | null };
   onClose: () => void;
   onAccount: () => void;
+  onSettings: () => void;
 }
 
 const DAY = 86_400_000;
@@ -28,7 +29,7 @@ function groupOf(updatedAt: number, now: number) {
   return 'Mais antigas';
 }
 
-export function Drawer({ open, conversations, currentId, running, settings, sync, onClose, onAccount }: Props) {
+export function Drawer({ open, conversations, currentId, running, settings, sync, onClose, onAccount, onSettings }: Props) {
   const [query, setQuery] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
@@ -86,17 +87,16 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
             <div className="drawer-top">
               <label className="search">
                 <Icon.search width={16} height={16} />
-                <input value={query} placeholder="Buscar" onChange={(e) => setQuery(e.target.value)} />
+                <input value={query} placeholder="Buscar" aria-label="Buscar conversas" onChange={(e) => setQuery(e.target.value)} />
               </label>
-              <button
-                className="icon-btn"
-                aria-label="Nova conversa"
-                disabled={running}
-                onClick={() => { call('newConversation'); onClose(); }}
-              >
-                <Icon.newChat />
-              </button>
             </div>
+            <button
+              className="drawer-new"
+              disabled={running}
+              onClick={() => { call('newConversation'); onClose(); }}
+            >
+              <Icon.newChat width={20} height={20} /><span>Nova conversa</span>
+            </button>
 
             <nav className="chats">
               {project && (
@@ -174,6 +174,7 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
               </div>
             )}
 
+            <div className="drawer-foot">
             <button className={`account ${cloud.signedIn ? '' : 'quiet'}`} onClick={onAccount}>
               <span className="avatar">{cloud.signedIn && cloud.email ? cloud.email[0].toUpperCase() : <Icon.cloud width={16} height={16} />}</span>
               <span className="row-main">
@@ -191,6 +192,8 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
                 </small>
               </span>
             </button>
+            <button className="icon-btn" onClick={onSettings} aria-label="Configurações"><Icon.settings /></button>
+            </div>
           </motion.aside>
         </motion.div>
       )}

@@ -199,14 +199,12 @@ export default function App() {
     <div className="app">
       <header className="top">
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
-        <div className="brand">
-          <Logo size={24} className="mark" /><span className="wordmark">digit</span>
-          {settings.localOnly && <span className="local-badge" title="Modo local: só modelos da sua rede, sem web e sem nuvem">Local</span>}
-        </div>
-        <div className="top-actions">
-          <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
-          <button className="icon-btn" onClick={() => setSheet({})} aria-label="Configurações"><Icon.settings /></button>
-        </div>
+        {needsProvider
+          ? <button className="mchip brand-chip" onClick={() => setSheet({ tab: 'models' })}><span className="top-brand">Digit</span><span className="mchip-name">Conectar modelo</span><Icon.down width={14} height={14} /></button>
+          : <ModelChip brand settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
+        {settings.localOnly && <span className="local-badge" title="Modo local: só modelos da sua rede, sem web e sem nuvem">Local</span>}
+        <span className="grow" />
+        <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
       </header>
       {!sheet && <UpdateBar settings={settings} />}
 
@@ -214,20 +212,17 @@ export default function App() {
         {empty ? (
           <motion.section className="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease }}>
             <div className="hero">
-              <h1>O que eu faço<br />no seu celular?</h1>
-              <p>Eu leio a tela, toco e digito por você</p>
+              <Logo size={40} className="hero-logo" />
+              <h1>Em que posso ajudar?</h1>
+              <p>Converse ou peça para eu usar o celular por você</p>
             </div>
-            <div className="cards">
-              {needsProvider || needsA11y ? (
-                <>
-                  <HomeCard icon="brain" done={!needsProvider} title="Conectar um modelo" sub="Escolha um provedor de IA" onClick={() => setSheet({ tab: 'models' })} />
-                  <HomeCard icon="tap" done={!needsA11y} title="Permitir controle da tela" sub="Acessibilidade › Digit" onClick={() => setSheet({ tab: 'perms' })} />
-                </>
-              ) : quick.map((s, i) => (
-                <HomeCard key={s.title + i} icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.send)} />
-              ))}
-              <button className="link-btn features-link" onClick={() => setSheet({ tab: 'features' })}>Recursos e permissões <Icon.chevron width={14} height={14} /></button>
-            </div>
+            {(needsProvider || needsA11y) && (
+              <div className="cards">
+                {needsProvider && <HomeCard icon="brain" title="Conectar um modelo" sub="Escolha um provedor de IA" onClick={() => setSheet({ tab: 'models' })} />}
+                {needsA11y && <HomeCard icon="tap" title="Permitir controle da tela" sub="Acessibilidade › Digit" onClick={() => setSheet({ tab: 'perms' })} />}
+              </div>
+            )}
+            <button className="link-btn features-link" onClick={() => setSheet({ tab: 'features' })}>Recursos e permissões <Icon.chevron width={14} height={14} /></button>
           </motion.section>
         ) : (
           <motion.div className="col" key={state.currentId ?? 'new'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
@@ -339,6 +334,16 @@ export default function App() {
             <button className="link-btn small" onClick={() => call('clearQueue')}>Limpar</button>
           </div>
         )}
+        {empty && !needsProvider && !needsA11y && quick.length > 0 && (
+          <div className="sugs" aria-label="Sugestões">
+            {quick.map((s, i) => (
+              <button key={s.title + i} className="sug" onClick={() => send(s.send)}>
+                <span>{s.title}</span>
+                <small>{s.sub}</small>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="slash-anchor">{slashOpen && <SlashMenu query={text.slice(1)} commands={slashCommands} active={slashActive} setActive={setSlashActive} onPick={pickSlash} />}</div>
         <div className="composer">
           {live && <span className="live-line" aria-hidden />}
@@ -353,8 +358,7 @@ export default function App() {
               {!provider?.vision && <span className="thumb-note">Modelo sem visão</span>}
             </div>
           )}
-          <div className="composer-row">
-            <textarea
+          <textarea
               ref={inputRef}
               rows={1}
               aria-label={state.question ? 'Responder ao Digit' : state.running ? 'Corrigir o pedido' : 'Peça ao Digit'}
@@ -372,21 +376,10 @@ export default function App() {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
               }}
             />
-            <button className="key" aria-label={keyLabel} disabled={key === 'send' && !canSend} onClick={pressKey}>
-              <SwapIcon k={key}>
-                {key === 'stop' ? <Icon.stop width={28} height={28} /> : key === 'mic' ? <Icon.mic width={24} height={24} strokeWidth={2} /> : <Icon.up width={24} height={24} strokeWidth={2} />}
-              </SwapIcon>
-            </button>
-          </div>
-        </div>
-        <div className="composer-bar">
+          <div className="composer-bar">
           {!state.question && (
-            <button className="ghost" onClick={() => call('pickImage')} disabled={attachments.length >= 4} aria-label="Anexar arquivo"><Icon.attach /></button>
+            <button className="ghost" onClick={() => call('pickImage')} disabled={attachments.length >= 4} aria-label="Anexar arquivo"><Icon.plus width={20} height={20} /></button>
           )}
-          {needsProvider
-            ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><Icon.brain width={16} height={16} /><span className="mchip-name plain">Conectar modelo</span></button>
-            : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
-          <span className="grow" />
           {!needsProvider && !state.question && !state.running && (
             <div className="mode-box">
               <button ref={modeBtn} className={`plan-chip mode-chip ${planFirst || effort || recordRun ? 'on' : ''}`} aria-expanded={modeOpen}
@@ -437,8 +430,15 @@ export default function App() {
           {state.running && !state.question && text.trim() && (
             <button className="plan-chip" onClick={() => { call('enqueue', { text }); setText(''); }} title="Roda depois que esta tarefa terminar">Na fila</button>
           )}
+          <span className="grow" />
+          <button className={`key ${key}`} aria-label={keyLabel} disabled={key === 'send' && !canSend} onClick={pressKey}>
+            <SwapIcon k={key}>
+              {key === 'stop' ? <Icon.stop width={16} height={16} /> : key === 'mic' ? <Icon.mic width={20} height={20} strokeWidth={2} /> : <Icon.up width={20} height={20} strokeWidth={2.25} />}
+            </SwapIcon>
+          </button>
+          </div>
         </div>
-        <p className="foot">O Digit pode errar. Revise antes de aprovar.</p>
+        {empty && <p className="foot">O Digit pode errar. Revise antes de aprovar.</p>}
       </footer>
 
       <ArtifactHost />
@@ -451,6 +451,7 @@ export default function App() {
         sync={state.sync}
         onClose={() => setDrawer(false)}
         onAccount={() => { setDrawer(false); setSheet({ tab: 'account' }); }}
+        onSettings={() => { setDrawer(false); setSheet({}); }}
       />
 
       <AnimatePresence>

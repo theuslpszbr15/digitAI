@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 13+ themed icon: the same mark in one colour, a little smaller as the themed icon guidelines ask. -->
+<!-- Android 13+ themed icon: the "d" monogram in one colour, a little smaller as the themed icon guidelines ask. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,21 +8,18 @@
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.8"
-        android:scaleY="0.8">
-        <group>
-            <clip-path android:pathData="M-40,-40 L148,-40 L148,148 L-40,148 Z M64.45,61.94 L121.01,5.37 L102.63,-13.01 L46.06,43.55 A13,13 0 0 0 64.45,61.94 Z" />
-            <path
-                android:fillColor="#00000000"
-                android:strokeColor="#FF000000"
-                android:strokeWidth="3.5"
-                android:pathData="M28.5,63 a16.5,16.5 0 1,0 33,0 a16.5,16.5 0 1,0 -33,0 Z" />
-            <path
-                android:fillColor="#FF000000"
-                android:pathData="M36,63 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 Z" />
-        </group>
+        android:scaleX="0.85"
+        android:scaleY="0.85">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="6.25"
+            android:pathData="M50.25,59m-13.75,0a13.75,13.75 0,1 1,27.5 0a13.75,13.75 0,1 1,-27.5 0" />
         <path
             android:fillColor="#FF000000"
-            android:pathData="M62.32,59.82 L118.89,3.25 L104.75,-10.89 L48.18,45.68 A10,10 0 0 0 62.32,59.82 Z" />
+            android:pathData="M64,34.625a3.125,3.125 0,0 1,6.25 0V72.75H64z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M50.25,59m-5.625,0a5.625,5.625 0,1 1,11.25 0a5.625,5.625 0,1 1,-11.25 0" />
     </group>
 </vector>

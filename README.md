@@ -32,7 +32,7 @@ O Digit não tem apps falsos nem dados de exemplo: tudo o que ele faz é no seu 
 
 ## Bolha flutuante
 
-Quando o agente sai do Digit para agir em outro app (WhatsApp, Configurações…), aparece uma bolha com o ícone do Digit na borda da tela: contorno laranja por padrão enquanto ele trabalha, âmbar quando precisa de você. Aprovações, perguntas e o plano abrem ali mesmo, com **Permitir/Agora não** ou as opções, sem voltar ao app. Tocar na bolha mostra o que ele está fazendo, com **Parar** e **Abrir Digit**; dá para arrastar para cima e para baixo. Ela usa o serviço de Acessibilidade (não pede permissão extra), some das capturas enviadas ao modelo, deixa passar os toques do agente e fica invisível para ele: o modelo não consegue ler nem tocar no próprio *Permitir*.
+Quando o agente sai do Digit para agir em outro app (WhatsApp, Configurações…), aparece uma bolha com o ícone do Digit na borda da tela: contorno azul por padrão enquanto ele trabalha, âmbar quando precisa de você. Aprovações, perguntas e o plano abrem ali mesmo, com **Permitir/Agora não** ou as opções, sem voltar ao app. Tocar na bolha mostra o que ele está fazendo, com **Parar** e **Abrir Digit**; dá para arrastar para cima e para baixo. Ela usa o serviço de Acessibilidade (não pede permissão extra), some das capturas enviadas ao modelo, deixa passar os toques do agente e fica invisível para ele: o modelo não consegue ler nem tocar no próprio *Permitir*.
 
 ## Aprovar menos vezes, com segurança
 
@@ -104,7 +104,7 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 
 ## Novidades da 0.24
 
-- **Interface**: ícone adaptativo e marca em SVG com o mesmo desenho de toque, temas em tons quentes, tecla de voz/envio/parada, linha do tempo e prévia da aprovação. `SettingsRepository` migra uma vez a antiga cor padrão da bolha.
+- **Interface no estilo do ChatGPT**: paleta grafite/branca com botões monocromáticos e um azul só para o que está ao vivo (`styles.css`, camada "0.24: ChatGPT look" no fim). O topo mostra "Digit modelo ⌄" (`ModelChip brand`, menu abrindo para baixo), o início centraliza a pergunta com sugestões em linha acima do campo, o campo junta texto e ferramentas numa caixa só e as Configurações ficam no rodapé da gaveta. O ícone e a marca voltam ao "d" da 0.23. `SettingsRepository` migra uma vez a antiga cor padrão da bolha (verde) para o azul.
 - **Voz**: `VoiceConversation` separa o fluxo do reconhecedor. `WakeWordService` descarta retornos de escutas anteriores. A voz contínua exige confirmação explícita; em apps de banco, compras e e-mail só o toque aprova.
 - **IA no celular**: o motor do MediaPipe é liberado ao trocar de modelo ou sob pressão de memória quando ocioso.
 

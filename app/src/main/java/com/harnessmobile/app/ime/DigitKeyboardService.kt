@@ -367,13 +367,13 @@ class DigitKeyboardService : InputMethodService() {
     }
 
     private companion object {
-        val BG = Color.parseColor("#0E0C0A")
-        val KEY = Color.parseColor("#24201C")
-        val KEY_2 = Color.parseColor("#2E2924")
-        val TXT = Color.parseColor("#F6F1EA")
-        val INK = Color.parseColor("#160A04")
-        val SUB = Color.parseColor("#B5ADA2")
-        val ACCENT = Color.parseColor("#FF5B1F")
+        val BG = Color.parseColor("#212121")
+        val KEY = Color.parseColor("#2F2F2F")
+        val KEY_2 = Color.parseColor("#424242")
+        val TXT = Color.parseColor("#ECECEC")
+        val INK = Color.parseColor("#0B1D3A")
+        val SUB = Color.parseColor("#B4B4B4")
+        val ACCENT = Color.parseColor("#8AB4FF")
         val WARN = Color.parseColor("#F2B33D")
     }
 }

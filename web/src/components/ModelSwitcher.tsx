@@ -32,10 +32,11 @@ export function modelEntries(settings: Settings) {
   return usable.flatMap((p) => [...new Set([p.model, ...(p.favorites ?? [])].filter(Boolean))].map((model) => ({ p, model })));
 }
 
-/** Chip in the composer toolbar with the model in use; opens the models ticked in Modelos, grouped by provider. */
-export function ModelChip({ settings, disabled, onManage }: { settings: Settings; disabled: boolean; onManage: () => void }) {
+/** Model picker with the model in use; opens the models ticked in Modelos, grouped by provider.
+ *  In the header ([brand]) it reads "Digit model ⌄" like ChatGPT's title and opens downwards. */
+export function ModelChip({ settings, disabled, onManage, brand }: { settings: Settings; disabled: boolean; onManage: () => void; brand?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
+  const [at, setAt] = useState<{ left: number; bottom?: number; top?: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const entries = useMemo(() => modelEntries(settings), [settings]);
@@ -56,13 +57,13 @@ export function ModelChip({ settings, disabled, onManage }: { settings: Settings
 
   return (
     <div className="mchip-box" ref={box}>
-      <button className="mchip" disabled={disabled} onClick={() => {
-        // Anchor the menu above the chip even when the keyboard resizes the viewport.
+      <button className={`mchip ${brand ? 'brand-chip' : ''}`} disabled={disabled} onClick={() => {
+        // Anchor the menu to the chip even when the keyboard resizes the viewport.
         const r = box.current!.getBoundingClientRect();
-        setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
+        setAt(brand ? { left: r.left, top: r.bottom + 6 } : { left: r.left, bottom: window.innerHeight - r.top + 8 });
         setOpen((o) => !o);
-      }} aria-haspopup="listbox" aria-expanded={open}>
-        <span className={`status ${active?.hasKey ? 'ok' : 'bad'}`} />
+      }} aria-haspopup="listbox" aria-expanded={open} aria-label={`Modelo: ${active ? shortModel(active.model) || active.name : 'nenhum'}`}>
+        {brand ? <span className="top-brand">Digit</span> : <span className={`status ${active?.hasKey ? 'ok' : 'bad'}`} />}
         <span className="mchip-name">{active ? shortModel(active.model) || active.name : 'Modelo'}</span>
         <Icon.down width={14} height={14} />
       </button>
@@ -70,13 +71,13 @@ export function ModelChip({ settings, disabled, onManage }: { settings: Settings
         {open && at && (
           <motion.div
             ref={menu}
-            style={{ left: at.left, bottom: at.bottom }}
-            className="mmenu"
+            style={{ left: at.left, bottom: at.bottom, top: at.top }}
+            className={`mmenu ${brand ? 'below' : ''}`}
             role="listbox"
             aria-label="Modelos"
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            initial={{ opacity: 0, y: brand ? -6 : 6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            exit={{ opacity: 0, y: brand ? -4 : 4, scale: 0.98 }}
             transition={{ duration: 0.16, ease }}
           >
             {groups.map(({ p, models }) => (

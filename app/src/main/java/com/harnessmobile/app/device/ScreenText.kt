@@ -165,9 +165,9 @@ object ScreenText {
     private fun pill(ctx: Context, text: String): TextView = TextView(ctx).apply {
         val d = ctx.resources.displayMetrics.density
         this.text = text
-        setTextColor(Color.parseColor("#F6F1EA")); textSize = 14f
+        setTextColor(Color.parseColor("#ECECEC")); textSize = 14f
         setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
-        background = GradientDrawable().apply { setColor(Color.parseColor("#1A1714")); cornerRadius = 20 * d; setStroke(d.toInt(), Color.argb(33, 255, 240, 220)) }
+        background = GradientDrawable().apply { setColor(Color.parseColor("#2F2F2F")); cornerRadius = 20 * d; setStroke(d.toInt(), Color.argb(33, 255, 255, 255)) }
         elevation = 8 * d
     }
 
@@ -191,9 +191,9 @@ object ScreenText {
     /** Each translation drawn on an opaque card exactly over the original text, shrunk until it fits. */
     private class TranslationView(ctx: Context, private val items: List<Pair<Rect, String>>) : View(ctx) {
         private val d = ctx.resources.displayMetrics.density
-        private val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F21A1714") }
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = d; color = Color.parseColor("#80FF5B1F") }
-        private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F6F1EA") }
+        private val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F22F2F2F") }
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = d; color = Color.parseColor("#808AB4FF") }
+        private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ECECEC") }
         private val box = RectF()
         private val origin = IntArray(2)
         private var alphaIn = 0f
@@ -281,15 +281,15 @@ object ScreenText {
             val row = LinearLayout(s).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding((16 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
-                background = GradientDrawable().apply { setColor(Color.parseColor("#1A1714")); cornerRadius = 24 * d; setStroke(d.toInt(), Color.argb(33, 255, 240, 220)) }
+                background = GradientDrawable().apply { setColor(Color.parseColor("#2F2F2F")); cornerRadius = 24 * d; setStroke(d.toInt(), Color.argb(33, 255, 255, 255)) }
                 elevation = 8 * d
             }
             fun button(label: String, onTap: () -> Unit) = TextView(s).apply {
-                text = label; setTextColor(Color.parseColor("#F6F1EA")); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                text = label; setTextColor(Color.parseColor("#ECECEC")); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
                 setOnClickListener { onTap() }
             }
-            row.addView(TextView(s).apply { text = "Lendo em voz alta"; setTextColor(Color.parseColor("#B5ADA2")); textSize = 13f })
+            row.addView(TextView(s).apply { text = "Lendo em voz alta"; setTextColor(Color.parseColor("#B4B4B4")); textSize = 13f })
             toggle = button("Pausar") {
                 paused = !paused
                 toggle?.text = if (paused) "Continuar" else "Pausar"

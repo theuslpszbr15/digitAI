@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         webView = created.apply {
-            setBackgroundColor(Color.parseColor("#0E0C0A"))
+            setBackgroundColor(Color.parseColor("#212121"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -356,7 +356,7 @@ class MainActivity : ComponentActivity() {
     private fun applySystemBars(theme: String) {
         val light = theme == "claro" || (theme == "sistema" && !isSystemDark())
         runOnUiThread {
-            webView.setBackgroundColor(Color.parseColor(if (light) "#FAF7F2" else "#0E0C0A"))
+            webView.setBackgroundColor(Color.parseColor(if (light) "#FFFFFF" else "#212121"))
             WindowCompat.getInsetsController(window, webView).apply {
                 isAppearanceLightStatusBars = light
                 isAppearanceLightNavigationBars = light
@@ -403,16 +403,16 @@ class MainActivity : ComponentActivity() {
         val column = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(pad, pad * 3, pad, pad)
-            setBackgroundColor(Color.parseColor("#0E0C0A"))
+            setBackgroundColor(Color.parseColor("#212121"))
         }
         column.addView(android.widget.TextView(this).apply {
             text = "O Digit precisa do \"Android System WebView\""
-            setTextColor(Color.parseColor("#F6F1EA"))
+            setTextColor(Color.parseColor("#ECECEC"))
             textSize = 20f
         })
         column.addView(android.widget.TextView(this).apply {
             text = "Ele está desativado ou desatualizado neste aparelho. Ative-o em Configurações › Apps, ou atualize-o na Play Store, e abra o Digit de novo.\n\n${error.message.orEmpty().take(200)}"
-            setTextColor(Color.parseColor("#B5ADA2"))
+            setTextColor(Color.parseColor("#B4B4B4"))
             setPadding(0, pad / 2, 0, pad)
         })
         column.addView(android.widget.Button(this).apply {

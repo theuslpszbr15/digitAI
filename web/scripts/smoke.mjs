@@ -28,6 +28,7 @@ page.on('pageerror', (e) => problems.push(`erro na página: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) problems.push(`console: ${m.text()}`); });
 
 await page.goto(url);
+await page.getByRole('button', { name: 'Conversas' }).click();
 await page.getByRole('button', { name: 'Configurações' }).click();
 await page.waitForTimeout(500);
 await page.screenshot({ path: fileURLToPath(new URL('00-lista.png', out)) });

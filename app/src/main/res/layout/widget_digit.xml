@@ -26,6 +26,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="Seus atalhos aparecem aqui"
-        android:textColor="#FF918A7F"
+        android:textColor="#FF8F8F8F"
         android:textSize="12sp" />
 </LinearLayout>

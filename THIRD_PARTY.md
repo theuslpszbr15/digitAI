@@ -17,6 +17,6 @@ O sistema de arquivos do Linux (Alpine 3.25.0, [alpinelinux.org](https://alpinel
 
 ## Interface
 
-A interface em React (`web/`) usa [Motion](https://motion.dev) (MIT) e as fontes [Geist e Geist Mono](https://github.com/vercel/geist-font) e [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License 1.1), distribuídas via Fontsource.
+A interface em React (`web/`) usa [Motion](https://motion.dev) (MIT) e as fontes [Geist e Geist Mono](https://github.com/vercel/geist-font) (SIL Open Font License 1.1), distribuídas via Fontsource.
 
 As abas deslizantes e o botão de segurar para apagar são implementações próprias inspiradas em [Transitions.dev](https://transitions.dev) e [MicroKit](https://microkit.co).
