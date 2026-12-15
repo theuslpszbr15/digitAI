@@ -11,6 +11,8 @@ on:
 
 jobs:
   apk:
+    # Only where the signing key secrets exist (the private repository); on the public one a tag would just fail.
+    if: github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
