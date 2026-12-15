@@ -38,11 +38,10 @@ Estado salvo em 15/12/2026, às 11h40, no meio da versão 0.24.0, para terminar 
 
 ## O que falta, em ordem
 
-1. **Conferir o build.** Nada disso foi rodado na versão final, porque o último agente foi interrompido.
-   - `cd web; npm ci; npx tsc --noEmit; npm run smoke`
-   - `gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`
+1. **Conferir o build.** Nesta versão final já passaram `npx tsc --noEmit` (interface), a compilação do Kotlin e os testes de voz (15/12, 11h40). O último agente foi interrompido antes do resto; ainda falta rodar:
+   - `cd web; npm ci; npm run smoke`
+   - `gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease` (todos os testes, lint e o APK de release)
    - Arquivos que ele mexeu e eu não revisei: `ime/DigitKeyboardService.kt`, `ui/MainActivity.kt`, `app/src/test/.../agent/ReachTest.kt`, `web/scripts/smoke.mjs`, `web/index.html`, `web/src/theme.ts`.
-   - As últimas correções de voz também não foram compiladas: `askedSensitive` em `VoiceConversation`, o filtro por `turn` em `WakeWordService` e `saidYes` em `VoiceText` e `AgentSession`.
 2. **Revisar as telas.**
    - Na tela de tarefa sobra um espaço grande entre a sua mensagem e o cartão.
    - Conferir o tema claro.
