@@ -159,6 +159,7 @@ export interface Settings {
   economyMode?: boolean;
   keyboardEnabled?: boolean;
   wakeWord?: boolean;
+  wakeSpeak?: boolean;
   wakeWordAvailable?: boolean;
   wakeWordRunning?: boolean;
   wakeWordStatus?: string;
@@ -282,7 +283,7 @@ const mockSettings: Settings = {
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
   update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.22.0', workspace: '/data/.../workspace',
+  version: '0.23.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
   pc: { host: '', name: '', paired: false, download: 'https://github.com/theuslpszbr15/digitAI/releases/latest/download/DigitPC.zip' },

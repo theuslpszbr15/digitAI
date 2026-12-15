@@ -79,6 +79,8 @@ data class AppSettings(
     val routines: List<com.harnessmobile.app.routines.Routine> = emptyList(),
     /** "Ok Digit": on-device wake phrase. Off by default. */
     val wakeWord: Boolean = false,
+    /** Conversa por voz on top of Ok Digit: confirm and approve by voice, the answer is spoken and a follow-up is heard. */
+    val wakeSpeak: Boolean = true,
     /** Modo carro: apps whose notifications may be read aloud and answered by voice. Empty = none. */
     val carApps: List<String> = emptyList(),
     /** Hibernar apps: only the apps the user picked, each with its own rule. */

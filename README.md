@@ -96,6 +96,12 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 
 - **IA no celular**: `ProviderKind.ON_DEVICE` com MediaPipe LLM Inference (`llm/OnDevice.kt`); modelos na pasta `Android/media/ai.digit.agent/IA-local`. Chamadas de ferramenta por uma linha JSON no texto. O release leva só a biblioteca `arm64-v8a` (o debug também `x86_64`, para o emulador).
 - **Automações** fora da lista de chats (`Conversation.auto`).
+
+## Novidades da 0.23
+
+- **Conversa por voz** sobre o Ok Digit (`voice/WakeWordService.kt`, `voice/VoiceText.kt`): confirma o pedido por voz, faz as aprovações em voz alta, fala a resposta (`RunOutcome.full`) e ouve a continuação sem a palavra de ativação. Chave `wakeSpeak` (ligada por padrão).
+- Correções de estabilidade (MediaPipe, gatilho de Wi-Fi, validação de JSON na nuvem) e de acessibilidade da interface (contraste, áreas de toque, movimento reduzido).
+
 ## Instalar
 
 **Sem compilar** (Android 11 ou mais novo), APK da [última release](https://github.com/theuslpszbr15/digitAI/releases/latest):

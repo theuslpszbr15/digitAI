@@ -61,7 +61,7 @@ class TriggerWatcher(private val context: Context) {
         wifiUp = true
         runCatching {
             context.getSystemService(ConnectivityManager::class.java)
-                .registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifi)
+                .registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifi, android.os.Handler(android.os.Looper.getMainLooper()))
         }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ wifiUp = isWifi() }, 1_500)
     }

@@ -4,6 +4,21 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.23.0] — 2026-12-15
+
+### Novo
+- **Conversa por voz** (Configurações › Aparelho, logo abaixo do Ok Digit, ligada por padrão): use o celular só falando. Diga “Ok Digit” e o pedido; o Digit repete o que entendeu e espera você dizer “sim” (ou tocar em Fazer). Durante a tarefa, quando precisa de permissão para enviar, pagar ou apagar, ele pergunta em voz alta e você responde “sim” ou “não”. No fim ele **fala a resposta** e continua ouvindo: o próximo pedido vai sem precisar dizer Ok Digit de novo, na mesma conversa. Diga “tchau” (ou fique em silêncio) para encerrar.
+- **Voz contínua** também responde às aprovações: com a tarefa esperando sua permissão, diga “sim” ou “não”.
+
+### Corrigido
+- **IA no celular**: se a biblioteca do MediaPipe não carregar no aparelho, o Digit mostra uma mensagem de erro em vez de fechar.
+- **Gatilho de Wi-Fi**: a automação disparada ao conectar no Wi-Fi agora começa na linha principal do app, evitando falhas raras.
+- **Nuvem**: pedidos com dados inválidos (JSON que não é um objeto, ou um endereço de conversa malformado) recebem um erro claro em vez de derrubar o servidor.
+
+### Melhorado
+- **Leitura**: o texto secundário ficou mais legível (mais contraste) nos temas escuro e claro.
+- **Toque**: botões pequenos (enviar, anexar, microfone, modelo, Planejar, menus dos chats) ganharam uma área de toque maior, sem mudar o visual.
+- **Movimento reduzido**: com “Remover animações” ligado no Android, as animações e a rolagem suave também param.
 ## [0.22.0] — 2026-12-11
 
 ### Novo

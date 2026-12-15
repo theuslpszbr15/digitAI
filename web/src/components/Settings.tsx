@@ -459,7 +459,7 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             hint={settings.wakeWord && settings.wakeWordStatus
               ? `${settings.wakeWordRunning ? 'Ligado' : 'Parado'}: ${settings.wakeWordStatus}`
               : settings.wakeWordAvailable || !settings.micGranted
-              ? 'Diga “Ok Digit” e o pedido, sem abrir o app. Escuta só no aparelho (nenhum áudio vai para a nuvem para isso) e mostra o pedido na tela para você tocar em Fazer antes de agir. Gasta mais bateria'
+              ? 'Diga “Ok Digit” e o pedido, sem abrir o app. Escuta só no aparelho (nenhum áudio vai para a nuvem para isso) e mostra o pedido na tela; ele só age depois que você toca em Fazer ou diz “sim”. Gasta mais bateria'
               : 'Este aparelho não tem reconhecimento de voz no próprio aparelho (precisa de Android 12 ou mais com o pacote de voz offline). O Digit não usa a nuvem para isso'}
             value={!!settings.wakeWord}
             onChange={(v) => {
@@ -467,6 +467,14 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
               try { call('setWakeWord', { on: v }); } catch (e) { notify((e as Error).message); }
             }}
           />
+          {settings.wakeWord && (
+            <Toggle
+              label="Conversa por voz"
+              hint="Ele repete o pedido e espera seu “sim”, pede permissão em voz alta antes de enviar ou pagar, fala a resposta e continua ouvindo o próximo pedido sem precisar dizer Ok Digit de novo. Diga “tchau” para encerrar"
+              value={settings.wakeSpeak !== false}
+              onChange={(v) => call('setWakeSpeak', { on: v })}
+            />
+          )}
           <CarModeField carApps={settings.carApps ?? []} />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>
             <input type="range" min={5} max={100} step={5} value={settings.maxSteps} onChange={(e) => call('updateAgent', { maxSteps: Number(e.target.value) })} />

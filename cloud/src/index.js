@@ -103,7 +103,8 @@ async function route(request, env) {
 
   const conv = path.match(/^\/v1\/conversations\/([^/]+)$/);
   if (conv) {
-    const id = decodeURIComponent(conv[1]);
+    let id;
+    try { id = decodeURIComponent(conv[1]); } catch { throw new HttpError(400, 'id inválido'); }
     if (!ID_RE.test(id)) throw new HttpError(400, 'id inválido');
     if (method === 'GET') return getConversation(env, user, id);
     if (method === 'PUT') return putConversation(request, env, user, id);
@@ -344,11 +345,15 @@ async function readJson(request) {
   if (length > MAX_BODY) throw new HttpError(413, 'Conversa grande demais para sincronizar');
   const text = await request.text();
   if (text.length > MAX_BODY) throw new HttpError(413, 'Conversa grande demais para sincronizar');
+  let body;
   try {
-    return JSON.parse(text || '{}');
+    body = JSON.parse(text || '{}');
   } catch {
     throw new HttpError(400, 'JSON inválido');
   }
+  // `null`, numbers, strings and arrays parse fine but every route reads fields from an object.
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new HttpError(400, 'JSON inválido');
+  return body;
 }
 
 function json(data, status = 200) {

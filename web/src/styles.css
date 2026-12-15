@@ -8,7 +8,7 @@
   --line-2: rgb(255 255 255 / 0.14);
   --txt: #ededef;
   --sub: #a1a1a8;
-  --muted: #6c6c74;
+  --muted: #8e8e96;
   --ink-btn: #ededef;
   --ink-btn-txt: #131315;
   --accent: #8ab4ff;
@@ -28,7 +28,7 @@
   --line-2: rgb(0 0 0 / 0.14);
   --txt: #161616;
   --sub: #5c5c5c;
-  --muted: #8c8c8c;
+  --muted: #6b6b6b;
   --ink-btn: #161616;
   --ink-btn-txt: #fafaf9;
   --accent: #2f62d9;
@@ -320,8 +320,13 @@ code { font: 0.875em var(--mono); background: var(--raise); padding: 2px 6px; bo
 @media (prefers-reduced-motion: reduce) {
   .ring.live::after, .shimmer, .star.on .box { animation: none; }
   .shimmer { -webkit-text-fill-color: currentColor; background: none; }
-  * { transition-duration: 0s !important; }
+  * { transition-duration: 0s !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }
+
+/* Small controls keep their look but get a 40px touch area. */
+.icon-btn.sm, .chat-more, .composer-bar .ghost, .composer-bar .send, .mchip, .link-btn, .plan-chip { position: relative; }
+.icon-btn.sm::after, .chat-more::after, .composer-bar .ghost::after, .mchip::after, .link-btn::after, .plan-chip::after { content: ''; position: absolute; inset: -4px; }
+.composer-bar .send::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
 
 /* ---------- run history, approvals ---------- */
 .sb-split { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }

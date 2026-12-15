@@ -53,6 +53,12 @@ await api('PUT', '/v1/settings', { data: { theme: 'claro' }, updatedAt: 5 }, tok
 assert.equal((await api('GET', '/v1/settings', null, token)).body.data.theme, 'claro');
 
 assert.equal((await api('GET', '/v1/conversations/..%2Fx', null, token)).status, 400);
+// Malformed input is the caller's fault (400), never an internal error (500).
+assert.equal((await api('GET', '/v1/conversations/%E0%A4%A', null, token)).status, 400);
+for (const raw of ['null', '42', '"x"', '[]', '{bad']) {
+  assert.equal((await fetch(BASE + '/v1/auth/login', { method: 'POST', body: raw })).status, 400, `login com corpo ${raw}`);
+  assert.equal((await fetch(BASE + '/v1/settings', { method: 'PUT', body: raw, headers: { Authorization: `Bearer ${token}` } })).status, 400, `settings com corpo ${raw}`);
+}
 
 // Loja: anyone can browse; publishing needs an account and never accepts CPF, cards or passwords.
 const skill = { kind: 'skill', name: `Alight ${Date.now()}`, description: 'Editar projetos no Alight Motion', apps: ['Alight Motion'], asks: ['load_skill'], body: { text: '# Passos\nAbra Projetos.' } };

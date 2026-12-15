@@ -255,7 +255,7 @@ export default function App() {
               )}
               {!state.running && state.outcomeKind === 'stopped' && (
                 <motion.div key="continue" className="verdict" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
-                  <span>Parou num limite.</span>
+                  <span>Parou num limite</span>
                   <button className="chip" onClick={() => send('Continue de onde parou.')}>Continuar</button>
                 </motion.div>
               )}

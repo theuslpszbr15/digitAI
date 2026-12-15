@@ -167,11 +167,11 @@ class OnDeviceClient(private val fileName: String) : LlmClient {
             val engine = loaded?.takeIf { it.first == key }?.second ?: run {
                 loaded?.second?.let { runCatching { it.close() } }
                 loaded = null
-                val options = com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions.builder()
-                    .setModelPath(file.absolutePath)
-                    .setMaxTokens(tokens)
-                    .build()
                 val created = try {
+                    val options = com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions.builder()
+                        .setModelPath(file.absolutePath)
+                        .setMaxTokens(tokens)
+                        .build()
                     com.google.mediapipe.tasks.genai.llminference.LlmInference.createFromOptions(context, options)
                 } catch (e: Throwable) {
                     throw LlmException("Não consegui abrir ${file.name}: ${e.message ?: e}. Use um arquivo .task ou .litertlm feito para o MediaPipe (veja a lista em IA no celular)")

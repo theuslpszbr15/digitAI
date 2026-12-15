@@ -285,6 +285,7 @@ class DigitBridge(
                 app.settings.update { it.copy(wakeWord = on) }
                 if (on) com.harnessmobile.app.voice.WakeWordService.start(activity) else com.harnessmobile.app.voice.WakeWordService.stop(activity)
             }
+            "setWakeSpeak" -> app.settings.update { it.copy(wakeSpeak = a.b("on") == true) }
             "mirrorDecide" -> com.harnessmobile.app.mirror.MirrorService.current?.decide(a.s("id").orEmpty(), a.b("allow") == true)
             "pickKeyboard" -> activity.runOnUiThread { activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker() }
             "evalResults" -> return loadEvals()
@@ -1165,6 +1166,7 @@ class DigitBridge(
             put("micGranted", activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             put("locationGranted", activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
             put("wakeWord", s.wakeWord)
+            put("wakeSpeak", s.wakeSpeak)
             putJsonArray("carApps") { s.carApps.forEach { add(JsonPrimitive(it)) } }
             putJsonArray("hibernate") {
                 s.hibernate.forEach { r ->

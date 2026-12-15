@@ -75,8 +75,8 @@ data class PlanRequest(val id: Long, val steps: List<String>)
 
 data class QuestionRequest(val id: Long, val question: String, val options: List<String>)
 
-/** How a run ended, for the bubble: [kind] is done, stopped (a limit), error or cancelled. */
-data class RunOutcome(val id: Long, val kind: String, val text: String)
+/** How a run ended, for the bubble: [kind] is done, stopped (a limit), error or cancelled; [full] is the whole answer, for voice. */
+data class RunOutcome(val id: Long, val kind: String, val text: String, val full: String? = null)
 
 data class SyncState(val busy: Boolean = false, val error: String? = null)
 
@@ -266,12 +266,17 @@ class AgentSession(private val app: HarnessApp) {
         recorder?.note("Correção do usuário durante a execução: ${t.take(200)}")
     }
 
-    /** What continuous voice heard while the agent works: stop, pause and resume by voice; anything else corrects the run. */
+    /** What continuous voice heard while the agent works: stop, pause and resume by voice; yes or no answers a waiting
+     *  approval; anything else corrects the run. */
     fun voiceCommand(text: String) {
         val t = text.trim().lowercase().trimEnd('.', '!', '?')
+        val waiting = _pendingApproval.value
+        val reply = if (waiting != null) com.harnessmobile.app.voice.VoiceText.reply(t) else null
         when {
             t.isEmpty() -> Unit
             Regex("""^(para|pare|parar|stop|cancela|cancelar|chega)( tudo| agora)?$""").matches(t) -> stop()
+            waiting != null && reply == com.harnessmobile.app.voice.VoiceText.Reply.YES -> resolveApproval(waiting.id, true)
+            waiting != null && reply == com.harnessmobile.app.voice.VoiceText.Reply.NO -> resolveApproval(waiting.id, false)
             Regex("""^(pausa|pausar|espera|espere|aguarda)( aí| um pouco)?$""").matches(t) -> pause(true)
             Regex("""^(continua|continue|retoma|retomar|pode seguir|segue|vai)$""").matches(t) -> pause(false)
             else -> steer(text)
@@ -729,6 +734,7 @@ class AgentSession(private val app: HarnessApp) {
                         "error" -> errorText ?: "Deu erro: ${trace.error.orEmpty().take(200)}"
                         else -> trace.stopReason ?: "Parado."
                     },
+                    full = trace.answer?.trim()?.takeIf { trace.status == "done" && it.isNotEmpty() },
                 )
                 shortcutRecorder = null
                 runCatching { com.harnessmobile.app.device.HarnessAccessibilityService.instance?.screenKey() }.getOrNull()?.let { lastPlace = it }
