@@ -25,7 +25,7 @@ export function CostsPanel() {
   };
   return (
     <div className="stack">
-      <div className="row-actions">
+      <div className="row-actions cost-month">
         <button className="btn sm" onClick={() => shift(-1)}>Anterior</button>
         <span className="grow center">{MONTHS[ym.m - 1]} de {ym.y}</span>
         <button className="btn sm" disabled={ym.y === now.getFullYear() && ym.m === now.getMonth() + 1} onClick={() => shift(1)}>Próximo</button>
@@ -44,7 +44,7 @@ export function CostsPanel() {
               <div className="pad stack">
                 <p className="small"><b>{data.suggestion.model}</b> ({data.suggestion.provider}) {data.suggestion.reason}.</p>
                 <div className="row-actions">
-                  <button className="btn" onClick={() => use('router')}>Usar nos pedidos simples</button>
+                  <button className="btn" onClick={() => use('router')}>Só em pedidos simples</button>
                   <button className="btn primary" onClick={() => use('active')}>Usar sempre</button>
                 </div>
               </div>
@@ -58,7 +58,7 @@ export function CostsPanel() {
                   <div className="cost-row-head"><span className="mono small">{r.model}</span><span className="grow" /><span className="mono small">{r.priced ? usd(r.costUsd) : 'sem preço'}</span></div>
                   <div className="cost-bar"><span style={{ width: `${(r.costUsd / top) * 100}%` }} /></div>
                   <small className="muted">
-                    {r.provider} · {r.runs} tarefas · {tok(r.tokens)} tokens{r.realTokensShare < 1 ? ' (parte estimada)' : ''} · {r.successRate == null ? 'acerto: confira em “Fez certo?”' : `acertou ${Math.round(r.successRate * 100)}% de ${r.verified}`}{r.priced ? ` · ${usd(r.avgCostUsd)} por tarefa` : ''}
+                    {r.provider} · {r.runs} {r.runs === 1 ? 'tarefa' : 'tarefas'} · {tok(r.tokens)} tokens{r.realTokensShare < 1 ? ' (parte estimada)' : ''} · {r.successRate == null ? 'acerto: confira em “Fez certo?”' : `acertou ${Math.round(r.successRate * 100)}% de ${r.verified}`}{r.priced ? ` · ${usd(r.avgCostUsd)} por tarefa` : ''}
                   </small>
                 </div>
               ))}

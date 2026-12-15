@@ -266,17 +266,20 @@ class AgentSession(private val app: HarnessApp) {
         recorder?.note("Correção do usuário durante a execução: ${t.take(200)}")
     }
 
-    /** What continuous voice heard while the agent works: stop, pause and resume by voice; yes or no answers a waiting
-     *  approval; anything else corrects the run. */
+    /** What continuous voice heard while the agent works: stop, pause and resume by voice; an explicit yes or a no answers
+     *  a waiting approval (never a yes in banking apps); anything else corrects the run. */
     fun voiceCommand(text: String) {
         val t = text.trim().lowercase().trimEnd('.', '!', '?')
         val waiting = _pendingApproval.value
-        val reply = if (waiting != null) com.harnessmobile.app.voice.VoiceText.reply(t) else null
+        val sensitive = waiting != null && SensitiveApps.isSensitive(waiting.app)
+        val reply = if (waiting != null) com.harnessmobile.app.voice.VoiceText.approvalReply(t, asked = false, sensitiveApp = sensitive) else null
+        val saidYes = waiting != null && com.harnessmobile.app.voice.VoiceText.saidYes(t)
         when {
             t.isEmpty() -> Unit
             Regex("""^(para|pare|parar|stop|cancela|cancelar|chega)( tudo| agora)?$""").matches(t) -> stop()
             waiting != null && reply == com.harnessmobile.app.voice.VoiceText.Reply.YES -> resolveApproval(waiting.id, true)
             waiting != null && reply == com.harnessmobile.app.voice.VoiceText.Reply.NO -> resolveApproval(waiting.id, false)
+            saidYes -> add(UiItem.Info(nextId(), if (sensitive) "Em apps de banco, compras e e-mail a permissão é só pelo toque, em Permitir." else "Para permitir falando, diga “sim” ou “pode”."))
             Regex("""^(pausa|pausar|espera|espere|aguarda)( aí| um pouco)?$""").matches(t) -> pause(true)
             Regex("""^(continua|continue|retoma|retomar|pode seguir|segue|vai)$""").matches(t) -> pause(false)
             else -> steer(text)

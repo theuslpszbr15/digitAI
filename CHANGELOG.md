@@ -4,10 +4,26 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As versões 0.3.0-teste e 0.4.0 saíram de outra linha de desenvolvimento (branch `improve-chat-setup`) e não estão contidas nas versões 0.5.1 em diante.
 
+## [0.24.0] — 2026-12-15
+
+### Novo
+- **Visual e ícone**: um dedo tocando o ponto laranja identifica o Digit. A tela inicial traz sugestões e atalhos em cartões. No tema escuro, o fundo é preto quente e as letras são creme. O tema claro usa o mesmo laranja.
+- **Conversa**: a tecla laranja serve para ditar, enviar e parar. A lista de ações mostra o passo atual e marca os concluídos. Antes de permitir uma ação, confira a prévia ou toque em **Agora não**.
+- **Configurações**: as seções ficam agrupadas por assunto. Em **Agente**, a opção **Conversa por voz** aparece logo abaixo de **Ok Digit** quando ele está ligado.
+
+### Melhorado
+- **Permissão por voz mais segura**: com a Voz contínua, só “sim”, “pode” ou “confirmo” aprovam uma ação (um “ok” ou “isso” solto, dito perto do celular, não aprova mais; o Digit avisa o que dizer). Em apps de banco, compras e e-mail a permissão é só pelo toque, também na Conversa por voz, que avisa em voz alta.
+- **IA no celular**: o modelo local sai da memória quando você troca para outro modelo, ou quando o Android precisa de memória e nenhuma tarefa está usando. Antes ele ficava ocupando centenas de MB até o app fechar.
+- **Conversa por voz testada**: o fluxo inteiro (confirmar, permitir, responder, continuar sem o Ok Digit, “tchau”, silêncio e barulho de fundo) agora tem testes automáticos.
+
+### Corrigido
+- **Bolha flutuante**: quem usava a cor padrão anterior passa a ver o contorno laranja. Outras cores escolhidas, o tamanho e os dados da bolha são mantidos.
+- **Avisos**: erros ao ativar recursos, como o reconhecimento de voz offline, aparecem sobre as Configurações.
+
 ## [0.23.0] — 2026-12-15
 
 ### Novo
-- **Conversa por voz** (Configurações › Aparelho, logo abaixo do Ok Digit, ligada por padrão): use o celular só falando. Diga “Ok Digit” e o pedido; o Digit repete o que entendeu e espera você dizer “sim” (ou tocar em Fazer). Durante a tarefa, quando precisa de permissão para enviar, pagar ou apagar, ele pergunta em voz alta e você responde “sim” ou “não”. No fim ele **fala a resposta** e continua ouvindo: o próximo pedido vai sem precisar dizer Ok Digit de novo, na mesma conversa. Diga “tchau” (ou fique em silêncio) para encerrar.
+- **Conversa por voz** (Configurações › Agente, logo abaixo do Ok Digit, ligada por padrão): use o celular só falando. Diga “Ok Digit” e o pedido; o Digit repete o que entendeu e espera você dizer “sim” (ou tocar em Fazer). Durante a tarefa, quando precisa de permissão para enviar, pagar ou apagar, ele pergunta em voz alta e você responde “sim” ou “não”. No fim ele **fala a resposta** e continua ouvindo: o próximo pedido vai sem precisar dizer Ok Digit de novo, na mesma conversa. Diga “tchau” (ou fique em silêncio) para encerrar.
 - **Voz contínua** também responde às aprovações: com a tarefa esperando sua permissão, diga “sim” ou “não”.
 
 ### Corrigido

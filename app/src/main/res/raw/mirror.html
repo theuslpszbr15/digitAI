@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Digit · tela do celular</title>
 <style>
-  :root { color-scheme: dark; --bg: #121213; --raise: #1c1c1e; --line: rgb(255 255 255 / 0.08); --txt: #f2f2f2; --sub: #a1a1a6; --accent: #6ea8fe; --bad: #f28b82; }
+  :root { color-scheme: dark; --bg: #0e0c0a; --raise: #1a1714; --raise-2: #24201c; --line: rgb(255 240 220 / 0.13); --txt: #f6f1ea; --sub: #b5ada2; --accent: #ff5b1f; --on-accent: #160a04; --bad: #ff6b5e; accent-color: var(--accent); }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, sans-serif; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
-  header b { font-size: 16px; font-weight: 600; }
+  header b { font-size: 20px; font-weight: 600; }
   header .status { color: var(--sub); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  button { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
-  button:hover { background: #26262a; }
-  button.primary { background: var(--txt); color: #161616; border-color: transparent; }
+  button { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px; cursor: pointer; }
+  button:hover { background: var(--raise-2); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; border-color: transparent; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 -2px 0 rgb(60 16 0 / 0.28); }
   input { font: inherit; color: var(--txt); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
   #pair { max-width: 360px; margin: 12vh auto; display: flex; flex-direction: column; gap: 12px; }
   #pair input { font-size: 24px; letter-spacing: 6px; text-align: center; }
@@ -28,7 +29,7 @@
   .typebox input { flex: 1; }
   .trace { overflow-y: auto; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
   .trace .it { padding: 8px 12px; border-radius: 10px; background: var(--raise); }
-  .trace .user { background: #23314a; }
+  .trace .user { background: var(--raise-2); border-radius: 16px 16px 4px 16px; }
   .trace .tool { font-family: ui-monospace, monospace; font-size: 12px; color: var(--sub); }
   .trace .tool b { color: var(--txt); font-weight: 500; }
   .trace .err { color: var(--bad); }
@@ -37,9 +38,9 @@
   .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .side .trace { flex: 1; min-height: 0; }
   .askbox { display: flex; gap: 8px; }
-  .askbox input { flex: 1; font-size: 15px; padding: 10px 14px; }
+  .askbox input { flex: 1; font-size: 15px; padding: 12px 16px; }
   .files { border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; max-height: 34vh; }
-  .files.over { border-color: var(--accent); background: rgb(110 168 254 / 0.06); }
+  .files.over { border-color: var(--accent); background: rgb(255 91 31 / 0.14); }
   .files h3 { margin: 0; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
   .files h3 span { flex: 1; }
   .files ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
@@ -50,7 +51,7 @@
 </style>
 </head>
 <body>
-<header><b>Digit</b><span class="status" id="status">Tela do celular no seu computador</span><button id="stopAgent" hidden>Parar o agente</button></header>
+<header><b>digit</b><span class="status" id="status">Tela do celular no seu computador</span><button id="stopAgent" hidden>Parar o agente</button></header>
 <section id="pair">
   <h2>Conectar ao celular</h2>
   <p>Digite o código que aparece na notificação “Tela espelhada no PC” do celular. Depois, toque em Permitir no celular.</p>

@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { ease } from './motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call, type CatalogProvider, type Provider, type Settings } from '../bridge';
@@ -56,7 +57,7 @@ export function ModelChip({ settings, disabled, onManage }: { settings: Settings
   return (
     <div className="mchip-box" ref={box}>
       <button className="mchip" disabled={disabled} onClick={() => {
-        // The composer's glow clips overflow, so the menu lives in a portal anchored above the chip.
+        // Anchor the menu above the chip even when the keyboard resizes the viewport.
         const r = box.current!.getBoundingClientRect();
         setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
         setOpen((o) => !o);
@@ -76,7 +77,7 @@ export function ModelChip({ settings, disabled, onManage }: { settings: Settings
             initial={{ opacity: 0, y: 6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+            transition={{ duration: 0.16, ease }}
           >
             {groups.map(({ p, models }) => (
               <div key={p.id} className="mm-group">

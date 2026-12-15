@@ -24,8 +24,8 @@ android {
         // Android 11+: AccessibilityService.takeScreenshot and reliable gesture dispatch.
         minSdk = 30
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.23.0"
+        versionCode = 43
+        versionName = "0.24.0"
         buildConfigField("String", "UPDATE_REPO", "\"theuslpszbr15/digitAI\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // IA no celular (MediaPipe) ships 25 MB per ABI: phones are arm64; the debug build also runs on the x86_64 emulator.

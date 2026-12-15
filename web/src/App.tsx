@@ -1,5 +1,4 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ThinkingOrb } from 'thinking-orbs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call, onNative, onOneOff, setBackHandler, type AgentState, type Attachment, type Insets, type Item, type Settings } from './bridge';
@@ -10,26 +9,25 @@ import { InstallGuide } from './components/InstallGuide';
 import { loadShortcuts } from './components/Shortcuts';
 import { ArtifactHost } from './components/Artifact';
 import { TeamStrip } from './components/Extras';
-import { Message, Trail, ease } from './components/Message';
-import { BeamWhenBusy } from './components/BeamWhenBusy';
-import { AnimatedNumber, SwapIcon, TextMorph } from './components/motion';
+import { Message, Trail } from './components/Message';
+import { ease, SwapIcon, TouchPulse } from './components/motion';
 import { ModelChip } from './components/ModelSwitcher';
 import { SettingsSheet, sheetNav, type Tab } from './components/Settings';
 import { SlashMenu, buildCommands, filterCommands, type SlashCommand } from './components/Slash';
 import { applyTheme } from './theme';
 
 const suggestions = [
-  { t: 'Abra o YouTube', s: 'e pesquise lo-fi para estudar' },
-  { t: 'Quanto de bateria', s: 'e que horas são agora' },
-  { t: 'Responda no WhatsApp', s: '“chego em 10 min” para a última conversa' },
-  { t: 'Liste meus repositórios', s: 'do GitHub pela API' },
-  { t: 'Ative o não perturbe', s: 'nas configurações rápidas' },
-];
+  { icon: 'play', title: 'Abra o YouTube', sub: 'Pesquise lo-fi para estudar', send: 'Abra o YouTube e pesquise lo-fi para estudar' },
+  { icon: 'message', title: 'Responda no WhatsApp', sub: 'Avise que chego em 10 min', send: 'Responda “chego em 10 minutos” na última conversa do WhatsApp' },
+  { icon: 'battery', title: 'Confira a bateria', sub: 'Veja a carga e a hora', send: 'Quanto tenho de bateria e que horas são?' },
+  { icon: 'folder', title: 'Liste meus repositórios', sub: 'Consulte a API do GitHub', send: 'Liste meus repositórios do GitHub pela API' },
+  { icon: 'moon', title: 'Ative o Não perturbe', sub: 'Use as configurações rápidas', send: 'Ative o modo Não perturbe nas configurações rápidas' },
+] as const;
 
 type Block = { kind: 'one'; item: Exclude<Item, { kind: 'tool' }> } | { kind: 'trail'; id: number; tools: Extract<Item, { kind: 'tool' }>[] };
 
 export default function App() {
-  const initial = useRef(call<{ state: AgentState; settings: Settings; insets?: Insets }>('snapshot')).current;
+  const [initial] = useState(() => call<{ state: AgentState; settings: Settings; insets?: Insets }>('snapshot'));
   const [state, setState] = useState<AgentState>(initial.state);
   const [settings, setSettings] = useState<Settings>(initial.settings);
   const [sheet, setSheet] = useState<{ tab?: Tab } | null>(null);
@@ -64,10 +62,10 @@ export default function App() {
     [],
   );
 
-  const growInput = () => {
+  useLayoutEffect(() => {
     const el = inputRef.current;
     if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; }
-  };
+  }, [text]);
 
   // Images, voice and share/tile hand-offs arrive as one-off events: they fill the composer and never send by themselves.
   useEffect(() => {
@@ -75,7 +73,7 @@ export default function App() {
       const pre = call<{ text?: string; focus?: boolean } | null>('takePrefill');
       if (!pre) return;
       if (pre.text) setText((t) => (t ? `${t}\n${pre.text}` : pre.text!));
-      if (pre.focus) setTimeout(() => { inputRef.current?.focus(); growInput(); }, 120);
+      if (pre.focus) setTimeout(() => { inputRef.current?.focus(); }, 120);
     };
     const off = onOneOff((type, p) => {
       if (type === 'toast') setNotice(p.message);
@@ -83,7 +81,7 @@ export default function App() {
       else if (type === 'attachmentError') setNotice(p.message);
       else if (type === 'voice') {
         if (p.error) setNotice(p.error);
-        else if (p.text) { setText((t) => (t ? `${t} ${p.text}` : p.text)); setTimeout(growInput, 0); inputRef.current?.focus(); }
+        else if (p.text) { setText((t) => (t ? `${t} ${p.text}` : p.text)); inputRef.current?.focus(); }
       } else if (type === 'prefillReady') takePrefill();
     });
     takePrefill();
@@ -108,7 +106,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    if (el) el.scrollTo({ top: state.items.length ? el.scrollHeight : 0 });
   }, [state.items, state.approval]);
 
   const blocks = useMemo(() => {
@@ -132,16 +130,20 @@ export default function App() {
   // Home buttons: learned shortcuts first, then the user's own recent requests, then the starters.
   const quick = useMemo(() => {
     if (!empty) return [];
-    const shortcuts = loadShortcuts().slice(0, 3).map((s) => ({ kind: 'sc', t: s.name, s: `Atalho · ${s.steps.length} passos`, send: `Rode o atalho "${s.name}"` }));
+    const shortcuts = loadShortcuts().slice(0, 3).map((s) => ({
+      icon: 'bolt' as const, title: s.name, sub: `Atalho · ${s.steps.length} ${s.steps.length === 1 ? 'passo' : 'passos'}`, send: `Rode o atalho "${s.name}"`,
+    }));
     let recent: string[] = [];
     try { recent = call<string[]>('recentPrompts') ?? []; } catch { /* first run */ }
-    const mine = recent.filter((r) => !shortcuts.some((s) => s.t === r)).slice(0, 5 - shortcuts.length)
-      .map((r) => ({ kind: 'recent', t: r, s: 'Pedir de novo', send: r }));
-    const starters = suggestions.map((s) => ({ kind: '', t: s.t, s: s.s, send: `${s.t} ${s.s}` }));
-    return [...shortcuts, ...mine, ...starters].slice(0, 5);
+    const mine = recent.filter((r) => !shortcuts.some((s) => s.title === r)).map((r) => ({
+      icon: 'clock' as const, title: r, sub: 'Pedir de novo', send: r,
+    }));
+    return [...shortcuts, ...mine, ...suggestions].slice(0, 5);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empty, state.currentId]);
-  const waitingTool = state.items.some((i) => i.kind === 'tool' && !i.done);
+  const live = state.running && !state.paused && !state.approval && !state.question && !state.plan;
+  const status = state.paused ? 'Em pausa' : state.approval ? 'Aguardando aprovação' : state.question ? 'Aguardando sua resposta' : statusText(state.status);
+  const progress = state.step ? `passo ${state.step}${state.maxSteps ? `/${state.maxSteps}` : ''}` : undefined;
 
   const send = (value = text) => {
     const v = value.trim();
@@ -166,14 +168,13 @@ export default function App() {
       setAttachments([]);
     }
     setText('');
-    if (inputRef.current) inputRef.current.style.height = 'auto';
   };
 
   // "/" commands: only on a fresh request (not while answering a question or correcting a run).
   const slashOpen = text.startsWith('/') && !text.includes('\n') && !state.question && !state.running && !editing;
   const [slashActive, setSlashActive] = useState(0);
   const slashCommands = useMemo(() => slashOpen ? buildCommands(settings, {
-    setText: (t) => { setText(t); setTimeout(() => { inputRef.current?.focus(); growInput(); }, 0); },
+    setText: (t) => { setText(t); setTimeout(() => { inputRef.current?.focus(); }, 0); },
     setPlanFirst, setEffort, setRecord: setRecordRun,
     send: (t) => send(t),
     openSettings: (tab) => setSheet({ tab: tab as Tab }),
@@ -185,15 +186,22 @@ export default function App() {
     call('removeAttachment', { id });
     setAttachments((a) => a.filter((x) => x.id !== id));
   };
-  const canSend = text.trim().length > 0 || (attachments.length > 0 && !state.question);
+  const canSend = !!text.trim() || (attachments.length > 0 && !state.question && !state.running);
+  const key = state.running && !canSend ? 'stop' : !canSend && settings.voiceAvailable ? 'mic' : 'send';
+  const keyLabel = key === 'stop' ? 'Parar' : key === 'mic' ? 'Falar' : state.running && !state.question ? 'Enviar correção' : 'Enviar';
+  const pressKey = () => {
+    if (key === 'stop') call('stop');
+    else if (key === 'mic') call('voiceInput');
+    else send();
+  };
 
   return (
     <div className="app">
       <header className="top">
         <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Conversas"><Icon.menu /></button>
         <div className="brand">
-          <Logo size={22} className="mark" /><span className="wordmark">Digit</span>
-          {settings.localOnly && <span className="local-badge" title="Modo local: só modelos da sua rede, sem web e sem nuvem">LOCAL</span>}
+          <Logo size={24} className="mark" /><span className="wordmark">digit</span>
+          {settings.localOnly && <span className="local-badge" title="Modo local: só modelos da sua rede, sem web e sem nuvem">Local</span>}
         </div>
         <div className="top-actions">
           <button className="icon-btn" onClick={() => call('newConversation')} disabled={empty || state.running} aria-label="Nova conversa"><Icon.newChat /></button>
@@ -206,36 +214,35 @@ export default function App() {
         {empty ? (
           <motion.section className="empty" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease }}>
             <div className="hero">
-              <span className="hero-mark" aria-hidden><Logo size={36} /></span>
-              <h1>O que eu faço no seu celular?</h1>
-              <p className="muted">Eu leio a tela, toco e digito por você. Antes de enviar, pagar ou apagar, eu peço.</p>
+              <h1>O que eu faço<br />no seu celular?</h1>
+              <p>Eu leio a tela, toco e digito por você</p>
             </div>
-            {(needsProvider || needsA11y) ? (
-              <div className="setup">
-                <SetupRow done={!needsProvider} title="Conectar um modelo" sub="Cole a chave de um provedor" onClick={() => setSheet({ tab: 'models' })} />
-                <SetupRow done={!needsA11y} title="Permitir controle da tela" sub="Acessibilidade › Digit — agente" onClick={() => setSheet({ tab: 'perms' })} />
-              </div>
-            ) : (
-              <div className="sugs">
-                {quick.map((s, i) => (
-                  <motion.button key={s.t + i} className={`sug ${s.kind}`} onClick={() => send(s.send)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease, delay: 0.06 + i * 0.03 }}>
-                    <span>{s.t}</span>
-                    <small>{s.s}</small>
-                  </motion.button>
-                ))}
-                <button className="link-btn small features-link" onClick={() => setSheet({ tab: 'features' })}>Ver tudo o que o Digit faz e o que falta ligar</button>
-              </div>
-            )}
+            <div className="cards">
+              {needsProvider || needsA11y ? (
+                <>
+                  <HomeCard icon="brain" done={!needsProvider} title="Conectar um modelo" sub="Escolha um provedor de IA" onClick={() => setSheet({ tab: 'models' })} />
+                  <HomeCard icon="tap" done={!needsA11y} title="Permitir controle da tela" sub="Acessibilidade › Digit" onClick={() => setSheet({ tab: 'perms' })} />
+                </>
+              ) : quick.map((s, i) => (
+                <HomeCard key={s.title + i} icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.send)} />
+              ))}
+              <button className="link-btn features-link" onClick={() => setSheet({ tab: 'features' })}>Recursos e permissões <Icon.chevron width={14} height={14} /></button>
+            </div>
           </motion.section>
         ) : (
           <motion.div className="col" key={state.currentId ?? 'new'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
-            {blocks.map((b) => (b.kind === 'trail' ? <Trail key={`t${b.id}`} tools={b.tools} /> : <Message key={b.item.id} item={b.item} last={!state.running && (b.item.id === lastUserId || b.item.id === lastAiId)} onEdit={(t) => { setText(t); setEditing(true); inputRef.current?.focus(); }} />))}
+            {blocks.map((b, i) => {
+              const current = state.running && i === blocks.length - 1;
+              return b.kind === 'trail'
+                ? <Trail key={`t${b.id}`} tools={b.tools} live={current && live} status={current ? status : undefined} progress={current ? progress : undefined} />
+                : <Message key={b.item.id} item={b.item} last={!state.running && (b.item.id === lastUserId || b.item.id === lastAiId)} onEdit={(t) => { setText(t); setEditing(true); inputRef.current?.focus(); }} />;
+            })}
 
-            {state.running && !waitingTool && !state.approval && !state.question && !state.plan && (
-              <motion.div className="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
-                <ThinkingOrb state="solving" size={20} />
-                <TextMorph className="thinking-text">{statusText(state.status)}</TextMorph>
-                {(state.step ?? 0) > 0 && <span className="step-count mono">passo {state.step}/{state.maxSteps}</span>}
+            {state.running && blocks[blocks.length - 1]?.kind !== 'trail' && !state.approval && !state.question && !state.plan && (
+              <motion.div className="thinking" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease }}>
+                {live && <TouchPulse size={20} />}
+                <span>{status}</span>
+                {progress && <span className="step-count mono">{progress}</span>}
               </motion.div>
             )}
             {state.running && [...state.items].reverse().find((i) => i.kind === 'tool')?.name?.startsWith('browser_') && (
@@ -280,7 +287,7 @@ export default function App() {
             <AnimatePresence>
               {state.plan && (
                 <motion.div key={`p${state.plan.id}`} className="approval" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
-                  <div className="approval-head"><Icon.shield width={16} height={16} /><span>Plano (nada foi executado ainda)</span></div>
+                  <div className="approval-head"><Icon.checklist /><div className="approval-title"><h3>Revisar o plano</h3><small>Nenhum passo foi executado</small></div></div>
                   {planDraft ? (
                     <div className="plan-edit">
                       {planDraft.map((s, i) => (
@@ -295,7 +302,7 @@ export default function App() {
                   ) : (
                     <ol className="sb-plan">{state.plan.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
                   )}
-                  <div className="actions">
+                  <div className="actions plan-actions">
                     <button className="btn" onClick={() => { setPlanDraft(null); call('decidePlan', { id: state.plan!.id, mode: 'cancel' }); }}>Cancelar</button>
                     {!planDraft && <button className="btn" onClick={() => setPlanDraft([...state.plan!.steps])}>Editar</button>}
                     <button className="btn" onClick={() => { call('decidePlan', { id: state.plan!.id, mode: 'step', steps: planDraft ?? undefined }); setPlanDraft(null); }}>Passo a passo</button>
@@ -306,31 +313,7 @@ export default function App() {
             </AnimatePresence>
 
             <AnimatePresence>
-              {state.approval && (
-                <motion.div key={state.approval.id} className="approval" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
-                  <div className="approval-head">
-                    <Icon.shield width={16} height={16} />
-                    <span>Permitir <span className="mono">{state.approval.tool}</span></span>
-                    {state.approval.risk && <span className={`sb-risk ${state.approval.risk}`}>Risco {({ LOW: 'Baixo', MEDIUM: 'Médio', HIGH: 'Alto' } as Record<string, string>)[state.approval.risk] ?? state.approval.risk}</span>}
-                  </div>
-                  <div className="sb-split">
-                    <div>
-                      <pre>{state.approval.summary}</pre>
-                      {state.approval.reason && <small className="muted">{state.approval.reason}</small>}
-                    </div>
-                    {state.approval.image && <img className="approval-shot" src={state.approval.image} alt="Tela no momento do pedido (dados sensíveis tampados)" />}
-                  </div>
-                  <div className="actions">
-                    <button className="btn" onClick={() => call('approve', { id: state.approval!.id, allow: false })}>Negar</button>
-                    <button className="btn primary" onClick={() => call('approve', { id: state.approval!.id, allow: true })}>Permitir</button>
-                  </div>
-                  {state.approval.canAlways && (
-                    <button className="link-btn always" onClick={() => call('approve', { id: state.approval!.id, allow: true, always: true })}>
-                      Sempre permitir digitar e tocar em {state.approval.app}
-                    </button>
-                  )}
-                </motion.div>
-              )}
+              {state.approval && <ApprovalCard key={state.approval.id} approval={state.approval} />}
             </AnimatePresence>
           </motion.div>
         )}
@@ -338,11 +321,6 @@ export default function App() {
 
       <footer className="dock">
         {state.todos.length > 0 && !empty && <Steps todos={state.todos} />}
-        {notice && (
-          <motion.p className="note note-error" role="status" initial={{ opacity: 0, y: 8, scale: 0.98, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.22, ease }}>
-            <Icon.alert width={16} height={16} /><span>{notice}</span>
-          </motion.p>
-        )}
         {(state.memorySuggestions?.length ?? 0) > 0 && !state.running && (
           <div className="mem-suggest">
             {state.memorySuggestions!.map((m) => (
@@ -362,8 +340,8 @@ export default function App() {
           </div>
         )}
         <div className="slash-anchor">{slashOpen && <SlashMenu query={text.slice(1)} commands={slashCommands} active={slashActive} setActive={setSlashActive} onPick={pickSlash} />}</div>
-        <BeamWhenBusy busy={state.running} light={settings.theme === 'claro' || (settings.theme === 'sistema' && settings.systemDark === false)}>
         <div className="composer">
+          {live && <span className="live-line" aria-hidden />}
           {attachments.length > 0 && (
             <div className="attach-strip">
               {attachments.map((a) => (
@@ -375,95 +353,92 @@ export default function App() {
               {!provider?.vision && <span className="thumb-note">Modelo sem visão</span>}
             </div>
           )}
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={text}
-            placeholder={editing ? 'Editar o último pedido' : state.question ? 'Responder ao Digit' : state.running ? (settings.voiceMode ? 'Corrigir (ou fale: para, pausa, continua…)' : 'Corrigir o que ele está fazendo') : 'Peça ao Digit, ou / para comandos'}
-            onChange={(e) => { setText(e.target.value); growInput(); }}
-            onKeyDown={(e) => {
-              if (slashOpen) {
-                const list = filterCommands(slashCommands, text.slice(1));
-                if (e.key === 'ArrowDown') { e.preventDefault(); setSlashActive((i) => (i + 1) % Math.max(1, list.length)); return; }
-                if (e.key === 'ArrowUp') { e.preventDefault(); setSlashActive((i) => (i - 1 + list.length) % Math.max(1, list.length)); return; }
-                if (e.key === 'Escape') { e.preventDefault(); setText(''); return; }
-                if ((e.key === 'Enter' || e.key === 'Tab') && list[slashActive]) { e.preventDefault(); pickSlash(list[slashActive]); return; }
-              }
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-            }}
-          />
-          <div className="composer-bar">
-            {!state.question && (
-              <button className="ghost" onClick={() => call('pickImage')} disabled={attachments.length >= 4} aria-label="Anexar imagem"><Icon.plus width={20} height={20} /></button>
-            )}
-            {needsProvider
-              ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><span className="status bad" /><span className="mchip-name plain">Conectar modelo</span></button>
-              : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
-            {!needsProvider && !state.question && !state.running && (
-              <div className="mode-box">
-                <button ref={modeBtn} className={`plan-chip mode-chip ${planFirst || effort ? 'on' : ''}`} aria-expanded={modeOpen}
-                  aria-label={`Modo deste pedido${planFirst || effort ? `: ${[planFirst && 'planejar antes', effort === 'high' && 'pensar mais', effort === 'low' && 'rápido'].filter(Boolean).join(', ')}` : ''}`}
-                  onClick={() => setModeOpen((v) => !v)}>
-                  <Icon.brain width={18} height={18} />
-                  {(planFirst || effort || recordRun) && <span className="mode-dot" />}
-                </button>
-                {createPortal(<AnimatePresence>
-                  {modeOpen && <div className="mode-scrim" onClick={() => setModeOpen(false)} />}
-                  {modeOpen && (
-                    <motion.div className="mode-menu" role="menu" style={{ bottom: window.innerHeight - (modeBtn.current?.getBoundingClientRect().top ?? 0) + 8 }}
-                      initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.15, ease }}>
-                      <button role="menuitemcheckbox" aria-checked={planFirst} className={`mm-item ${planFirst ? 'on' : ''}`} onClick={() => setPlanFirst((v) => !v)}>
-                        <span className="grow"><span>Planejar antes</span><small>Mostra os passos para você aprovar</small></span>
-                        {planFirst && <Icon.check width={16} height={16} />}
-                      </button>
-                      <div className="mode-sep" />
-                      <button role="menuitemcheckbox" aria-checked={recordRun} className={`mm-item ${recordRun ? 'on' : ''}`} onClick={() => setRecordRun((v) => !v)}>
-                        <span className="grow"><span>Gravar esta tarefa</span><small>Prints de cada passo para o replay; bancos nunca</small></span>
-                        {recordRun && <Icon.check width={16} height={16} />}
-                      </button>
-                      <div className="mode-sep" />
-                      {([['', 'Pensar: automático', 'O que o modelo já usa'], ['high', 'Pensar mais', 'Mais lento, erra menos'], ['low', 'Rápido', 'Pensa pouco, responde logo']] as const).map(([v, label, sub]) => (
-                        <button key={v} role="menuitemradio" aria-checked={effort === v} className={`mm-item ${effort === v ? 'on' : ''}`} onClick={() => { setEffort(v); setModeOpen(false); }}>
-                          <span className="grow"><span>{label}</span><small>{sub}</small></span>
-                          {effort === v && <Icon.check width={16} height={16} />}
-                        </button>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>, document.body)}
-              </div>
-            )}
-            <span className="grow" />
-            {state.running && !state.question && (
-              <>
-                {(state.tokens ?? 0) > 0 && (
-                  <span className="tok-meter mono" title="Tokens estimados deste pedido">
-                    <AnimatedNumber value={state.tokens ?? 0} format={fmtK} />{state.tokenLimit ? <>/{fmtK(state.tokenLimit)}</> : null}
-                    {(state.cost ?? 0) > 0 && <> · US$ <AnimatedNumber value={state.cost ?? 0} format={(n) => n.toFixed(n < 0.1 ? 3 : 2)} /></>}
-                  </span>
-                )}
-                <button className={`plan-chip ${state.paused ? 'on' : ''}`} onClick={() => call('pause', { on: !state.paused })} aria-pressed={!!state.paused}>
-                  {state.paused ? 'Retomar' : 'Pausar'}
-                </button>
-              </>
-            )}
-            {settings.voiceAvailable && !text.trim() && !state.running && (
-              <button className="ghost" onClick={() => call('voiceInput')} aria-label="Falar"><Icon.mic width={20} height={20} /></button>
-            )}
-            {state.running && !state.question && text.trim() && (
-              <button className="plan-chip" onClick={() => { call('enqueue', { text }); setText(''); }} title="Roda depois que esta tarefa terminar">Na fila</button>
-            )}
-            {state.running && !state.question && text.trim() ? (
-              <button className="send" onClick={() => send()} aria-label="Enviar correção"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>
-            ) : state.running && !(state.question && text.trim()) ? (
-              <button className="send" onClick={() => call('stop')} aria-label="Parar"><SwapIcon k="stop"><Icon.stop width={16} height={16} /></SwapIcon></button>
-            ) : (
-              <button className="send" disabled={!canSend} onClick={() => send()} aria-label="Enviar"><SwapIcon k="send"><Icon.up width={18} height={18} /></SwapIcon></button>
-            )}
+          <div className="composer-row">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              aria-label={state.question ? 'Responder ao Digit' : state.running ? 'Corrigir o pedido' : 'Peça ao Digit'}
+              value={text}
+              placeholder={editing ? 'Editar o último pedido' : state.question ? 'Responder ao Digit' : state.running ? 'Corrigir o pedido' : 'Peça ao Digit'}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (slashOpen) {
+                  const list = filterCommands(slashCommands, text.slice(1));
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setSlashActive((i) => (i + 1) % Math.max(1, list.length)); return; }
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setSlashActive((i) => (i - 1 + list.length) % Math.max(1, list.length)); return; }
+                  if (e.key === 'Escape') { e.preventDefault(); setText(''); return; }
+                  if ((e.key === 'Enter' || e.key === 'Tab') && list[slashActive]) { e.preventDefault(); pickSlash(list[slashActive]); return; }
+                }
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+              }}
+            />
+            <button className="key" aria-label={keyLabel} disabled={key === 'send' && !canSend} onClick={pressKey}>
+              <SwapIcon k={key}>
+                {key === 'stop' ? <Icon.stop width={28} height={28} /> : key === 'mic' ? <Icon.mic width={24} height={24} strokeWidth={2} /> : <Icon.up width={24} height={24} strokeWidth={2} />}
+              </SwapIcon>
+            </button>
           </div>
         </div>
-        </BeamWhenBusy>
-        <p className="foot">O Digit pode errar. Ações sensíveis pedem a sua aprovação.</p>
+        <div className="composer-bar">
+          {!state.question && (
+            <button className="ghost" onClick={() => call('pickImage')} disabled={attachments.length >= 4} aria-label="Anexar arquivo"><Icon.attach /></button>
+          )}
+          {needsProvider
+            ? <button className="mchip" onClick={() => setSheet({ tab: 'models' })}><Icon.brain width={16} height={16} /><span className="mchip-name plain">Conectar modelo</span></button>
+            : <ModelChip settings={settings} disabled={state.running} onManage={() => setSheet({ tab: 'models' })} />}
+          <span className="grow" />
+          {!needsProvider && !state.question && !state.running && (
+            <div className="mode-box">
+              <button ref={modeBtn} className={`plan-chip mode-chip ${planFirst || effort || recordRun ? 'on' : ''}`} aria-expanded={modeOpen}
+                aria-label={`Modo deste pedido${planFirst || effort || recordRun ? `: ${[planFirst && 'planejar antes', effort === 'high' && 'pensar mais', effort === 'low' && 'rápido', recordRun && 'gravar'].filter(Boolean).join(', ')}` : ''}`}
+                onClick={() => setModeOpen((v) => !v)}>
+                <Icon.brain width={18} height={18} /> Modo
+                {(planFirst || effort || recordRun) && <span className="mode-dot" />}
+              </button>
+              {createPortal(<AnimatePresence>
+                {modeOpen && <div className="mode-scrim" onClick={() => setModeOpen(false)} />}
+                {modeOpen && (
+                  <motion.div className="mode-menu" role="menu" style={{ bottom: window.innerHeight - (modeBtn.current?.getBoundingClientRect().top ?? 0) + 8 }}
+                    initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.15, ease }}>
+                    <button role="menuitemcheckbox" aria-checked={planFirst} className={`mm-item ${planFirst ? 'on' : ''}`} onClick={() => setPlanFirst((v) => !v)}>
+                      <span className="grow"><span>Planejar antes</span><small>Mostra os passos para você aprovar</small></span>
+                      {planFirst && <Icon.check width={16} height={16} />}
+                    </button>
+                    <div className="mode-sep" />
+                    <button role="menuitemcheckbox" aria-checked={recordRun} className={`mm-item ${recordRun ? 'on' : ''}`} onClick={() => setRecordRun((v) => !v)}>
+                      <span className="grow"><span>Gravar esta tarefa</span><small>Guarda as telas para rever, exceto em bancos</small></span>
+                      {recordRun && <Icon.check width={16} height={16} />}
+                    </button>
+                    <div className="mode-sep" />
+                    {([['', 'Pensar: automático', 'O que o modelo já usa'], ['high', 'Pensar mais', 'Usa mais tempo para analisar'], ['low', 'Rápido', 'Pensa pouco, responde logo']] as const).map(([v, label, sub]) => (
+                      <button key={v} role="menuitemradio" aria-checked={effort === v} className={`mm-item ${effort === v ? 'on' : ''}`} onClick={() => { setEffort(v); setModeOpen(false); }}>
+                        <span className="grow"><span>{label}</span><small>{sub}</small></span>
+                        {effort === v && <Icon.check width={16} height={16} />}
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>, document.body)}
+            </div>
+          )}
+          {state.running && !state.question && (
+            <>
+              {(state.tokens ?? 0) > 0 && (
+                <span className="tok-meter mono" title="Tokens estimados deste pedido">
+                  {fmtK(state.tokens ?? 0)}{state.tokenLimit ? <>/{fmtK(state.tokenLimit)}</> : null}
+                  {state.cost != null && state.cost > 0 && <> · US$ {state.cost.toFixed(state.cost < 0.1 ? 3 : 2).replace('.', ',')}</>}
+                </span>
+              )}
+              <button className={`plan-chip ${state.paused ? 'on' : ''}`} onClick={() => call('pause', { on: !state.paused })} aria-pressed={!!state.paused}>
+                {state.paused ? 'Retomar' : 'Pausar'}
+              </button>
+            </>
+          )}
+          {state.running && !state.question && text.trim() && (
+            <button className="plan-chip" onClick={() => { call('enqueue', { text }); setText(''); }} title="Roda depois que esta tarefa terminar">Na fila</button>
+          )}
+        </div>
+        <p className="foot">O Digit pode errar. Revise antes de aprovar.</p>
       </footer>
 
       <ArtifactHost />
@@ -481,7 +456,61 @@ export default function App() {
       <AnimatePresence>
         {sheet && <SettingsSheet key="sheet" settings={settings} initialTab={sheet.tab} onClose={() => setSheet(null)} />}
       </AnimatePresence>
+      {notice && (
+        <motion.p className="toast" role="status" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease }}>
+          {notice}
+        </motion.p>
+      )}
     </div>
+  );
+}
+
+const approvalTitles: Record<string, string> = {
+  type_text: 'Digitar este texto?',
+  share_text: 'Compartilhar este texto?',
+  tap: 'Permitir este toque?',
+  tap_element: 'Permitir este toque?',
+  find_and_tap: 'Permitir este toque?',
+  shell: 'Executar este comando?',
+  linux: 'Executar este comando?',
+  http_request: 'Fazer esta solicitação?',
+  browser_click: 'Clicar nesta página?',
+  browser_type: 'Digitar nesta página?',
+  schedule_task: 'Agendar esta tarefa?',
+};
+const riskLabels: Record<string, string> = { LOW: 'baixo', MEDIUM: 'médio', HIGH: 'alto' };
+
+function ApprovalCard({ approval: a }: { approval: NonNullable<AgentState['approval']> }) {
+  const sending = /^(tap|tap_element|find_and_tap)$/.test(a.tool) && /^(?:Tocar em «)?Enviar\b/i.test(a.summary);
+  const title = sending ? 'Enviar agora?' : approvalTitles[a.tool];
+  return (
+    <motion.section className="approval" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease }}>
+      <div className="approval-head">
+        <Icon.shield />
+        <div className="approval-title">
+          <h3>{title ?? 'Permitir esta ação?'}</h3>
+          {(!title || a.app) && <small>{!title && a.tool}{!title && a.app && ' · '}{a.app}</small>}
+        </div>
+        {a.risk && <span className={`sb-risk ${a.risk}`}>Risco {riskLabels[a.risk] ?? a.risk}</span>}
+      </div>
+      <div className="sb-split">
+        <div className="approval-field">
+          <span>{sending ? 'O que será enviado' : 'Prévia da ação'}</span>
+          <pre className={['shell', 'linux', 'http_request'].includes(a.tool) ? 'mono' : undefined}>{a.summary || a.tool}</pre>
+          {a.reason && <p className="reason">{a.reason}</p>}
+        </div>
+        {a.image && <img className="approval-shot" src={a.image} alt="Tela no momento do pedido, com dados sensíveis ocultos" />}
+      </div>
+      <div className="approval-actions">
+        <button className="btn key" onClick={() => call('approve', { id: a.id, allow: true })}>Permitir</button>
+        <button className="quiet" onClick={() => call('approve', { id: a.id, allow: false })}>Agora não</button>
+      </div>
+      {a.canAlways && (
+        <button className="link-btn always" onClick={() => call('approve', { id: a.id, allow: true, always: true })}>
+          Sempre permitir digitar e tocar em {a.app}
+        </button>
+      )}
+    </motion.section>
   );
 }
 
@@ -492,7 +521,7 @@ function Steps({ todos }: { todos: AgentState['todos'] }) {
   return (
     <div className="steps">
       <button className="steps-head" onClick={() => setOpen((o) => !o)}>
-        <span className="steps-count mono"><AnimatedNumber value={done} />/{todos.length}</span>
+        <span className="steps-count mono">{done}/{todos.length}</span>
         <span className="steps-now">{current ? current.text : 'Todos os passos concluídos'}</span>
         <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
       </button>
@@ -523,7 +552,7 @@ function UpdateBar({ settings }: { settings: Settings }) {
         <motion.div className={`updbar ${u.status}`} role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease }}>
           <span className="updbar-icon"><Icon.down width={16} height={16} /></span>
           <span className="updbar-text" role="button" onClick={() => u.info && setGuide(true)}>
-            {u.status === 'downloading' ? <>Baixando Digit {version}<small className="mono"><AnimatedNumber value={u.progress} />%</small></>
+            {u.status === 'downloading' ? <>Baixando Digit {version}<small className="mono">{u.progress}%</small></>
               : u.status === 'installing' ? <>{u.message ?? 'Confirme a instalação na tela do Android'}</>
               : u.status === 'error' ? <>Não deu para atualizar<small>{u.message}</small></>
               : <>Digit {version} disponível<small>{firstNote(u.info?.notes) ?? `${u.info?.sizeMb.toFixed(1)} MB`} · ver novidades</small></>}
@@ -542,15 +571,16 @@ function UpdateBar({ settings }: { settings: Settings }) {
   );
 }
 
-function SetupRow({ done, title, sub, onClick }: { done: boolean; title: string; sub: string; onClick: () => void }) {
+function HomeCard({ icon, title, sub, done, onClick }: { icon: keyof typeof Icon; title: string; sub: string; done?: boolean; onClick: () => void }) {
+  const Glyph = done ? Icon.check : Icon[icon];
   return (
-    <button className="setup-row" onClick={onClick} disabled={done}>
-      <span className={`ring ${done ? 'done' : ''}`} />
-      <span className="row-main">
+    <button className="card-row" onClick={onClick} disabled={done}>
+      <span className="card-icon"><Glyph /></span>
+      <span className="card-main">
         <span>{title}</span>
         <small>{done ? 'Pronto' : sub}</small>
       </span>
-      {!done && <Icon.chevron width={16} height={16} />}
+      {!done && <Icon.chevron className="set-chev" width={16} height={16} />}
     </button>
   );
 }
@@ -573,7 +603,7 @@ function ShortcutOfferCard({ offer }: { offer: { id: string; name: string; app: 
   );
 }
 
-/** Short, human status for the morphing label: "Pensando (passo 3)…" stays "Pensando", tool names become what they do. */
+/** Short status for the live step: "Pensando (passo 3)…" stays "Pensando", tool names become what they do. */
 function statusText(s: string) {
   if (!s || s.startsWith('Pensando')) return 'Pensando';
   const tool = /^Executando (\w+)/.exec(s)?.[1];

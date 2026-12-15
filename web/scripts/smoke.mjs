@@ -55,6 +55,22 @@ for (const label of labels) {
   if (Math.abs(back - before) > 4) problems.push(`${label}: Voltar não devolveu a lista ao lugar (${before} → ${back})`);
 }
 
+// The same key dictates, sends and stops. A message to a contact must wait for the preview decision.
+await page.goto(`${url}?demo`);
+const button = (name) => page.getByRole('button', { name, exact: true });
+await button('Falar').click();
+await page.waitForFunction(() => document.querySelector('textarea')?.value);
+await button('Enviar').waitFor();
+await page.locator('textarea').fill('manda um whatsapp');
+await button('Enviar').click();
+await button('Parar').waitFor();
+await button('Maria').click();
+await page.locator('.approval-field pre', { hasText: 'Maria' }).waitFor();
+if (await page.locator('.step-detail', { hasText: /^add$/ }).count()) problems.push('O passo da lista apareceu como add');
+await page.locator('.approval-actions .quiet').click();
+await page.locator('.msg-ai', { hasText: 'Não enviei' }).waitFor();
+await button('Falar').waitFor();
+
 await browser.close();
 await server.close();
 if (problems.length) {

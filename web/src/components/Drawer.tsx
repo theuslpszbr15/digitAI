@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, type ConversationMeta, type Settings } from '../bridge';
 import { Icon } from './Icons';
 import { HoldButton, Tabs } from './ui';
-import { ease } from './Message';
+import { ease } from './motion';
 
 interface Props {
   open: boolean;
@@ -107,12 +107,12 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
               )}
               {autoCount > 0 && (
                 <div className="chats-tabs">
-                  <Tabs value={view} options={[{ key: 'chats', label: 'Chats' }, { key: 'auto', label: `Automações · ${autoCount}` }]} onChange={setView} label="Conversas ou automações" />
+                  <Tabs value={view} options={[{ key: 'chats', label: 'Chats' }, { key: 'auto', label: 'Automações' }]} onChange={setView} label="Conversas ou automações" />
                 </div>
               )}
               {view === 'auto' && autoCount > 0 && (
                 <div className="project-bar">
-                  <span>Rotinas, gatilhos e tarefas agendadas</span>
+                  <span>{autoCount} {autoCount === 1 ? 'execução automática' : 'execuções automáticas'}</span>
                   <HoldButton label="Apagar todas as automações" onConfirm={() => conversations.filter((c) => c.auto && c.id !== currentId).forEach((c) => call('deleteConversation', { id: c.id }))}><Icon.trash width={16} height={16} /></HoldButton>
                 </div>
               )}
@@ -177,10 +177,10 @@ export function Drawer({ open, conversations, currentId, running, settings, sync
             <button className={`account ${cloud.signedIn ? '' : 'quiet'}`} onClick={onAccount}>
               <span className="avatar">{cloud.signedIn && cloud.email ? cloud.email[0].toUpperCase() : <Icon.cloud width={16} height={16} />}</span>
               <span className="row-main">
-                <span>{cloud.signedIn ? cloud.email : 'Sincronizar (opcional)'}</span>
+                <span>{cloud.signedIn ? cloud.email : 'Sincronizar conversas'}</span>
                 <small>
                   {!cloud.signedIn
-                    ? 'O app funciona sem conta; ela só copia as conversas'
+                    ? 'Use o Digit também sem conta'
                     : sync.busy
                       ? 'Sincronizando…'
                       : sync.error

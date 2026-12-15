@@ -41,7 +41,7 @@ export function BrowserPanel() {
         </form>
         {busy
           ? <button className="icon-btn sm" aria-label="Parar" onClick={() => act('browserStop')}><Icon.close width={16} height={16} /></button>
-          : <button className="icon-btn sm" aria-label="Recarregar" onClick={() => act('browserReload')}><Icon.newChat width={16} height={16} /></button>}
+          : <button className="icon-btn sm" aria-label="Recarregar" onClick={() => act('browserReload')}><Icon.refresh width={16} height={16} /></button>}
       </div>
       {snap?.title && <small className="muted browser-title">{snap.title}</small>}
       {snap?.error && <p className="test bad small">{snap.error}</p>}
@@ -54,7 +54,7 @@ export function BrowserPanel() {
           }}
         />
       ) : (
-        <p className="muted small">Nenhuma página aberta. Quando o agente usar o navegador, a página aparece aqui; você também pode digitar um endereço.</p>
+        <p className="muted small">Digite um endereço ou acompanhe aqui as páginas que o Digit abrir</p>
       )}
       {(snap?.visits.length ?? 0) > 0 && (
         <details className="browser-visits">
@@ -62,7 +62,7 @@ export function BrowserPanel() {
           <ol>{snap!.visits.map((v) => <li key={v.at + v.url} className="small"><span className="mono">{v.url}</span>{v.title ? ` · ${v.title}` : ''}</li>)}</ol>
         </details>
       )}
-      <p className="muted small">Downloads, envio de arquivos, câmera, microfone e localização ficam bloqueados neste navegador.</p>
+      <p className="muted small">Downloads, envio de arquivos, câmera, microfone e localização ficam bloqueados neste navegador</p>
     </div>
   );
 }

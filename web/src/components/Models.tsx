@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { ease } from './motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, onNative, type Balance, type CatalogModel, type CatalogProvider, type ModelCaps, type Provider, type Usage, type Settings } from '../bridge';
 import { Icon } from './Icons';
@@ -402,7 +403,7 @@ export function Models({ settings }: { settings: Settings }) {
 
       <AnimatePresence initial={false}>
         {showAdd && (
-          <motion.section className="add-panel" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}>
+          <motion.section className="add-panel" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2, ease }}>
             <div className="add-head">
               <span className="field-label">Adicionar provedor</span>
               {settings.providers.length > 0 && <button className="link-btn" onClick={() => setAdding(false)}>Fechar</button>}
@@ -421,7 +422,7 @@ export function Models({ settings }: { settings: Settings }) {
               ))}
               <button className="prow" onClick={() => open(toDraft({ name: '' }))}>
                 <span className="prow-mark" aria-hidden><Icon.plus width={14} height={14} /></span>
-                <span className="prow-main"><span>Personalizado</span><small>Qualquer URL compatível com OpenAI ou Anthropic</small></span>
+                <span className="prow-main"><span>Personalizado</span><small>API compatível com OpenAI ou Anthropic</small></span>
                 <Icon.chevron width={16} height={16} />
               </button>
             </div>

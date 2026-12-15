@@ -16,7 +16,7 @@ import { FeaturesPanel, LessonsGroup, BubbleStyleField } from './Features';
 import { PcControlPanel } from './PcControl';
 import { OnDevicePanel } from './OnDevice';
 import { ProjectsPanel, Triggers } from './Projects';
-import { ease } from './Message';
+import { ease } from './motion';
 import { Models } from './Models';
 import { RunsPanel } from './Runs';
 import { Field, Group, HoldButton, Tabs, Toggle } from './ui';
@@ -25,33 +25,53 @@ export type Tab = 'features' | 'pccontrol' | 'ondevice' | 'models' | 'tools' | '
 
 type TestResult = { ok: boolean; message: string } | 'pending';
 
-type IconName = keyof typeof Icon;
-const sections: { key: Tab; label: string; icon: IconName; sub: (s: Settings) => string }[] = [
-  { key: 'features', label: 'Recursos e permissões', icon: 'check', sub: (s) => {
-    const p = s.permissions;
-    const missing = [p.accessibilityConnected, p.notifications, s.notifAccess, s.micGranted, s.locationGranted, p.usage, s.exactAlarms].filter((x) => !x).length;
-    return missing ? `${missing} desligada${missing > 1 ? 's' : ''} · onde fica cada coisa` : 'Tudo ligado · teclado, widgets, backup';
-  } },
-  { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => { const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0]; return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado'; } },
-  { key: 'ondevice', label: 'IA no celular', icon: 'phone', sub: (s) => (s.activeProviderId === 'ondevice' ? 'Em uso, sem internet' : 'Modelo local, sem internet e sem chave') },
-  { key: 'projects', label: 'Projetos', icon: 'file', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? `${s.projects?.length ?? 0} projeto(s)` },
-  { key: 'shortcuts', label: 'Atalhos', icon: 'tap', sub: () => 'Caminhos que o agente repete em segundos' },
-  { key: 'skills', label: 'Skills', icon: 'book', sub: (s) => (s.skills?.length ? `${s.skills.filter((k) => k.enabled).length} ligada(s)` : 'Manuais de apps que o agente carrega sozinho') },
-  { key: 'evals', label: 'Teste de modelos', icon: 'check', sub: () => 'Qual modelo acerta mais e gasta menos' },
-  { key: 'costs', label: 'Gastos', icon: 'clock', sub: (s) => (s.spentTodayUsd ? `Hoje ≈ US$ ${s.spentTodayUsd.toFixed(2).replace('.', ',')} (estimado)` : 'Quanto cada modelo gastou no mês') },
-  { key: 'store', label: 'Loja', icon: 'search', sub: () => 'Skills e atalhos de outras pessoas, com nota' },
-  { key: 'routines', label: 'Rotinas', icon: 'clock', sub: (s) => (s.routines?.length ? `${s.routines.filter((r) => r.enabled).length} de ${s.routines.length} ativas` : 'Gatilho + ações, montadas com blocos') },
-  { key: 'hibernate', label: 'Hibernar apps', icon: 'app', sub: (s) => (s.hibernate?.length ? `${s.hibernate.length} app(s) escolhido(s)` : 'Pare apps que trabalham escondidos') },
-  { key: 'pc', label: 'Tela no PC', icon: 'phone', sub: () => 'Veja e controle o celular pelo computador' },
-  { key: 'pccontrol', label: 'Controlar o PC', icon: 'terminal', sub: (s) => (s.pc?.paired ? `Conectado ao ${s.pc.name}` : 'Veja e use o computador pelo celular') },
-  { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Veja e mexa no navegador que o agente usa' },
-  { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Aprovações, limites, memória e aparência' },
-  { key: 'tools', label: 'Ferramentas', icon: 'app', sub: (s) => `${6 - s.disabledToolGroups.length} de 6 grupos ligados` },
-  { key: 'integrations', label: 'APIs', icon: 'plug', sub: (s) => (s.integrations.length ? `${s.integrations.length} token${s.integrations.length > 1 ? 's' : ''} salvo${s.integrations.length > 1 ? 's' : ''}` : 'GitHub, Notion e outras com o seu token') },
-  { key: 'schedule', label: 'Agenda', icon: 'clock', sub: (s) => (s.schedule.length ? `${s.schedule.length} tarefa${s.schedule.length > 1 ? 's' : ''} agendada${s.schedule.length > 1 ? 's' : ''}` : 'Tarefas em horário marcado') },
-  { key: 'account', label: 'Conta', icon: 'cloud', sub: (s) => s.cloud.email ?? 'Sincronizar conversas pela Cloudflare' },
-  { key: 'perms', label: 'Aparelho', icon: 'phone', sub: (s) => `Permissões, privacidade e versão ${s.version}` },
+type Setting = { key: Tab; label: string; icon: keyof typeof Icon; sub: (s: Settings) => string };
+const groups: { label?: string; rows: Setting[] }[] = [
+  { rows: [
+    { key: 'features', label: 'Recursos e permissões', icon: 'checklist', sub: (s) => {
+      const p = s.permissions;
+      const missing = [p.accessibilityConnected, p.notifications, s.notifAccess, s.micGranted, s.locationGranted, p.usage, s.exactAlarms].filter((x) => !x).length;
+      return missing ? `${missing} ${missing === 1 ? 'permissão desligada' : 'permissões desligadas'}` : 'Tudo ligado · teclado, widgets e backup';
+    } },
+  ] },
+  { label: 'Inteligência', rows: [
+    { key: 'models', label: 'Modelos', icon: 'brain', sub: (s) => {
+      const p = s.providers.find((x) => x.id === s.activeProviderId) ?? s.providers[0];
+      return p ? `${p.name} · ${p.model}` : 'Nenhum provedor conectado';
+    } },
+    { key: 'ondevice', label: 'IA no celular', icon: 'chip', sub: (s) => s.activeProviderId === 'ondevice' ? 'Em uso, sem internet' : 'Sem internet ou chave de API' },
+    { key: 'evals', label: 'Teste de modelos', icon: 'flask', sub: () => 'Compare acertos e custo' },
+    { key: 'costs', label: 'Gastos', icon: 'receipt', sub: (s) => s.spentTodayUsd ? `Hoje ≈ US$ ${s.spentTodayUsd.toFixed(2).replace('.', ',')}` : 'Gasto mensal por modelo' },
+  ] },
+  { label: 'Agente', rows: [
+    { key: 'agent', label: 'Agente', icon: 'shield', sub: () => 'Voz, memória e aprovações' },
+    { key: 'projects', label: 'Projetos', icon: 'folder', sub: (s) => s.projects?.find((p) => p.id === s.activeProjectId)?.name ?? count(s.projects?.length, 'Nenhum projeto', 'projeto', 'projetos') },
+    { key: 'skills', label: 'Skills', icon: 'book', sub: (s) => s.skills?.length ? count(s.skills.filter((k) => k.enabled).length, 'Nenhuma ativa', 'ativa', 'ativas') : 'Manuais de apps para o Digit' },
+    { key: 'tools', label: 'Ferramentas', icon: 'wrench', sub: (s) => `${toolGroups.length - s.disabledToolGroups.length} de ${toolGroups.length} grupos ligados` },
+  ] },
+  { label: 'Automação', rows: [
+    { key: 'routines', label: 'Rotinas', icon: 'repeat', sub: (s) => s.routines?.length ? `${s.routines.filter((r) => r.enabled).length} de ${s.routines.length} ${s.routines.length === 1 ? 'ativa' : 'ativas'}` : 'Combine gatilhos e ações' },
+    { key: 'shortcuts', label: 'Atalhos', icon: 'bolt', sub: () => 'Repita caminhos salvos' },
+    { key: 'schedule', label: 'Agenda', icon: 'calendar', sub: (s) => count(s.schedule.length, 'Tarefas com hora marcada', 'tarefa agendada', 'tarefas agendadas') },
+    { key: 'store', label: 'Loja', icon: 'bag', sub: () => 'Skills e atalhos da comunidade' },
+  ] },
+  { label: 'Conexões', rows: [
+    { key: 'pc', label: 'Tela no PC', icon: 'monitor', sub: () => 'Use o celular pelo PC' },
+    { key: 'pccontrol', label: 'Controlar o PC', icon: 'cursor', sub: (s) => s.pc?.paired ? `Conectado ao ${s.pc.name}` : 'Use o computador pelo celular' },
+    { key: 'browser', label: 'Navegador', icon: 'globe', sub: () => 'Páginas abertas pelo Digit' },
+    { key: 'integrations', label: 'APIs', icon: 'plug', sub: (s) => count(s.integrations.length, 'GitHub, Notion e mais', 'token salvo', 'tokens salvos') },
+    { key: 'account', label: 'Conta', icon: 'cloud', sub: (s) => s.cloud.email ?? 'Sincronize entre aparelhos' },
+  ] },
+  { label: 'Celular', rows: [
+    { key: 'hibernate', label: 'Hibernar apps', icon: 'moon', sub: (s) => count(s.hibernate?.length, 'Pare apps em segundo plano', 'app escolhido', 'apps escolhidos') },
+    { key: 'perms', label: 'Aparelho', icon: 'phone', sub: (s) => `Privacidade e versão ${s.version}` },
+  ] },
 ];
+const sections = groups.flatMap((g) => g.rows);
+
+function count(n: number | undefined, empty: string, one: string, many: string) {
+  return n ? `${n} ${n === 1 ? one : many}` : empty;
+}
 
 /** The Digit sync Worker; accounts can still point at a self-hosted one. */
 const DEFAULT_CLOUD = 'https://digit-sync.dynamic-island-relay.workers.dev';
@@ -85,7 +105,7 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
-        transition={{ type: 'spring', stiffness: 420, damping: 42, mass: 0.9 }}
+        transition={{ duration: 0.3, ease }}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sheet-head">
@@ -106,18 +126,25 @@ export function SettingsSheet({ settings, onClose, initialTab }: { settings: Set
             >
               <ScrollOnMount body={bodyRef} top={tab ? 0 : homeScroll.current} />
               {!tab && (
-                <nav className="set-list" aria-label="Seções">
-                  {sections.map((s) => {
-                    const I = Icon[s.icon] as (p: React.SVGProps<SVGSVGElement>) => JSX.Element;
-                    return (
-                      <button key={s.key} className="set-row" onClick={() => openTab(s.key)}>
-                        <span className="set-icon"><I width={18} height={18} /></span>
-                        <span className="set-main"><span>{s.label}</span><small>{s.sub(settings)}</small></span>
-                        {s.key === 'perms' && updateReady && <span className="tag accent">Atualização</span>}
-                        <Icon.chevron className="set-chev" width={16} height={16} />
-                      </button>
-                    );
-                  })}
+                <nav className="set-groups" aria-label="Seções">
+                  {groups.map((group) => (
+                    <section key={group.label ?? 'features'} className="set-group">
+                      {group.label && <h3 className="set-label">{group.label}</h3>}
+                      <div className="set-list">
+                        {group.rows.map((s) => {
+                          const I = Icon[s.icon];
+                          return (
+                            <button key={s.key} className="set-row" onClick={() => openTab(s.key)}>
+                              <span className="set-icon"><I width={20} height={20} /></span>
+                              <span className="set-main"><span>{s.label}</span><small>{s.sub(settings)}</small></span>
+                              {s.key === 'perms' && updateReady && <span className="tag accent">Atualização</span>}
+                              <Icon.chevron className="set-chev" width={16} height={16} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
                 </nav>
               )}
               {tab === 'features' && <FeaturesPanel settings={settings} go={openTab} />}
@@ -459,8 +486,8 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             hint={settings.wakeWord && settings.wakeWordStatus
               ? `${settings.wakeWordRunning ? 'Ligado' : 'Parado'}: ${settings.wakeWordStatus}`
               : settings.wakeWordAvailable || !settings.micGranted
-              ? 'Diga “Ok Digit” e o pedido, sem abrir o app. Escuta só no aparelho (nenhum áudio vai para a nuvem para isso) e mostra o pedido na tela; ele só age depois que você toca em Fazer ou diz “sim”. Gasta mais bateria'
-              : 'Este aparelho não tem reconhecimento de voz no próprio aparelho (precisa de Android 12 ou mais com o pacote de voz offline). O Digit não usa a nuvem para isso'}
+              ? 'Diga “Ok Digit” e o pedido. A escuta é local e usa mais bateria. Para confirmar, toque em Fazer ou diga “sim”'
+              : 'Reconhecimento de voz offline indisponível. É preciso Android 12 ou mais e o pacote de voz offline. O Digit não usa a nuvem para isso'}
             value={!!settings.wakeWord}
             onChange={(v) => {
               if (v && !settings.micGranted) { call('requestMic'); return; }
@@ -468,12 +495,14 @@ function Agent({ settings, onClose }: { settings: Settings; onClose: () => void 
             }}
           />
           {settings.wakeWord && (
-            <Toggle
-              label="Conversa por voz"
-              hint="Ele repete o pedido e espera seu “sim”, pede permissão em voz alta antes de enviar ou pagar, fala a resposta e continua ouvindo o próximo pedido sem precisar dizer Ok Digit de novo. Diga “tchau” para encerrar"
-              value={settings.wakeSpeak !== false}
-              onChange={(v) => call('setWakeSpeak', { on: v })}
-            />
+            <div className="suboption">
+              <Toggle
+                label="Conversa por voz"
+                hint="Confirme e ouça a resposta por voz. Diga “tchau” para encerrar"
+                value={settings.wakeSpeak !== false}
+                onChange={(v) => call('setWakeSpeak', { on: v })}
+              />
+            </div>
           )}
           <CarModeField carApps={settings.carApps ?? []} />
           <Field label="Passos por pedido" hint={`Até ${settings.maxSteps} ações antes de parar. Cada pedido também para em 15 minutos`}>

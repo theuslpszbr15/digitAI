@@ -141,17 +141,17 @@ class CarActivity : Activity() {
 
     private fun layout() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.parseColor("#0E0E0F"))
+        setBackgroundColor(Color.parseColor("#0E0C0A"))
         setPadding(dp(24), dp(48), dp(24), dp(24))
-        addView(TextView(context).apply { text = "Modo carro"; textSize = 22f; setTextColor(Color.parseColor("#A1A1A6")) })
-        status = TextView(context).apply { text = "Esperando mensagens"; textSize = 40f; setTextColor(Color.WHITE); setPadding(0, dp(24), 0, dp(12)) }
+        addView(TextView(context).apply { text = "Modo carro"; textSize = 22f; setTextColor(Color.parseColor("#B5ADA2")) })
+        status = TextView(context).apply { text = "Esperando mensagens"; textSize = 40f; setTextColor(Color.parseColor("#F6F1EA")); setPadding(0, dp(24), 0, dp(12)) }
         addView(status)
-        detail = TextView(context).apply { textSize = 26f; setTextColor(Color.parseColor("#D8D8DC")); maxLines = 6 }
+        detail = TextView(context).apply { textSize = 26f; setTextColor(Color.parseColor("#F6F1EA")); maxLines = 6 }
         addView(detail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         fun big(label: String, primary: Boolean, onTap: () -> Unit) = TextView(context).apply {
             text = label; textSize = 28f; gravity = Gravity.CENTER
-            setTextColor(if (primary) Color.parseColor("#161616") else Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.parseColor(if (primary) "#F2F2F2" else "#2C2C2E")) }
+            setTextColor(if (primary) Color.parseColor("#160A04") else Color.parseColor("#F6F1EA"))
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.parseColor(if (primary) "#FF5B1F" else "#2E2924")) }
             setOnClickListener { onTap() }
             layoutParams = LinearLayout.LayoutParams(0, dp(120), 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
         }

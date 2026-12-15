@@ -63,5 +63,21 @@ class HarnessApp : Application() {
         }
         // Alarms survive app restarts but not every OS update or restore; re-arm them whenever the process starts.
         Scheduler.rescheduleAll(this, catchUp = false)
+        // The on-device model holds hundreds of MB: free it once neither the main nor the backup model is the local one.
+        kotlinx.coroutines.MainScope().launch {
+            settings.settings.map { s ->
+                s.providers.any { (it.id == s.activeProviderId || it.id == s.fallbackProviderId) && it.kind == com.harnessmobile.app.llm.ProviderKind.ON_DEVICE }
+            }.distinctUntilChanged().collect { needed ->
+                if (!needed && com.harnessmobile.app.llm.OnDeviceClient.loaded) launch(kotlinx.coroutines.Dispatchers.IO) { com.harnessmobile.app.llm.OnDeviceClient.release() }
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Android is short of memory and Digit is in the background: drop the local model unless a task is using it.
+        if (level >= TRIM_MEMORY_BACKGROUND && ::session.isInitialized && !session.running.value && com.harnessmobile.app.llm.OnDeviceClient.loaded) {
+            kotlinx.coroutines.MainScope().launch(kotlinx.coroutines.Dispatchers.IO) { com.harnessmobile.app.llm.OnDeviceClient.release() }
+        }
     }
 }

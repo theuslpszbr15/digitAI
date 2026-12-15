@@ -1,18 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Digit: a cream fingertip from the upper right pressing an orange dot with one thin ring.
+  Same geometry as web/src/components/Logo.tsx. Dot, ring and tip sit inside the 66dp safe zone;
+  the finger runs off the edge so every launcher mask shows it coming in from the corner.
+  The clip-path (canvas minus a 3dp halo around the finger, wound the other way) cuts a real gap.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monogram "d": the bowl is a touch ring and the fingertip presses its center (same as web/src/components/Logo.tsx). -->
+    <group>
+        <clip-path android:pathData="M0,0 L108,0 L108,108 L0,108 Z M64.45,61.94 L121.01,5.37 L102.63,-13.01 L46.06,43.55 A13,13 0 0 0 64.45,61.94 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFF5B1F"
+            android:strokeWidth="3"
+            android:pathData="M28.5,63 a16.5,16.5 0 1,0 33,0 a16.5,16.5 0 1,0 -33,0 Z" />
+        <path
+            android:fillColor="#FFFF5B1F"
+            android:pathData="M36,63 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 Z" />
+    </group>
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFEDEDEF"
-        android:strokeWidth="6.25"
-        android:pathData="M50.25,59m-13.75,0a13.75,13.75 0,1 1,27.5 0a13.75,13.75 0,1 1,-27.5 0" />
-    <path
-        android:fillColor="#FFEDEDEF"
-        android:pathData="M64,34.625a3.125,3.125 0,0 1,6.25 0V72.75H64z" />
-    <path
-        android:fillColor="#FF8AB4FF"
-        android:pathData="M50.25,59m-5.625,0a5.625,5.625 0,1 1,11.25 0a5.625,5.625 0,1 1,-11.25 0" />
+        android:fillColor="#FFF6F1EA"
+        android:pathData="M62.32,59.82 L118.89,3.25 L104.75,-10.89 L48.18,45.68 A10,10 0 0 0 62.32,59.82 Z" />
 </vector>

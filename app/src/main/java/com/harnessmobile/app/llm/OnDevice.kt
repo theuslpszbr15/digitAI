@@ -158,9 +158,24 @@ class OnDeviceClient(private val fileName: String) : LlmClient {
 
     override suspend fun listModels(): List<String> = OnDeviceModels.appContext?.let { c -> OnDeviceModels.list(c).map { it.name } }.orEmpty()
 
+    companion object {
+        /** A loaded model holds hundreds of MB of native memory until it is released. */
+        val loaded: Boolean get() = Engine.isLoaded
+
+        suspend fun release() = Engine.release()
+    }
+
     private object Engine {
         private val lock = Mutex()
-        private var loaded: Pair<String, com.google.mediapipe.tasks.genai.llminference.LlmInference>? = null
+        @Volatile private var loaded: Pair<String, com.google.mediapipe.tasks.genai.llminference.LlmInference>? = null
+
+        val isLoaded get() = loaded != null
+
+        /** Closes the model after any answer in progress; the next request loads it again. */
+        suspend fun release() = lock.withLock {
+            loaded?.second?.let { runCatching { it.close() } }
+            loaded = null
+        }
 
         suspend fun run(context: Context, file: File, tokens: Int, prompt: String): String = lock.withLock {
             val key = file.absolutePath + ":" + file.length()

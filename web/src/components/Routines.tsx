@@ -32,7 +32,7 @@ export function RoutinesPanel({ settings, onClose }: { settings: Settings; onClo
 
   return (
     <div className="stack">
-      <p className="muted sec-lead">Automação montada com blocos, sem escrever para o modelo: um gatilho e as ações em ordem. Toda rotina mostra o que vai fazer antes de ativar. Enviar, pagar e apagar sempre pedem sua aprovação, mesmo em rotina.</p>
+      <p className="muted sec-lead">Escolha quando começar e coloque as ações em ordem. Você revisa antes de ativar. Enviar, pagar e apagar sempre exigem sua aprovação.</p>
       {routines.map((r) => (
         <div key={r.id} className={`pcard routine ${r.enabled ? 'on' : ''}`}>
           <div className="pcard-head">
@@ -98,7 +98,7 @@ function Editor({ draft, setDraft, apps, locationGranted, onDone }: { draft: Dra
                   <button key={d} className={`chip day ${t.days.includes(d) ? 'on' : ''}`} onClick={() => setT({ days: t.days.includes(d) ? t.days.filter((x) => x !== d) : [...t.days, d] })}>{DAYS[d]}</button>
                 ))}
               </div>
-              <small className="muted">Sem dia marcado = todo dia</small>
+              <small className="muted">Sem selecionar dias, a rotina se repete diariamente</small>
             </>
           )}
           {t.kind === 'wifi' && (

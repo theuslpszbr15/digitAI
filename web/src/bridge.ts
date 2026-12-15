@@ -281,13 +281,20 @@ const mockSettings: Settings = {
   providers: [], activeProviderId: null, integrations: [], maxSteps: 30, confirmSensitive: true, extraInstructions: '',
   fallbackProviderId: null, stallSeconds: 60, contextBudgetTokens: 48000, exactAlarms: true, schedule: [],
   linux: { supported: true, installed: false, busy: false, message: null, version: 'Alpine 3.25.0 aarch64' },
-  update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.13.0', notes: '- Testar modelos: tabela de ferramentas/imagem por modelo.\n- Saldo, tokens e gasto de hoje por provedor.\n- Navegador visível e ferramentas estilo Playwright.\n- Automação por notificação e voz contínua.\n- GIF da execução.\n- Bolha diz o que o agente está fazendo.\n- Limite diário do provedor tratado e menos tokens por tarefa.', sizeMb: 8.6, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.13.0.apk' } },
+  update: { status: 'uptodate', progress: 0, message: null, lastCheckAt: Date.now(), info: { version: '0.24.0', notes: '- Novo visual, aprovações e conversa por voz.', sizeMb: 21, sha256: '0000000000000000000000000000000000000000000000000000000000000000', fileName: 'digit-0.24.0.apk' } },
   theme: 'escuro', permissions: { accessibility: false, accessibilityConnected: false, notifications: true },
-  version: '0.23.0', workspace: '/data/.../workspace',
+  micGranted: true, wakeWordAvailable: true, voiceAvailable: true,
+  version: '0.24.0', workspace: '/data/.../workspace',
   cloud: { url: '', email: null, signedIn: false, lastSyncAt: 0 },
   memory: [{ id: 'a1b2c3d4', text: 'Prefere o Chrome como navegador' }], mcpServers: [], disabledToolGroups: [],
   pc: { host: '', name: '', paired: false, download: 'https://github.com/theuslpszbr15/digitAI/releases/latest/download/DigitPC.zip' },
 };
+// `?demo` in the browser: a connected model and the permissions granted, to show the chat working (screenshots, demos).
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo')) {
+  mockSettings.providers = [{ id: 'p1', name: 'OpenAI', kind: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5.1', vision: true, hasKey: true, keyPreview: 'sk-…a1F9' }];
+  mockSettings.activeProviderId = 'p1';
+  mockSettings.permissions = { accessibility: true, accessibilityConnected: true, notifications: true };
+}
 type RoutineActionMock = { kind: string; text: string; contact: string; app: string };
 const mockStore = [
   { id: 's1', kind: 'skill', name: 'Alight Motion', description: 'Criar e editar projetos no Alight Motion: camadas, formas e exportar', apps: ['Alight Motion'], asks: ['instruções para o agente (load_skill)'], author: 'matheus', createdAt: Date.now() - 86_400_000, downloads: 42, rating: 4.6, ratings: 9 },
@@ -305,13 +312,13 @@ const mockEvals: EvalResult[] = [
 ];
 const mockChats: Record<string, Item[]> = {
   a: [{ id: 1, kind: 'user', text: 'Qual a bateria agora?' }, { id: 2, kind: 'assistant', text: 'Está em 82%, carregando.' }],
-  b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios do GitHub' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`. Veja em https://github.com/theuslpszbr15/digitAI.' }],
+  b: [{ id: 1, kind: 'user', text: 'Liste meus repositórios' }, { id: 2, kind: 'assistant', text: 'Você tem 14 repositórios. Os mais recentes são `digitAI` e `forja`. Veja em https://github.com/theuslpszbr15/digitAI.' }],
 };
 const mockState: AgentState = {
   running: false, status: '', approval: null, items: [], currentId: null, sync: { busy: false, error: null }, question: null, todos: [],
   conversations: [
     { id: 'a', title: 'Qual a bateria agora?', updatedAt: Date.now() - 3_600_000 },
-    { id: 'b', title: 'Liste meus repositórios do GitHub', updatedAt: Date.now() - 3 * day },
+    { id: 'b', title: 'Liste meus repositórios', updatedAt: Date.now() - 3 * day },
     { id: 'r1', title: 'Rotina: Fone = música', updatedAt: Date.now() - 600_000, auto: 'rotina' },
   ],
 };
@@ -390,8 +397,8 @@ function mock(method: string, a: any): unknown {
       }, 1200);
       return null;
     }
-    case 'shortcuts': return [{ id: 's1', name: 'Abrir Alight Motion no projeto Paisagem', app: 'Alight Motion', steps: [{ tool: 'open_app', args: { app: 'Alight Motion' } }, { tool: 'find_and_tap', args: { text: 'Projetos' } }, { tool: 'find_and_tap', args: { text: 'Paisagem' } }], createdAt: Date.now(), uses: 3, lastUsed: Date.now(), failures: 0, learnedMillis: 48000, source: 'agente' }];
-    case 'recentPrompts': return ['Qual a bateria agora?', 'Liste meus repositórios do GitHub'];
+    case 'shortcuts': return [{ id: 's1', name: 'Abrir o projeto Paisagem', app: 'Alight Motion', steps: [{ tool: 'open_app', args: { app: 'Alight Motion' } }, { tool: 'find_and_tap', args: { text: 'Projetos' } }, { tool: 'find_and_tap', args: { text: 'Paisagem' } }], createdAt: Date.now(), uses: 3, lastUsed: Date.now(), failures: 0, learnedMillis: 48000, source: 'agente' }];
+    case 'recentPrompts': return ['Qual a bateria agora?', 'Liste meus repositórios'];
     case 'shortcutDelete': case 'shortcutRename': return null;
     case 'runsStepFrames': return {};
     case 'undoLast': case 'explainScreen': case 'regenerate': case 'editLast': return null;
@@ -457,7 +464,12 @@ function mock(method: string, a: any): unknown {
     }
     case 'removeHibernateRule': mockSettings.hibernate = (mockSettings.hibernate ?? []).filter((x) => x.pkg !== a.pkg); emit('settings', mockSettings); return null;
     case 'hibernateNow': setTimeout(() => emit('toast', { message: 'Instagram: hibernado. Só volta a rodar quando você abrir.' }), 600); return null;
-    case 'openUsageAccess': case 'setCarApps': case 'startCarMode': case 'useCheaper': case 'setWakeWord': return null;
+    case 'openUsageAccess': case 'setCarApps': case 'startCarMode': case 'useCheaper': return null;
+    case 'setWakeWord':
+      mockSettings.wakeWord = !!a.on; mockSettings.wakeWordRunning = !!a.on;
+      mockSettings.wakeWordStatus = a.on ? 'Escutando só no aparelho. Diga “Ok Digit” e o pedido; nada é enviado até você confirmar' : undefined;
+      emit('settings', mockSettings); return null;
+    case 'setWakeSpeak': mockSettings.wakeSpeak = !!a.on; emit('settings', mockSettings); return null;
     case 'saveSkill': {
       const s = { id: a.skill.id || String(seq++), enabled: true, source: 'usuário', ...a.skill };
       mockSettings.skills = [...(mockSettings.skills ?? []).filter((k) => k.id !== s.id), s]; emit('settings', mockSettings); return null;
@@ -479,7 +491,7 @@ function mock(method: string, a: any): unknown {
     }
     case 'listApps': return [{ pkg: 'com.whatsapp', label: 'WhatsApp' }, { pkg: 'com.google.android.gm', label: 'Gmail' }, { pkg: 'com.instagram.android', label: 'Instagram' }];
     case 'checkBalance': setTimeout(() => emit('balance', { id: a.id, amount: 0.31, currency: 'USD', exhausted: false, low: true, source: 'simulado', at: Date.now() }), 500); return null;
-    case 'newConversation': case 'clear': mockState.items = []; mockState.currentId = null; emit('state', mockState); return null;
+    case 'newConversation': case 'clear': mockState.items = []; mockState.todos = []; mockState.currentId = null; emit('state', mockState); return null;
     case 'openConversation': mockState.currentId = a.id; mockState.items = mockChats[a.id] ?? []; emit('state', mockState); return null;
     case 'renameConversation': mockState.conversations = mockState.conversations.map((c) => (c.id === a.id ? { ...c, title: a.title } : c)); emit('state', mockState); return null;
     case 'deleteConversation':
@@ -497,15 +509,25 @@ function mock(method: string, a: any): unknown {
       setTimeout(() => emit('models', { ok: true, models: ['gemini-3.8-flash', 'gemini-3.8-pro', 'gemini-3.5-flash-lite'] }), 600);
       return null;
     case 'answerQuestion':
-      if (mockState.question) {
-        mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.answer }];
-        mockState.question = null;
-        mockState.items = mockState.items.map((i) => (i.kind === 'tool' && !i.done ? { ...i, done: true, output: `Resposta do usuário: ${a.answer}` } : i));
-        mockState.items = [...mockState.items, { id: seq++, kind: 'assistant', text: `Mensagem enviada para **${a.answer}**.` }];
-        mockState.todos = mockState.todos.map((t) => ({ ...t, done: true }));
-        mockState.running = false; mockState.status = '';
-        emit('state', mockState);
-      }
+      if (mockState.question?.id !== a.id) return null;
+      mockState.question = null;
+      mockState.items = mockState.items.map((i) => (i.kind === 'tool' && !i.done ? { ...i, done: true, output: `Resposta: ${a.answer}` } : i));
+      mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.answer }];
+      mockState.todos[1].done = true;
+      mockState.approval = {
+        id: seq++, tool: 'find_and_tap', app: 'WhatsApp', risk: 'HIGH',
+        summary: `Enviar para ${a.answer}\n“Chego em 10 minutos”`, reason: 'O envio de mensagens sempre pede aprovação',
+      };
+      mockState.status = 'Aguardando aprovação';
+      emit('state', mockState);
+      return null;
+    case 'approve':
+      if (mockState.approval?.id !== a.id) return null;
+      mockState.approval = null;
+      mockState.todos[2].done = !!a.allow;
+      mockState.items = [...mockState.items, { id: seq++, kind: 'assistant', text: a.allow ? 'Enviei a mensagem.' : 'Não enviei a mensagem.' }];
+      mockState.running = false; mockState.status = '';
+      emit('state', mockState);
       return null;
     case 'deleteMemory': mockSettings.memory = mockSettings.memory.filter((m) => m.id !== a.id); emit('settings', mockSettings); return null;
     case 'setToolGroup':
@@ -514,7 +536,7 @@ function mock(method: string, a: any): unknown {
     case 'saveMcp':
       mockSettings.mcpServers = [...mockSettings.mcpServers.filter((m) => m.name !== a.name), { name: a.name, url: a.url, secret: a.secret || null }];
       emit('settings', mockSettings);
-      setTimeout(() => emit('mcpTest', { name: a.name, ok: true, message: '3 ferramenta(s): search_issues, create_issue, get_file' }), 800);
+      setTimeout(() => emit('mcpTest', { name: a.name, ok: true, message: '3 ferramentas: search_issues, create_issue, get_file' }), 800);
       return null;
     case 'deleteMcp': mockSettings.mcpServers = mockSettings.mcpServers.filter((m) => m.name !== a.name); emit('settings', mockSettings); return null;
     case 'testMcp': setTimeout(() => emit('mcpTest', { name: a.name, ok: false, message: 'MCP HTTP 401: token inválido' }), 800); return null;
@@ -526,7 +548,7 @@ function mock(method: string, a: any): unknown {
       mockState.sync = { busy: true, error: null }; emit('state', mockState);
       setTimeout(() => { mockState.sync = { busy: false, error: null }; mockSettings.cloud.lastSyncAt = Date.now(); emit('state', mockState); emit('settings', mockSettings); }, 800);
       return null;
-    case 'stop': mockState.running = false; emit('state', mockState); return null;
+    case 'stop': mockState.running = false; mockState.approval = null; mockState.question = null; mockState.status = ''; emit('state', mockState); return null;
     case 'send': {
       if (!mockState.currentId) { mockState.currentId = 'm' + seq++; mockState.conversations = [{ id: mockState.currentId, title: a.text.slice(0, 48), updatedAt: Date.now() }, ...mockState.conversations]; }
       mockState.items = [...mockState.items, { id: seq++, kind: 'user', text: a.text }];
@@ -537,16 +559,16 @@ function mock(method: string, a: any): unknown {
           () => { mockState.todos[0].done = true; mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'open_app', args: '{"app":"WhatsApp"}', output: 'WhatsApp aberto.', image: false, error: false, done: true }]; },
           () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'ask_user', args: '{"question":"Qual conversa?"}', output: null, image: false, error: false, done: false }]; mockState.question = { id: seq++, text: 'Tem duas conversas recentes. Para qual mando?', options: ['Maria', 'João', 'Grupo Família'] }; mockState.status = 'Aguardando sua resposta'; },
         ];
-        flow.forEach((s, i) => setTimeout(() => { s(); emit('state', mockState); }, 800 * (i + 1)));
+        flow.forEach((s, i) => setTimeout(() => { if (mockState.running) { s(); emit('state', mockState); } }, 800 * (i + 1)));
         return null;
       }
       const steps: Array<() => void> = [
         () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'open_app', args: '{"app":"YouTube"}', output: null, image: false, error: false, done: false }]; mockState.status = 'Executando open_app…'; },
-        () => { const t = mockState.items.at(-1) as any; t.output = 'YouTube aberto.'; t.done = true; mockState.status = 'Pensando (passo 2)…'; },
-        () => { mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'read_screen', args: '{}', output: '[0] EditText "Pesquisar" @(540,120) clicável,editável\n[1] Button "Shorts"', image: false, error: false, done: true }]; },
+        () => { const t = mockState.items.at(-1) as any; t.output = 'YouTube aberto.'; t.done = true; mockState.status = 'Executando read_screen…'; mockState.items = [...mockState.items, { id: seq++, kind: 'tool', name: 'read_screen', args: '{}', output: null, image: false, error: false, done: false }]; },
+        () => { const t = mockState.items.at(-1); if (t?.kind === 'tool') { t.output = '[0] EditText "Pesquisar" @(540,120) clicável,editável\n[1] Button "Shorts"'; t.done = true; } mockState.status = 'Pensando (passo 2)…'; },
         () => { mockState.items = [...mockState.items, { id: seq++, kind: 'assistant', text: 'Abri o **YouTube**. A tela inicial já carregou e a busca está no topo.' }]; mockState.running = false; mockState.status = ''; },
       ];
-      steps.forEach((s, i) => setTimeout(() => { s(); emit('state', mockState); }, 900 * (i + 1)));
+      steps.forEach((s, i) => setTimeout(() => { if (mockState.running) { s(); emit('state', mockState); } }, 900 * (i + 1)));
       return null;
     }
     default: return null;

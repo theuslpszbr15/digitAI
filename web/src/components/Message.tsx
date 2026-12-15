@@ -5,9 +5,8 @@ import { Icon, toolMeta } from './Icons';
 import { Markdown } from './Markdown';
 import { GeneratedImage } from './GeneratedImage';
 import { openArtifact } from './Artifact';
-import { SwapIcon, TextMorph, TouchPulse } from './motion';
+import { ease, SwapIcon, TouchPulse } from './motion';
 
-export const ease = [0.2, 0, 0, 1] as const;
 const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.24, ease } };
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
@@ -66,16 +65,32 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-/** Consecutive tool calls render as one trail of touch points. */
-export function Trail({ tools }: { tools: ToolItem[] }) {
-  const live = tools.some((t) => !t.done);
+function describeTool(name: string) {
+  return toolMeta[name] ?? {
+    label: name.replace(/^mcp_/, '').replace('__', ' · ').replace(/_/g, ' '),
+    icon: 'plug' as const,
+  };
+}
+
+/** Only the current run can be live: a stopped tool can have no output in the saved history. */
+export function Trail({ tools, status, live, progress }: { tools: ToolItem[]; status?: string; live: boolean; progress?: string }) {
+  const current = tools.find((t) => !t.done);
   const errors = tools.filter((t) => t.error).length;
   const [open, setOpen] = useState(true);
+  const meta = current && describeTool(current.name);
+  const Glyph = meta ? Icon[meta.icon] : Icon.checklist;
+  const past = current || errors ? 'Ações da tarefa' : tools.length === 1 ? 'Ação concluída' : 'Ações concluídas';
+  const title = live && meta ? meta.label : status || past;
   return (
     <motion.div className="trail" {...enter}>
-      <button className="trail-head" onClick={() => setOpen((o) => !o)}>
-        {live ? <TouchPulse /> : <span className="ring done" />}
-        <TextMorph>{live ? 'Agindo no celular' : `${tools.length} ${tools.length === 1 ? 'ação' : 'ações'}`}</TextMorph>
+      <button className="trail-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="step-icon">
+          {live && (!current || !open) ? <TouchPulse size={20} /> : <Glyph />}
+        </span>
+        <span className="trail-title">
+          <span>{title}</span>
+          <small>{tools.length} {tools.length === 1 ? 'ação' : 'ações'}{progress && ` · ${progress}`}</small>
+        </span>
         {errors > 0 && <span className="trail-err">{errors} com erro</span>}
         <Icon.chevron className={`chev ${open ? 'open' : ''}`} width={16} height={16} />
       </button>
@@ -88,7 +103,7 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16, ease }}
           >
-            {tools.map((t) => <Step key={t.id} tool={t} />)}
+            {tools.map((t) => <Step key={t.id} tool={t} live={live && t === current} />)}
           </motion.ol>
         )}
       </AnimatePresence>
@@ -101,22 +116,32 @@ export function Trail({ tools }: { tools: ToolItem[] }) {
   );
 }
 
-function Step({ tool }: { tool: ToolItem }) {
+const stepLabels: Record<string, string> = {
+  open_app: 'Abrir app',
+  read_screen: 'Identificar elementos',
+  type_text: 'Digitar texto',
+  screenshot: 'Capturar a tela',
+  tap: 'Tocar na tela',
+  tap_element: 'Tocar no elemento',
+  find_and_tap: 'Localizar e tocar',
+  scroll: 'Rolar a tela',
+  web_search: 'Buscar na web',
+  todo: 'Planejamento',
+  ask_user: 'Pergunta',
+};
+
+function Step({ tool, live }: { tool: ToolItem; live: boolean }) {
   const [open, setOpen] = useState(false);
-  const meta = toolMeta[tool.name] ?? (tool.name.startsWith('mcp_')
-    ? { label: tool.name.slice(4).replace('__', ' · ').replace(/_/g, ' '), icon: 'plug' as const }
-    : { label: tool.name, icon: 'plug' as const });
-  const Glyph = Icon[meta.icon];
+  const meta = describeTool(tool.name);
   const detail = summarize(tool.name, tool.args);
   return (
-    <motion.li layout="position" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease }}>
-      <button className={`step ${tool.error ? 'bad' : ''}`} onClick={() => setOpen((o) => !o)}>
+    <motion.li initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease }}>
+      <button className={`step ${tool.error ? 'bad' : live ? 'live' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-current={live ? 'step' : undefined}>
         <span className="step-icon">
-          {tool.done ? <Glyph width={16} height={16} /> : <TouchPulse size={14} />}
+          {tool.error ? <Icon.alert width={16} height={16} /> : tool.done ? <Icon.check width={16} height={16} /> : live ? <TouchPulse size={20} /> : <span className="ring" />}
         </span>
-        <span className="step-label">{meta.label}</span>
-        <span className="step-detail">{detail}</span>
-        {tool.error && <Icon.alert className="step-bad" width={14} height={14} />}
+        <span className="step-label">{stepLabels[tool.name] ?? meta.label}</span>
+        {detail && <span className="step-detail">{detail}</span>}
       </button>
       {open && (
         <div className="step-body">
@@ -166,7 +191,7 @@ function summarize(name: string, args: string): string {
       case 'ask_user': return a.question;
       case 'notify': return a.title;
       case 'memory_save': return a.text;
-      case 'todo': return a.text ?? a.action;
+      case 'todo': return a.text || ({ add: 'lista criada', done: 'passo feito', toggle: 'passo feito', clear: 'lista limpa', list: 'lista de passos' }[a.action as string] ?? '');
       case 'edit_file': return a.path;
       case 'find_files': case 'grep': return a.pattern;
       case 'clipboard': return a.action === 'set' ? 'copiar' : 'ler';

@@ -1,6 +1,7 @@
 package com.harnessmobile.app.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +19,23 @@ class VoiceTextTest {
         listOf("Sim, pode fazer", "sim claro", "Claro que sim", "Pode mandar").forEach { assertEquals(it, VoiceText.Reply.YES, VoiceText.answer(it)) }
         listOf("Não, deixa", "não, cancela", "nao precisa").forEach { assertEquals(it, VoiceText.Reply.NO, VoiceText.answer(it)) }
         listOf("pode abrir o spotify em vez disso", "abre o youtube", "isso não").forEach { assertEquals(it, VoiceText.Reply.OTHER, VoiceText.answer(it)) }
+    }
+
+    @Test
+    fun `approvals by voice need explicit words unless asked out loud, and never in sensitive apps`() {
+        listOf("sim", "pode", "Pode fazer.", "confirmo").forEach { assertEquals(it, VoiceText.Reply.YES, VoiceText.approvalReply(it, asked = false, sensitiveApp = false)) }
+        listOf("ok", "isso", "beleza", "vai", "aham").forEach { assertEquals(it, VoiceText.Reply.OTHER, VoiceText.approvalReply(it, asked = false, sensitiveApp = false)) }
+        listOf("isso", "ok", "sim, claro").forEach { assertEquals(it, VoiceText.Reply.YES, VoiceText.approvalReply(it, asked = true, sensitiveApp = false)) }
+        listOf("sim" to false, "sim" to true, "pode fazer" to true).forEach { (said, asked) ->
+            assertEquals("$said asked=$asked", VoiceText.Reply.OTHER, VoiceText.approvalReply(said, asked, sensitiveApp = true))
+        }
+        assertEquals(VoiceText.Reply.NO, VoiceText.approvalReply("não", asked = false, sensitiveApp = true))
+        assertEquals(VoiceText.Reply.NO, VoiceText.approvalReply("Não, cancela", asked = true, sensitiveApp = false))
+        listOf("pode enviar", "Pode mandar.", "autorizo").forEach { assertEquals(it, VoiceText.Reply.YES, VoiceText.approvalReply(it, asked = false, sensitiveApp = false)) }
+        assertEquals(VoiceText.Reply.YES, VoiceText.approvalReply("autorizo", asked = true, sensitiveApp = false))
+        assertEquals(VoiceText.Reply.OTHER, VoiceText.approvalReply("pode enviar", asked = false, sensitiveApp = true))
+        listOf("pode enviar", "ok", "sim").forEach { assertTrue(it, VoiceText.saidYes(it)) }
+        assertFalse(VoiceText.saidYes("abre o spotify"))
     }
 
     @Test

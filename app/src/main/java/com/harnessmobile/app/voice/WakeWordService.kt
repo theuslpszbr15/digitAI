@@ -21,7 +21,9 @@ import android.speech.tts.UtteranceProgressListener
 import com.harnessmobile.app.HarnessApp
 import com.harnessmobile.app.R
 import com.harnessmobile.app.agent.AgentService
+import com.harnessmobile.app.agent.SensitiveApps
 import com.harnessmobile.app.device.HarnessAccessibilityService
+import com.harnessmobile.app.voice.VoiceConversation.Phase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,13 +35,10 @@ import kotlinx.coroutines.launch
  * phones without one the feature stays off. After the phrase it listens for the request and shows it on screen with
  * Fazer / Cancelar: nothing runs before the user confirms. Paused while the agent works.
  *
- * Conversa por voz ([AppSettings.wakeSpeak]): the request is read back and confirmed by voice ("sim" / "não"),
- * approvals of that run are asked out loud, the answer is spoken, and the next request is heard without the phrase
- * until the user says "tchau" or stays quiet.
+ * Conversa por voz ([AppSettings.wakeSpeak]) is decided in [VoiceConversation]; this service gives it the
+ * recognizer, the text-to-speech voice and the agent.
  */
 class WakeWordService : Service() {
-    private enum class Phase { WAKE, REQUEST, CONFIRM, APPROVE, FOLLOW }
-
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var phase = Phase.WAKE
@@ -53,13 +52,34 @@ class WakeWordService : Service() {
     private var speechCount = 0
     /** Bumped whenever the voice flow takes over, so listens scheduled earlier do not cut in. */
     private var turn = 0
-    /** The run in progress was asked for here by voice: its approvals are spoken and its answer is read out. */
-    private var voiceRun = false
-    private var askedApproval = -1L
-    private var retries = 0
-    private var pending: String? = null
 
-    private val talk get() = (application as HarnessApp).settings.settings.value.wakeSpeak
+    private val app get() = application as HarnessApp
+
+    private val conversation = VoiceConversation(object : VoiceConversation.Port {
+        override val talk get() = app.settings.settings.value.wakeSpeak
+        override val continuousVoice get() = app.settings.settings.value.voiceMode
+        override val running get() = app.session.running.value
+        override val outcomeId get() = app.session.outcome.value?.id
+        override val approvalId get() = app.session.pendingApproval.value?.id
+        override fun speak(text: String, then: () -> Unit) = this@WakeWordService.speak(text, then)
+        override fun listen(phase: Phase) = this@WakeWordService.listen(phase)
+        override fun listenLater(ms: Long, phase: Phase) = later(ms, phase)
+        override fun takeOver() = this@WakeWordService.takeOver()
+        override fun showCard(request: String, onRun: () -> Unit, onCancel: () -> Unit): Boolean {
+            val service = HarnessAccessibilityService.instance
+            if (service == null) {
+                AgentService.postMessage(this@WakeWordService, "Ok Digit", "Ouvi: “$request”. Ligue a Acessibilidade do Digit para ele agir.")
+                return false
+            }
+            service.showWakeCard(request, onRun, onCancel)
+            return true
+        }
+        override fun hideCard() { HarnessAccessibilityService.instance?.hideWakeCard() }
+        override fun newConversation() = app.session.newConversation()
+        override fun send(request: String) = app.session.send(request)
+        override fun resolveApproval(id: Long, allowed: Boolean) = app.session.resolveApproval(id, allowed)
+        override fun after(ms: Long, block: () -> Unit) { main.postDelayed(block, ms) }
+    })
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,41 +120,37 @@ class WakeWordService : Service() {
     private fun listen(next: Phase) {
         if (Build.VERSION.SDK_INT < 31) return
         phase = next
-        val app = application as HarnessApp
         // The agent's own voice control (and the run itself) has the microphone while a task is going.
         if (phase == Phase.WAKE && (app.session.running.value || com.harnessmobile.app.car.CarMode.active.value)) { later(3_000, Phase.WAKE); return }
         val r = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer = it }
+        // cancel() is asynchronous: a result or error that arrives after the voice flow took over belongs to an old
+        // listen and is dropped, so it can never answer a newer question.
+        val session = turn
         r.setRecognitionListener(object : RecognitionListener {
             override fun onPartialResults(partial: Bundle?) {
-                if (phase != Phase.WAKE) return
+                if (session != turn || phase != Phase.WAKE) return
                 val text = partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 if (WakeWord.heard(text)) woke()
             }
 
             override fun onResults(results: Bundle?) {
+                if (session != turn) return
                 failures = 0
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 when (phase) {
                     Phase.WAKE -> if (WakeWord.heard(text)) {
                         val rest = WakeWord.requestAfter(text)
-                        if (rest.length >= 3) confirm(rest) else { woke(); return }
+                        if (rest.length >= 3) conversation.confirm(rest) else { woke(); return }
                     } else later(0, Phase.WAKE)
-                    Phase.REQUEST -> if (text.isNotBlank()) confirm(text) else { HarnessAccessibilityService.instance?.hideWakeCard(); later(0, Phase.WAKE) }
-                    Phase.CONFIRM -> confirmHeard(text)
-                    Phase.APPROVE -> approvalHeard(text)
-                    Phase.FOLLOW -> followHeard(text)
+                    Phase.REQUEST -> if (text.isNotBlank()) conversation.confirm(text) else { HarnessAccessibilityService.instance?.hideWakeCard(); later(0, Phase.WAKE) }
+                    Phase.CONFIRM, Phase.APPROVE, Phase.FOLLOW -> conversation.heard(phase, text)
                 }
             }
 
             override fun onError(error: Int) {
+                if (session != turn) return
                 if (phase == Phase.REQUEST) HarnessAccessibilityService.instance?.hideWakeCard()
-                // Silence while the card is up: the buttons still work, and the request is not run without an answer.
-                if (phase == Phase.CONFIRM) {
-                    if (talk && pending != null && retries++ < 1) speak("Diga sim ou não.") { if (pending != null) listen(Phase.CONFIRM) }
-                    return
-                }
-                if (phase == Phase.APPROVE) { approvalHeard(""); return }
-                if (phase == Phase.FOLLOW) { followHeard(""); return }
+                if (phase == Phase.CONFIRM || phase == Phase.APPROVE || phase == Phase.FOLLOW) { conversation.silence(phase); return }
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                     setStatus("Sem permissão de microfone. Abra o Digit e permita o microfone")
                     stopSelf(); return
@@ -154,6 +170,7 @@ class WakeWordService : Service() {
             }
 
             override fun onReadyForSpeech(params: Bundle?) {
+                if (session != turn) return
                 when (phase) {
                     Phase.WAKE -> setStatus(LISTENING)
                     Phase.FOLLOW -> setStatus("Ouvindo o próximo pedido, sem precisar dizer Ok Digit. Diga “tchau” para encerrar")
@@ -190,99 +207,6 @@ class WakeWordService : Service() {
         later(250, Phase.REQUEST)
     }
 
-    private fun confirm(request: String) {
-        takeOver()
-        phase = Phase.CONFIRM
-        pending = request
-        val service = HarnessAccessibilityService.instance
-        if (service == null) {
-            AgentService.postMessage(this, "Ok Digit", "Ouvi: “$request”. Ligue a Acessibilidade do Digit para ele agir.")
-            later(0, Phase.WAKE)
-            return
-        }
-        service.showWakeCard(request, { runRequest(request, fresh = true) }, { cancel() })
-        if (talk) {
-            retries = 0
-            speak("Entendi: ${VoiceText.speakable(request, 140).trimEnd('.')}. Posso fazer?") { if (pending == request) listen(Phase.CONFIRM) }
-        }
-    }
-
-    private fun confirmHeard(text: String) {
-        val request = pending ?: run { later(0, Phase.WAKE); return }
-        when (VoiceText.answer(text)) {
-            VoiceText.Reply.YES -> runRequest(request, fresh = true)
-            VoiceText.Reply.NO, VoiceText.Reply.END -> {
-                pending = null
-                HarnessAccessibilityService.instance?.hideWakeCard()
-                speak("Tudo bem, não vou fazer.") { later(0, Phase.WAKE) }
-            }
-            // Said it another way: that becomes the request, read back again (twice at most, so background talk cannot loop it).
-            VoiceText.Reply.OTHER -> if (text.length >= 3 && retries < 2) { val tries = retries + 1; confirm(text); retries = tries }
-                else if (retries++ < 1) listen(Phase.CONFIRM)
-        }
-    }
-
-    /** Runs a request heard here. The first one of a conversation opens a new chat; follow-ups continue it. */
-    private fun runRequest(request: String, fresh: Boolean) {
-        takeOver()
-        pending = null
-        HarnessAccessibilityService.instance?.hideWakeCard()
-        val app = application as HarnessApp
-        val session = app.session
-        if (session.running.value) { later(0, Phase.WAKE); return }
-        if (fresh) session.newConversation()
-        val before = session.outcome.value?.id
-        voiceRun = talk
-        askedApproval = -1L
-        session.send(request)
-        // A request that never started (no model set up, say) must not leave a later run marked as a voice one.
-        main.postDelayed({ if (voiceRun && !session.running.value && session.outcome.value?.id == before) voiceRun = false }, 3_000)
-        // With continuous voice on, its own listener is open during the run and would take the spoken words as a correction.
-        if (talk && !app.settings.settings.value.voiceMode) speak("Certo.") { later(0, Phase.WAKE) } else later(1_000, Phase.WAKE)
-    }
-
-    private fun askApproval(req: com.harnessmobile.app.agent.ApprovalRequest) {
-        if (req.id == askedApproval) return
-        askedApproval = req.id
-        retries = 0
-        takeOver()
-        speak(VoiceText.approvalQuestion(req.summary)) { listen(Phase.APPROVE) }
-    }
-
-    private fun approvalHeard(text: String) {
-        val session = (application as HarnessApp).session
-        val req = session.pendingApproval.value
-        if (req == null || req.id != askedApproval) { later(0, Phase.WAKE); return }
-        when (VoiceText.answer(text)) {
-            VoiceText.Reply.YES -> { session.resolveApproval(req.id, true); later(0, Phase.WAKE) }
-            VoiceText.Reply.NO, VoiceText.Reply.END -> { session.resolveApproval(req.id, false); later(0, Phase.WAKE) }
-            // Not understood twice: the card on screen still waits for a tap.
-            VoiceText.Reply.OTHER -> if (retries++ < 1) speak("Não entendi. Diga sim ou não.") { listen(Phase.APPROVE) } else later(0, Phase.WAKE)
-        }
-    }
-
-    private fun finishedRun(o: com.harnessmobile.app.agent.RunOutcome) {
-        voiceRun = false
-        takeOver()
-        if (o.kind == "cancelled") { speak("Parei.") { later(0, Phase.WAKE) }; return }
-        retries = 0
-        speak(VoiceText.speakable(o.full ?: o.text).ifBlank { "Pronto." }) { listen(Phase.FOLLOW) }
-    }
-
-    /** After an answer: the next request needs no "Ok Digit"; "tchau" or silence ends the conversation. */
-    private fun followHeard(text: String) {
-        when (VoiceText.reply(text)) {
-            VoiceText.Reply.END, VoiceText.Reply.NO -> speak("Até mais.") { later(0, Phase.WAKE) }
-            VoiceText.Reply.YES -> if (retries++ < 1) speak("Pode falar.") { listen(Phase.FOLLOW) } else later(0, Phase.WAKE)
-            VoiceText.Reply.OTHER -> when {
-                text.isBlank() && retries++ < 1 -> listen(Phase.FOLLOW)
-                text.isBlank() -> later(0, Phase.WAKE)
-                WakeWord.heard(text) -> WakeWord.requestAfter(text).let { if (it.length >= 3) runRequest(it, fresh = false) else listen(Phase.FOLLOW) }
-                else -> runRequest(text, fresh = false)
-            }
-        }
-    }
-
     private fun setupVoice() {
         if (tts != null) return
         tts = TextToSpeech(this) { status ->
@@ -294,16 +218,15 @@ class WakeWordService : Service() {
                 @Deprecated("Deprecated in Java") override fun onError(id: String?) { main.post { spoke(id) } }
             })
         }
-        val app = application as HarnessApp
         scope.launch {
-            app.session.pendingApproval.collect { req -> if (req != null && voiceRun && talk && !app.settings.settings.value.voiceMode) askApproval(req) }
+            app.session.pendingApproval.collect { req -> if (req != null) conversation.approvalAsked(req.id, req.summary, SensitiveApps.isSensitive(req.app)) }
         }
-        scope.launch { app.session.outcome.collect { o -> if (o != null && voiceRun) finishedRun(o) } }
+        scope.launch { app.session.outcome.collect { o -> if (o != null) conversation.finished(o.kind, o.full ?: o.text) } }
     }
 
     private fun speak(text: String, then: () -> Unit) {
         val engine = tts
-        if (!ttsReady || engine == null || text.isBlank()) { main.post { then() }; return }
+        if (!ttsReady || engine == null || text.isBlank()) { val t = turn; main.post { if (t == turn) then() }; return }
         val id = "digit-${++speechCount}"
         utterance = id
         afterSpeech = then
@@ -329,7 +252,7 @@ class WakeWordService : Service() {
         recognizer?.cancel()
     }
 
-    private fun cancel() { takeOver(); pending = null; HarnessAccessibilityService.instance?.hideWakeCard(); later(0, Phase.WAKE) }
+    private fun cancel() = conversation.cancel()
 
     private fun notification(): Notification {
         val stop = PendingIntent.getService(this, 70, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)

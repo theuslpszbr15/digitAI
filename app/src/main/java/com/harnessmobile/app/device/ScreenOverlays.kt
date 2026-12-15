@@ -144,15 +144,15 @@ internal class TeachController(private val service: HarnessAccessibilityService)
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBackground(c, Color.parseColor("#EE1C1C1E"))
+            background = pillBackground(c, Color.parseColor("#EE1A1714"))
             setPadding(c.dp(14), c.dp(8), c.dp(8), c.dp(8))
         }
         fun label(text: String, color: Int) = TextView(c).apply { this.text = text; setTextColor(color); textSize = 14f }
-        row.addView(label("● Gravando", Color.parseColor("#FF6B6B")))
+        row.addView(label("● Gravando", Color.parseColor("#FF6B5E")))
         fun button(text: String, primary: Boolean, onClick: () -> Unit) = TextView(c).apply {
             this.text = text; textSize = 14f
-            setTextColor(if (primary) Color.parseColor("#161616") else Color.WHITE)
-            background = pillBackground(c, if (primary) Color.parseColor("#F2F2F2") else Color.parseColor("#33FFFFFF"))
+            setTextColor(if (primary) Color.parseColor("#160A04") else Color.parseColor("#F6F1EA"))
+            background = pillBackground(c, if (primary) Color.parseColor("#FF5B1F") else Color.parseColor("#2EFFF0DC"))
             setPadding(c.dp(14), c.dp(6), c.dp(14), c.dp(6))
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(8) }
@@ -178,17 +178,17 @@ internal class WakeCard(private val service: HarnessAccessibilityService) {
         val c = service
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = pillBackground(c, Color.parseColor("#F21C1C1E"))
+            background = pillBackground(c, Color.parseColor("#F21A1714"))
             setPadding(c.dp(18), c.dp(14), c.dp(18), c.dp(14))
         }
-        box.addView(TextView(c).apply { text = if (request == null) "● Ouvindo seu pedido…" else "Ok Digit, eu ouvi:"; setTextColor(Color.parseColor("#6EA8FE")); textSize = 13f })
+        box.addView(TextView(c).apply { text = if (request == null) "● Ouvindo seu pedido…" else "Ok Digit, eu ouvi:"; setTextColor(Color.parseColor("#FF5B1F")); textSize = 13f })
         if (request != null) {
-            box.addView(TextView(c).apply { text = request; setTextColor(Color.WHITE); textSize = 18f; setPadding(0, c.dp(6), 0, c.dp(10)) })
+            box.addView(TextView(c).apply { text = request; setTextColor(Color.parseColor("#F6F1EA")); textSize = 18f; setPadding(0, c.dp(6), 0, c.dp(10)) })
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
             fun button(label: String, primary: Boolean, f: () -> Unit) = TextView(c).apply {
                 text = label; textSize = 15f
-                setTextColor(if (primary) Color.parseColor("#161616") else Color.WHITE)
-                background = pillBackground(c, if (primary) Color.parseColor("#F2F2F2") else Color.parseColor("#33FFFFFF"))
+                setTextColor(if (primary) Color.parseColor("#160A04") else Color.parseColor("#F6F1EA"))
+                background = pillBackground(c, if (primary) Color.parseColor("#FF5B1F") else Color.parseColor("#2EFFF0DC"))
                 setPadding(c.dp(18), c.dp(10), c.dp(18), c.dp(10))
                 setOnClickListener { hide(); f() }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(8) }
@@ -258,11 +258,11 @@ internal class CircleController(private val service: HarnessAccessibilityService
         private var offY = 0f
         private val dim = Paint().apply { color = Color.parseColor("#66000000") }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#6EA8FE"); style = Paint.Style.STROKE; strokeWidth = context.dp(4).toFloat()
+            color = Color.parseColor("#FF5B1F"); style = Paint.Style.STROKE; strokeWidth = context.dp(4).toFloat()
             strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
-        private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = context.dp(16).toFloat(); textAlign = Paint.Align.CENTER }
-        private val hint2 = Paint(hint).apply { color = Color.parseColor("#BBFFFFFF"); textSize = context.dp(13).toFloat() }
+        private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F6F1EA"); textSize = context.dp(16).toFloat(); textAlign = Paint.Align.CENTER }
+        private val hint2 = Paint(hint).apply { color = Color.parseColor("#BBF6F1EA"); textSize = context.dp(13).toFloat() }
 
         override fun onDraw(canvas: Canvas) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dim)

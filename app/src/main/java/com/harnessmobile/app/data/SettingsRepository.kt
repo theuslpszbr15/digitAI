@@ -38,6 +38,8 @@ data class SyncedSettings(
     val projects: List<Project>? = null,
 )
 
+internal const val DEFAULT_BUBBLE_COLOR = "#FF5B1F"
+
 @Serializable
 data class AppSettings(
     val providers: List<ProviderConfig> = emptyList(),
@@ -98,7 +100,7 @@ data class AppSettings(
     val bubbleEnabled: Boolean = true,
     val bubbleY: Float = 0.32f,
     /** Bolha personalizada: ring color while working, size (P, M, G) and what the label beside it shows. */
-    val bubbleColor: String = "#3FB950",
+    val bubbleColor: String = DEFAULT_BUBBLE_COLOR,
     val bubbleSize: String = "M",
     val bubbleShows: List<String> = listOf("acao"),
     /** Controlar o PC: address and name of the paired Digit PC (the token stays in the encrypted store). */
@@ -123,6 +125,9 @@ data class AppSettings(
     val activeProvider: ProviderConfig? get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()
     val fallbackProvider: ProviderConfig? get() = providers.firstOrNull { it.id == fallbackProviderId && it.id != activeProvider?.id }
 
+    internal fun migrateBubbleColor(): AppSettings =
+        if (bubbleColor.equals("#3FB950", ignoreCase = true)) copy(bubbleColor = DEFAULT_BUBBLE_COLOR) else this
+
     /** The part shared across devices. API keys and integration tokens are never included. */
     val synced get() = SyncedSettings(providers, activeProviderId, maxSteps, confirmSensitive, extraInstructions, theme, mcpServers, disabledToolGroups, fallbackProviderId, routines, skills, projects)
 
@@ -146,9 +151,17 @@ class SettingsRepository(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    private fun load(): AppSettings = prefs.getString(KEY, null)?.let {
-        runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull()
-    } ?: AppSettings()
+    private fun load(): AppSettings {
+        val raw = prefs.getString(KEY, null) ?: return AppSettings()
+        val stored = runCatching { json.decodeFromString<AppSettings>(raw) }.getOrNull() ?: return AppSettings()
+        val settings = stored.migrateBubbleColor()
+        if (settings !== stored) save(settings)
+        return settings
+    }
+
+    private fun save(settings: AppSettings) {
+        prefs.edit().putString(KEY, json.encodeToString(settings)).apply()
+    }
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val current = _settings.value
@@ -156,7 +169,7 @@ class SettingsRepository(context: Context) {
         if (next.synced != current.synced && next.settingsUpdatedAt == current.settingsUpdatedAt) {
             next = next.copy(settingsUpdatedAt = System.currentTimeMillis())
         }
-        prefs.edit().putString(KEY, json.encodeToString(next)).apply()
+        save(next)
         _settings.value = next
     }
 

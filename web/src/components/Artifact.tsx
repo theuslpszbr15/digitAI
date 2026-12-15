@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { ease } from './motion';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../bridge';
@@ -23,9 +24,9 @@ export function ArtifactHost() {
   return createPortal(
     <AnimatePresence>
       {art && (
-        <motion.div className="link-scrim" onClick={() => setArt(null)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+        <motion.div className="link-scrim" onClick={() => setArt(null)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16, ease }}>
           <motion.div className="link-sheet artifact" role="dialog" aria-label="Artefato" onClick={(e) => e.stopPropagation()}
-            initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}>
+            initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 8, opacity: 0 }} transition={{ duration: 0.2, ease }}>
             <header className="guide-head">
               <h3>Artefato</h3>
               <button className="icon-btn sm" onClick={() => setArt(null)} aria-label="Fechar"><Icon.close width={16} height={16} /></button>

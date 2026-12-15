@@ -11,7 +11,5 @@ export function applyTheme(mode: string, systemDark: boolean) {
   const light = mode === 'claro' || (mode === 'sistema' && !systemDark);
   const root = document.documentElement;
   root.dataset.tema = light ? 'claro' : 'escuro';
-  // thinking-orbs picks its ink from data-theme.
-  root.dataset.theme = light ? 'light' : 'dark';
   return light;
 }

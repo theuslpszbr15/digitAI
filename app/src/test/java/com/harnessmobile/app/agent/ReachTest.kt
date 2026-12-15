@@ -11,6 +11,7 @@ import com.harnessmobile.app.routines.RoutineTrigger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +36,16 @@ class ReachTest {
         assertFalse(merged.routines[1].enabled)
         // An old cloud copy without routines leaves the local ones alone.
         assertEquals(here.routines, here.withSynced(other.synced.copy(routines = null)).routines)
+    }
+
+    @Test
+    fun `the old saved bubble default migrates once without changing custom settings`() {
+        val old = AppSettings(bubbleColor = "#3FB950", bubbleSize = "P", settingsUpdatedAt = 42)
+        val migrated = old.migrateBubbleColor()
+        assertEquals(old.copy(bubbleColor = "#FF5B1F"), migrated)
+        assertSame(migrated, migrated.migrateBubbleColor())
+        val custom = old.copy(bubbleColor = "#F472B6")
+        assertSame(custom, custom.migrateBubbleColor())
     }
 
     @Test

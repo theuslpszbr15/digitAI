@@ -32,7 +32,7 @@ O Digit não tem apps falsos nem dados de exemplo: tudo o que ele faz é no seu 
 
 ## Bolha flutuante
 
-Quando o agente sai do Digit para agir em outro app (WhatsApp, Configurações…), aparece uma bolha com o ícone do Digit na borda da tela: contorno verde enquanto ele trabalha, âmbar quando precisa de você. Aprovações, perguntas e o plano abrem ali mesmo, com **Permitir/Negar** ou as opções, sem voltar ao app. Tocar na bolha mostra o que ele está fazendo, com **Parar** e **Abrir Digit**; dá para arrastar para cima e para baixo. Ela usa o serviço de Acessibilidade (não pede permissão extra), some das capturas enviadas ao modelo, deixa passar os toques do agente e fica invisível para ele: o modelo não consegue ler nem tocar no próprio *Permitir*.
+Quando o agente sai do Digit para agir em outro app (WhatsApp, Configurações…), aparece uma bolha com o ícone do Digit na borda da tela: contorno laranja por padrão enquanto ele trabalha, âmbar quando precisa de você. Aprovações, perguntas e o plano abrem ali mesmo, com **Permitir/Agora não** ou as opções, sem voltar ao app. Tocar na bolha mostra o que ele está fazendo, com **Parar** e **Abrir Digit**; dá para arrastar para cima e para baixo. Ela usa o serviço de Acessibilidade (não pede permissão extra), some das capturas enviadas ao modelo, deixa passar os toques do agente e fica invisível para ele: o modelo não consegue ler nem tocar no próprio *Permitir*.
 
 ## Aprovar menos vezes, com segurança
 
@@ -101,6 +101,12 @@ O Digit aprende caminhos. Quando uma tarefa termina bem, os passos que levaram a
 
 - **Conversa por voz** sobre o Ok Digit (`voice/WakeWordService.kt`, `voice/VoiceText.kt`): confirma o pedido por voz, faz as aprovações em voz alta, fala a resposta (`RunOutcome.full`) e ouve a continuação sem a palavra de ativação. Chave `wakeSpeak` (ligada por padrão).
 - Correções de estabilidade (MediaPipe, gatilho de Wi-Fi, validação de JSON na nuvem) e de acessibilidade da interface (contraste, áreas de toque, movimento reduzido).
+
+## Novidades da 0.24
+
+- **Interface**: ícone adaptativo e marca em SVG com o mesmo desenho de toque, temas em tons quentes, tecla de voz/envio/parada, linha do tempo e prévia da aprovação. `SettingsRepository` migra uma vez a antiga cor padrão da bolha.
+- **Voz**: `VoiceConversation` separa o fluxo do reconhecedor. `WakeWordService` descarta retornos de escutas anteriores. A voz contínua exige confirmação explícita; em apps de banco, compras e e-mail só o toque aprova.
+- **IA no celular**: o motor do MediaPipe é liberado ao trocar de modelo ou sob pressão de memória quando ocioso.
 
 ## Instalar
 

@@ -60,9 +60,9 @@ export function CarModeField({ carApps }: { carApps: string[] }) {
   const label = (pkg: string) => apps.find((a) => a.pkg === pkg)?.label ?? pkg;
   const toggle = (pkg: string) => call('setCarApps', { apps: carApps.includes(pkg) ? carApps.filter((p) => p !== pkg) : [...carApps, pkg] });
   return (
-    <div className="stack">
-      <span className="small">Modo carro</span>
-      <small className="muted">Tela gigante, só voz: lê as mensagens dos apps abaixo e responde por você, sempre lendo a resposta e esperando você dizer “sim” antes de enviar. Desliga sozinho quando o som do carro (Bluetooth ou cabo) desconecta, depois de 3 horas ou ao dizer “sair do modo carro”.</small>
+    <div className="field carmode">
+      <span className="field-label">Modo carro</span>
+      <span className="field-hint">Lê as mensagens dos apps escolhidos e confirma a resposta com você antes de enviar. Diga “sair do modo carro” para encerrar. Desliga em 3 horas ou ao desconectar o som do carro</span>
       <div className="chips">
         {carApps.map((p) => <button key={p} className="chip on" onClick={() => toggle(p)} aria-label={`Tirar ${label(p)}`}>{label(p)} <Icon.close width={12} height={12} /></button>)}
         <button className="chip" onClick={() => setPicking((v) => !v)}><Icon.plus width={12} height={12} /> App</button>

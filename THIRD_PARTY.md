@@ -17,6 +17,6 @@ O sistema de arquivos do Linux (Alpine 3.25.0, [alpinelinux.org](https://alpinel
 
 ## Interface
 
-Pacotes npm usados pela interface em React (`web/`): [motion](https://motion.dev) (MIT), [thinking-orbs](https://libraries.dev) e [border-beam](https://libraries.dev/beam.html) (MIT, [Libraries.dev](https://libraries.dev)). O brilho do campo de mensagem usa o `border-beam` em escala de cinza e só liga em WebViews que suportam `CSS.registerProperty`.
+A interface em React (`web/`) usa [Motion](https://motion.dev) (MIT) e as fontes [Geist e Geist Mono](https://github.com/vercel/geist-font) e [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License 1.1), distribuídas via Fontsource.
 
-Padrões de animação reescritos para o Digit a partir de ideias de [Transitions.dev](https://transitions.dev) (troca de texto com desfoque, abas deslizantes, caixa de seleção que se desenha, interruptor com salto duplo) e [MicroKit](https://microkit.co) (abas com pílula deslizante, botão de segurar para apagar). Nenhum código foi copiado: as implementações são próprias.
+As abas deslizantes e o botão de segurar para apagar são implementações próprias inspiradas em [Transitions.dev](https://transitions.dev) e [MicroKit](https://microkit.co).

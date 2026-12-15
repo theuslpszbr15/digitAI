@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Rotinas do Digit"
-        android:textColor="#FFF2F2F2"
+        android:textColor="#FFF6F1EA"
         android:textSize="14sp" />
 
     <TextView android:id="@+id/wr_1" style="@style/WidgetShortcut" />
@@ -25,6 +25,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="Crie uma rotina em Configurações › Rotinas"
-        android:textColor="#FF8A8A90"
+        android:textColor="#FF918A7F"
         android:textSize="12sp" />
 </LinearLayout>

@@ -270,7 +270,7 @@ class AgentBubble(
                 c.addView(fullDetail(a.summary.ifBlank { a.toolName } + (if (a.reason.isNotBlank()) "\n\n${a.reason}" else "")))
                 screenshot(a.image)?.let { c.addView(it) }
                 c.addView(buttons(
-                    "Negar" to { session.resolveApproval(a.id, false) },
+                    "Agora não" to { session.resolveApproval(a.id, false) },
                     "Permitir" to { session.resolveApproval(a.id, true) },
                 ))
                 if (a.canAlways) c.addView(buttons("Sempre neste app" to { session.resolveApproval(a.id, true, always = true) }, primaryLast = false))
@@ -420,8 +420,8 @@ class AgentBubble(
                 gravity = Gravity.CENTER
                 textSize = 13f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (primary) BG else TXT)
-                background = if (primary) rounded(TXT, dp(10)) else rounded(Color.TRANSPARENT, dp(10), stroke = LINE)
+                setTextColor(if (primary) INK else TXT)
+                background = if (primary) rounded(LIVE, dp(10)) else rounded(Color.TRANSPARENT, dp(10), stroke = LINE)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(8), 0, dp(8), 0)
                 setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); action() }
@@ -449,7 +449,7 @@ class AgentBubble(
         else -> s.removeSuffix("…")
     }
 
-    /** Digit's app icon in a round badge, with a ring spreading around it: green while it acts, amber when it needs you. */
+    /** Digit's app icon in a round badge, with a ring spreading around it: orange while it acts, amber when it needs you. */
     private inner class RingView(ctx: Context) : View(ctx) {
         private val icon = runCatching { ctx.packageManager.getApplicationIcon(ctx.packageName) }.getOrNull()
         private val clip = android.graphics.Path()
@@ -459,7 +459,7 @@ class AgentBubble(
         private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
         private var phase = 0f
         private val pulse = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1400; repeatCount = ValueAnimator.INFINITE
+            duration = 1600; interpolator = EASE; repeatCount = ValueAnimator.INFINITE
             addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
         var attention = false
@@ -482,7 +482,7 @@ class AgentBubble(
             }
         private var shown = 0f
         private var usageAnim: ValueAnimator? = null
-        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = Color.argb(60, 255, 255, 255) }
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; color = Color.argb(60, 255, 240, 220) }
         private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * density; strokeCap = Paint.Cap.ROUND }
         private val arcBox = android.graphics.RectF()
 
@@ -509,7 +509,7 @@ class AgentBubble(
                 stroke.color = accent
                 canvas.drawCircle(cx, cy, badge, stroke)
             } else {
-                // Token meter: a faint track and an arc from the top, clockwise; green, amber past 75%, red past 90%.
+                // Token meter: a faint track and an arc from the top, clockwise; orange, amber past 75%, red past 90%.
                 arcBox.set(cx - badge, cy - badge, cx + badge, cy + badge)
                 canvas.drawCircle(cx, cy, badge, track)
                 arc.color = when {
@@ -520,7 +520,7 @@ class AgentBubble(
                 }
                 if (shown > 0.005f) canvas.drawArc(arcBox, -90f, 360f * shown, false, arc)
             }
-            // Small status dot on the badge: green working, amber waiting for you.
+            // Small status dot on the badge: orange working, amber waiting for you.
             dot.color = accent
             canvas.drawCircle(cx + badge * 0.7f, cy - badge * 0.7f, 5 * density, fill)
             canvas.drawCircle(cx + badge * 0.7f, cy - badge * 0.7f, 3.5f * density, dot)
@@ -528,15 +528,16 @@ class AgentBubble(
     }
 
     private companion object {
-        val BG = Color.parseColor("#131315")
-        val CARD = Color.parseColor("#1C1C1F")
-        val TXT = Color.parseColor("#EDEDEF")
-        val SUB = Color.parseColor("#A1A1A8")
-        val LINE = Color.argb(36, 255, 255, 255)
-        val LIVE = Color.parseColor("#3FB950")
-        val AMBER = Color.parseColor("#E0A33A")
-        val RED = Color.parseColor("#F28B82")
-        val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
+        val BG = Color.parseColor("#0E0C0A")
+        val CARD = Color.parseColor("#1A1714")
+        val TXT = Color.parseColor("#F6F1EA")
+        val SUB = Color.parseColor("#B5ADA2")
+        val LINE = Color.argb(33, 255, 240, 220)
+        val INK = Color.parseColor("#160A04")
+        val LIVE = Color.parseColor("#FF5B1F")
+        val AMBER = Color.parseColor("#F2B33D")
+        val RED = Color.parseColor("#FF6B5E")
+        val EASE = PathInterpolator(0.22f, 1f, 0.36f, 1f)
         const val TAG = "AgentBubble"
         val TOOL_LABELS = mapOf(
             "read_screen" to "Lendo a tela", "screenshot" to "Olhando a tela", "tap_element" to "Tocando", "tap" to "Tocando",
@@ -555,7 +556,7 @@ suspend fun <T> AgentBubble?.passThrough(@Suppress("UNUSED_PARAMETER") millis: L
 
 /** Choices of Agente › Bolha, kept apart from the view so they can be tested. */
 object BubbleStyle {
-    val COLORS = listOf("#3FB950", "#6EA8FE", "#C084FC", "#F472B6", "#F59E0B", "#EDEDEF")
+    val COLORS = listOf("#FF5B1F", "#F6F1EA", "#F2B33D", "#6EA8FE", "#F472B6")
 
     fun color(hex: String): Int? = runCatching { Color.parseColor(hex) }.getOrNull()
 

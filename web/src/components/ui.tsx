@@ -1,4 +1,5 @@
 import { motion } from 'motion/react';
+import { ease } from './motion';
 import { CSSProperties, ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 /** Segmented control whose highlight glides to the chosen option (Transitions.dev "Tabs sliding", MicroKit "Glide Pill Tabs"). */
@@ -20,7 +21,7 @@ export function Tabs<T extends string>({ value, options, onChange, className = '
     <div ref={box} className={`seg glide ${className}`} role="tablist" aria-label={label}>
       {options.map((o) => (
         <button key={o.key} role="tab" className={value === o.key ? 'on' : ''} aria-selected={value === o.key} onClick={() => onChange(o.key)}>
-          {value === o.key && <motion.span layoutId={id} className="pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+          {value === o.key && <motion.span layoutId={id} className="pill" transition={{ duration: 0.2, ease }} />}
           <span className="seg-label">{o.label}</span>
         </button>
       ))}

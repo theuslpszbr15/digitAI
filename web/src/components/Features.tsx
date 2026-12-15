@@ -34,15 +34,15 @@ export function FeaturesPanel({ settings, go }: { settings: Settings; go: (t: Ta
   const missing = perms.filter((x) => !x.ok).length;
 
   const features: { title: string; text: string; tab?: Tab; icon: keyof typeof Icon }[] = [
-    { title: 'Tela no PC', text: 'Ver, tocar, pedir ao agente e trocar arquivos pelo navegador do computador', tab: 'pc', icon: 'phone' },
-    { title: 'Controlar o PC', text: 'O contrário: ver e usar o computador pelo celular, e o agente mexendo nele', tab: 'pccontrol', icon: 'terminal' },
+    { title: 'Tela no PC', text: 'Ver, tocar, pedir ao agente e trocar arquivos pelo navegador do computador', tab: 'pc', icon: 'monitor' },
+    { title: 'Controlar o PC', text: 'O contrário: ver e usar o computador pelo celular, e o agente mexendo nele', tab: 'pccontrol', icon: 'cursor' },
     { title: 'Traduzir e ler a tela', text: 'Blocos “Traduzir a tela” e “Ler em voz alta” nas configurações rápidas do Android, ou /traduzir e /ler no chat', icon: 'globe' },
-    { title: 'Rotinas', text: 'Gatilho + blocos; também dá para pedir no chat: “toda vez que eu conectar o fone, dá play”', tab: 'routines', icon: 'clock' },
-    { title: 'Hibernar apps', text: 'Parar apps que gastam bateria escondidos', tab: 'hibernate', icon: 'app' },
-    { title: 'Atalhos', text: 'Caminhos que o agente repete em segundos', tab: 'shortcuts', icon: 'tap' },
-    { title: 'Ok Digit, modo carro, lições e memória', text: 'Ficam em Agente', tab: 'agent', icon: 'shield' },
-    { title: 'Loja', text: 'Skills e atalhos de outras pessoas', tab: 'store', icon: 'search' },
-    { title: 'Gastos', text: 'Quanto cada modelo gastou e qual acerta mais', tab: 'costs', icon: 'clock' },
+    { title: 'Rotinas', text: 'Gatilho + blocos; também dá para pedir no chat: “toda vez que eu conectar o fone, dá play”', tab: 'routines', icon: 'repeat' },
+    { title: 'Hibernar apps', text: 'Parar apps que gastam bateria escondidos', tab: 'hibernate', icon: 'moon' },
+    { title: 'Atalhos', text: 'Caminhos que o agente repete em segundos', tab: 'shortcuts', icon: 'bolt' },
+    { title: 'Ok Digit, conversa por voz, modo carro, lições e memória', text: 'Ficam em Agente', tab: 'agent', icon: 'shield' },
+    { title: 'Loja', text: 'Skills e atalhos de outras pessoas', tab: 'store', icon: 'bag' },
+    { title: 'Gastos', text: 'Quanto cada modelo gastou e qual acerta mais', tab: 'costs', icon: 'receipt' },
     { title: 'Replay de uma tarefa', text: 'No chat, toque no cérebro ao lado do modelo › Gravar esta tarefa; depois abra em Agente › Execuções', icon: 'camera' },
   ];
 
@@ -129,12 +129,12 @@ export function LessonsGroup() {
   );
 }
 
-const BUBBLE_COLORS = ['#3FB950', '#6EA8FE', '#C084FC', '#F472B6', '#F59E0B', '#EDEDEF'];
+const BUBBLE_COLORS = ['#FF5B1F', '#F6F1EA', '#F2B33D', '#6EA8FE', '#F472B6'];
 const BUBBLE_SHOWS: [string, string][] = [['acao', 'O que faz'], ['tokens', 'Tokens'], ['passo', 'Passo'], ['app', 'App']];
 
 /** Agente › Bolha: ring color, size and what the label beside it shows. */
 export function BubbleStyleField({ settings }: { settings: Settings }) {
-  const color = settings.bubbleColor ?? '#3FB950';
+  const color = settings.bubbleColor ?? BUBBLE_COLORS[0];
   const size = settings.bubbleSize ?? 'M';
   const shows = settings.bubbleShows ?? ['acao'];
   const ring = size === 'P' ? 32 : size === 'G' ? 48 : 40;

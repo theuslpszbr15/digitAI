@@ -27,7 +27,7 @@ object VoiceText {
         }
     }
 
-    private val yesStart = Regex("""^(sim|claro|com certeza|confirmo|confirma|pode fazer|pode sim|pode mandar|pode ir|pode enviar|faz sim|faça sim)(\s|$)""")
+    private val yesStart = Regex("""^(sim|claro|com certeza|confirmo|confirma|autorizo|pode fazer|pode sim|pode mandar|pode ir|pode enviar|faz sim|faça sim)(\s|$)""")
     private val noStart = Regex("""^(não|nao|cancela|cancelar|deixa|esquece|negativo)(\s|$)""")
 
     /** For a yes/no question the sentence may go on after the answer ("sim, pode fazer", "não, deixa"). */
@@ -41,6 +41,31 @@ object VoiceText {
             else -> Reply.OTHER
         }
     }
+
+    private val explicitYes = Regex("""^(sim|pode|pode sim|pode fazer|pode mandar|pode enviar|pode ir|confirmo|confirma|autorizo)( sim| pode| por favor)?$""")
+
+    /**
+     * A voice reply to an approval card. [asked]: the question was just read out loud (Ok Digit), so a natural answer
+     * counts; otherwise (continuous voice hears the whole run) only explicit words do, never fillers like "ok" or "isso".
+     * In banking, shopping and e-mail apps ([sensitiveApp]) a yes by voice never approves; a no always denies.
+     */
+    fun approvalReply(heard: String, asked: Boolean, sensitiveApp: Boolean): Reply {
+        val explicit = explicitYes.matches(normalize(heard))
+        val r = when {
+            explicit -> Reply.YES
+            asked -> answer(heard)
+            else -> reply(heard)
+        }
+        return when {
+            r != Reply.YES -> r
+            sensitiveApp -> Reply.OTHER
+            !asked && !explicit -> Reply.OTHER
+            else -> Reply.YES
+        }
+    }
+
+    /** Any spoken yes, natural ("ok", "isso") or explicit ("pode enviar"), to explain why it did not approve. */
+    fun saidYes(heard: String): Boolean = reply(heard) == Reply.YES || explicitYes.matches(normalize(heard))
 
     /** Markdown and links read badly by voice: keep the words, drop the symbols, stop at a sentence near [max] chars. */
     fun speakable(text: String, max: Int = 280): String {

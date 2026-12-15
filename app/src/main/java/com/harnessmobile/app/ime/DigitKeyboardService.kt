@@ -3,7 +3,6 @@ package com.harnessmobile.app.ime
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -15,10 +14,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.harnessmobile.app.HarnessApp
+import com.harnessmobile.app.R
 import com.harnessmobile.app.llm.ChatMessage
 import com.harnessmobile.app.llm.createClient
 import com.harnessmobile.app.llm.isLocal
@@ -95,8 +96,8 @@ class DigitKeyboardService : InputMethodService() {
     private fun chip(text: String, primary: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
         textSize = 14f
-        setTextColor(if (primary) Color.parseColor("#161616") else Color.WHITE)
-        background = bg(if (primary) Color.parseColor("#F2F2F2") else KEY, 16)
+        setTextColor(if (primary) INK else TXT)
+        background = bg(if (primary) ACCENT else KEY, 12)
         setPadding(dp(14), dp(8), dp(14), dp(8))
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
         setOnClickListener { onClick() }
@@ -104,8 +105,11 @@ class DigitKeyboardService : InputMethodService() {
 
     private fun renderBar() {
         bar.removeAllViews()
-        bar.addView(TextView(this).apply {
-            text = "d"; typeface = Typeface.DEFAULT_BOLD; textSize = 18f; setTextColor(ACCENT); setPadding(dp(10), dp(4), dp(10), dp(4))
+        bar.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            contentDescription = "Digit"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         })
         if (secret) {
             bar.addView(TextView(this).apply {
@@ -147,7 +151,7 @@ class DigitKeyboardService : InputMethodService() {
             note("Preencher: digite o que o campo deve ter e toque em Gerar")
             addView(TextView(context).apply {
                 this.text = text.ifEmpty { "ex.: resposta educada recusando o convite" }
-                setTextColor(if (text.isEmpty()) SUB else Color.WHITE); textSize = 15f
+                setTextColor(if (text.isEmpty()) SUB else TXT); textSize = 15f
                 background = bg(KEY); setPadding(dp(10), dp(8), dp(10), dp(8))
             })
             actions(
@@ -246,7 +250,7 @@ class DigitKeyboardService : InputMethodService() {
             })
             addView(ScrollView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                addView(TextView(context).apply { this.text = text; textSize = 15f; setTextColor(Color.WHITE); background = bg(KEY); setPadding(dp(10), dp(8), dp(10), dp(8)); maxLines = 8 })
+                addView(TextView(context).apply { this.text = text; textSize = 15f; setTextColor(TXT); background = bg(KEY); setPadding(dp(10), dp(8), dp(10), dp(8)); maxLines = 8 })
             })
             if (sensitive) note("Contém CPF, cartão ou senha. Confira antes de inserir.", WARN)
             actions(
@@ -304,7 +308,7 @@ class DigitKeyboardService : InputMethodService() {
 
     private fun keyView(label: String, weight: Float, color: Int) = TextView(this).apply {
         text = label; gravity = Gravity.CENTER; textSize = if (label.length > 2) 13f else 20f
-        setTextColor(Color.WHITE); background = bg(color, 6)
+        setTextColor(TXT); background = bg(color, 6)
         layoutParams = LinearLayout.LayoutParams(0, dp(46), weight).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
         isHapticFeedbackEnabled = true
     }
@@ -363,12 +367,14 @@ class DigitKeyboardService : InputMethodService() {
     }
 
     private companion object {
-        val BG = Color.parseColor("#161616")
-        val KEY = Color.parseColor("#2C2C2E")
-        val KEY_2 = Color.parseColor("#3A3A3C")
-        val SUB = Color.parseColor("#A1A1A6")
-        val ACCENT = Color.parseColor("#6EA8FE")
-        val WARN = Color.parseColor("#F2B866")
+        val BG = Color.parseColor("#0E0C0A")
+        val KEY = Color.parseColor("#24201C")
+        val KEY_2 = Color.parseColor("#2E2924")
+        val TXT = Color.parseColor("#F6F1EA")
+        val INK = Color.parseColor("#160A04")
+        val SUB = Color.parseColor("#B5ADA2")
+        val ACCENT = Color.parseColor("#FF5B1F")
+        val WARN = Color.parseColor("#F2B33D")
     }
 }
 
