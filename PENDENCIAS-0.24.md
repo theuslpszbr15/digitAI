@@ -59,13 +59,20 @@ Estado salvo em 15/12/2026, às 11h40, no meio da versão 0.24.0, para terminar 
    - Release v0.24.0 com `digit-0.24.0.apk` e `DigitPC.zip` (sempre os dois).
    - Conferir que o SHA-256 do APK no GitHub é igual ao do arquivo local.
 
-## Importante: a chave de assinatura NÃO está aqui
+## A chave de assinatura está guardada aqui, como segredo
+
+A chave que assina o app foi salva nos **segredos criptografados** deste repositório (Settings › Secrets and variables › Actions): `DIGIT_KEYSTORE_B64`, `DIGIT_KEYSTORE_PROPERTIES` e `DIGIT_CLOUD_INVITE`. Ela não está em nenhum arquivo do código, e o GitHub não mostra o valor de volta.
+
+- **Gerar o APK assinado:** Actions › **APK assinado** › Run workflow (ou envie uma tag `v0.24.0`). Baixe o artefato `digit-apk`: ele tem o `digit-X.Y.Z.apk` e o `DigitPC.zip` para a release do digitAI. Essa automação ainda não foi testada; se falhar, veja o log da execução.
+- **Ter a chave em mãos** (para compilar em casa): Actions › **Recuperar a chave** › Run workflow. Baixe o artefato `chave-digit` (some em 1 dia) e siga o LEIA-ME que vem dentro.
+
+Como era na máquina antiga:
 
 A pasta `C:\Users\ZZVWMW\.digit\` deste PC tem três arquivos:
 - `digit-release.jks` e `keystore.properties`: a chave que assina o app;
 - `cloud-invite.txt`: o código de convite da nuvem.
 
-Copie a pasta inteira para um pendrive ou um gerenciador de senhas antes de devolver o PC. Ela não vai para o GitHub de propósito.
+Se puder, guarde também uma cópia dessa pasta num pendrive ou gerenciador de senhas.
 
 Sem essa chave, uma versão nova não instala por cima da atual, porque o certificado é outro (o atual é `c7047171…7a81`), e o atualizador do app para de funcionar.
 

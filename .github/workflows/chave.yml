@@ -1,0 +1,36 @@
+# Emergência: devolve a chave de assinatura (guardada nos segredos deste repositório) como um artefato que
+# some em 1 dia, para compilar em casa com o Android Studio ou guardar uma cópia num pendrive.
+# Só roda em repositório privado: em um repositório público, qualquer pessoa poderia baixar o artefato.
+# Rodar: Actions › Recuperar a chave › Run workflow; depois baixe "chave-digit" na página da execução.
+name: Recuperar a chave
+
+on:
+  workflow_dispatch:
+
+jobs:
+  chave:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - name: Montar a pasta .digit
+        env:
+          KEYSTORE_B64: ${{ secrets.DIGIT_KEYSTORE_B64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.DIGIT_KEYSTORE_PROPERTIES }}
+          CLOUD_INVITE: ${{ secrets.DIGIT_CLOUD_INVITE }}
+        run: |
+          mkdir -p chave
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > chave/digit-release.jks
+          printf '%s\n' "$KEYSTORE_PROPERTIES" | tr -d '\r' | grep -v '^[[:space:]]*storeFile' > chave/keystore.properties
+          # Absolute path of the .jks on the new computer, with / between folders.
+          echo 'storeFile=C:/Users/SEU_USUARIO/.digit/digit-release.jks' >> chave/keystore.properties
+          printf '%s\n' "$CLOUD_INVITE" > chave/cloud-invite.txt
+          printf '%s\n' \
+            'Copie estes 3 arquivos para a pasta .digit dentro da sua pasta de usuario (ex.: C:/Users/SEU_USUARIO/.digit).' \
+            'Depois edite keystore.properties e troque SEU_USUARIO no storeFile pelo seu usuario.' \
+            'Apague este download depois de copiar.' > chave/LEIA-ME.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chave-digit
+          path: chave/
+          retention-days: 1
